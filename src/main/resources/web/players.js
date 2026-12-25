@@ -137,7 +137,7 @@ function signAt(event, isFinger) {
 	const slack = isFinger ? NEAR_FINGER : NEAR_MOUSE;
 	let nearest, least = slack;
 	for (const sign of signs) {
-		if (sign.shows === GONE) continue;
+		if (!sign.shows) continue;
 		const [left, top, right, bottom] = sign.box, { clientX: x, clientY: y } = event;
 		const away = Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom));
 		if (away <= least) [nearest, least] = [sign, away];

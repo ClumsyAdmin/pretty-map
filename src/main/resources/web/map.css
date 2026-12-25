@@ -104,6 +104,12 @@ button[aria-expanded=true] {
 	margin: 2px;
 }
 
+/* A dot when the map shows no faces */
+#names .small:not(:has(img)) {
+	width: 8px;
+	height: 8px;
+}
+
 #names .followed {
 	background: #0063c0;
 }

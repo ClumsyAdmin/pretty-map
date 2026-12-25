@@ -72,7 +72,10 @@ public final class LiveFeed {
         }
         BlockingQueue<String> page = new ArrayBlockingQueue<>(WAITING);
         // Also when nobody is there: a page that comes back may still show players from before
-        page.add(message("players", this.players.get()));
+        String now = this.players.get();
+        // Written once, however many pages come at the same time
+        this.players = () -> now;
+        page.add(message("players", now));
         this.pages.add(page);
         return page;
     }
