@@ -1,0 +1,175 @@
+package com.minecraftcitiesnetwork.livemap.memory;
+
+import com.minecraftcitiesnetwork.livemap.anvil.ChunkPlace;
+import com.minecraftcitiesnetwork.livemap.anvil.ChunkSection;
+import com.minecraftcitiesnetwork.livemap.build.LiveChunks;
+import com.minecraftcitiesnetwork.livemap.build.MapArea;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.bukkit.Chunk;
+import org.bukkit.World;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.ChunkUnloadEvent;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Finds out what was built by looking at the loaded chunks, whoever did it and however. The thread of the map does all
+ * of it; the main thread only says which chunks come and go.
+ */
+final class MemoryWatch implements LiveChunks, Listener {
+
+    /** The server saves a chunk only after it is gone. Until then only its memory knows the last changes. */
+    private static final long KEEP_AFTER_UNLOAD = 15_000;
+    /** Packed blocks are kept this long after somebody needed them. */
+    private static final long KEEP_PACKED = 30_000;
+
+    private static final class Loaded {
+
+        private final Object chunk;
+        /** What each section was like when it was last looked at. Null while nobody has changed anything. */
+        private long[] sums;
+        private ChunkSection[] packed;
+        private long[] packedSums;
+        private long lastAsked;
+        private volatile long unloadedAt;
+
+        private Loaded(@NotNull Object chunk) {
+            this.chunk = chunk;
+        }
+    }
+
+    private final World world;
+    private final MapArea area;
+    private final ServerSections server;
+    private final BlockNames names;
+    private final Map<ChunkPlace, Loaded> chunks = new ConcurrentHashMap<>();
+    private final Map<Object, String> nameOf = new IdentityHashMap<>();
+
+    MemoryWatch(@NotNull World world, @NotNull MapArea area, @NotNull ServerSections server, @NotNull BlockNames names) {
+        this.world = world;
+        this.area = area;
+        this.server = server;
+        this.names = names;
+    }
+
+    /** Takes over the chunks that are there already. Main thread only. */
+    void start() {
+        for (Chunk chunk : this.world.getLoadedChunks()) {
+            add(chunk);
+        }
+    }
+
+    private void add(@NotNull Chunk chunk) {
+        if (chunk.getWorld().equals(this.world) && this.area.mayShow(chunk.getX(), chunk.getZ())) {
+            this.chunks.put(new ChunkPlace(chunk.getX(), chunk.getZ()), new Loaded(this.server.open(chunk)));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onLoad(@NotNull ChunkLoadEvent event) {
+        add(event.getChunk());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onUnload(@NotNull ChunkUnloadEvent event) {
+        if (event.getWorld().equals(this.world)) {
+            Loaded loaded = this.chunks.get(new ChunkPlace(event.getChunk().getX(), event.getChunk().getZ()));
+            if (loaded != null) {
+                loaded.unloadedAt = System.currentTimeMillis();
+            }
+        }
+    }
+
+    @Override
+    public @NotNull Collection<ChunkPlace> changed() {
+        long now = System.currentTimeMillis();
+        List<ChunkPlace> changed = new ArrayList<>();
+        this.chunks.forEach((place, loaded) -> {
+            if (loaded.unloadedAt != 0 && now - loaded.unloadedAt > KEEP_AFTER_UNLOAD) {
+                this.chunks.remove(place, loaded);
+                return;
+            }
+            if (loaded.packed != null && now - loaded.lastAsked > KEEP_PACKED) {
+                loaded.packed = null;
+            }
+            // When it is as in the file, the look at the files is enough
+            if (this.server.isUnsaved(loaded.chunk) && isOther(loaded)) {
+                changed.add(place);
+            }
+        });
+        return changed;
+    }
+
+    private boolean isOther(@NotNull Loaded loaded) {
+        boolean isOther = loaded.sums == null;
+        Object[] sections = this.server.sections(loaded.chunk);
+        if (isOther) {
+            loaded.sums = new long[sections.length];
+        }
+        for (int i = 0; i < sections.length; i++) {
+            long sum = this.server.sum(sections[i]);
+            isOther |= sum != loaded.sums[i];
+            loaded.sums[i] = sum;
+        }
+        return isOther;
+    }
+
+    @Override
+    public @Nullable List<ChunkSection> blocks(@NotNull ChunkPlace chunk) throws IOException {
+        Loaded loaded = this.chunks.get(chunk);
+        if (loaded == null) {
+            return null;
+        }
+        try {
+            return blocks(loaded);
+        } catch (IllegalStateException ex) {
+            // So that it is named as changed once more
+            loaded.sums = null;
+            throw new IOException("Chunk " + chunk + " changed while it was read", ex);
+        }
+    }
+
+    private @NotNull List<ChunkSection> blocks(@NotNull Loaded loaded) {
+        Object[] sections = this.server.sections(loaded.chunk);
+        if (loaded.packed == null) {
+            loaded.packed = new ChunkSection[sections.length];
+            loaded.packedSums = new long[sections.length];
+        }
+        loaded.lastAsked = System.currentTimeMillis();
+        int lowest = this.server.lowest(loaded.chunk);
+        for (int i = 0; i < sections.length; i++) {
+            long sum = this.server.sum(sections[i]);
+            if (loaded.packed[i] == null || loaded.packedSums[i] != sum) {
+                loaded.packed[i] = section(lowest + i, sections[i]);
+                loaded.packedSums[i] = sum;
+            }
+        }
+        return List.of(loaded.packed.clone());
+    }
+
+    private @NotNull ChunkSection section(int y, @NotNull Object section) {
+        ServerSections.Packed packed = this.server.pack(section);
+        String[] kinds = new String[packed.kinds().size()];
+        for (int i = 0; i < kinds.length; i++) {
+            kinds[i] = this.nameOf.computeIfAbsent(packed.kinds().get(i), this::name);
+        }
+        return new ChunkSection(y, kinds, packed.data());
+    }
+
+    /** The server writes its kinds of block as {@code Block{minecraft:lever}[face=wall,powered=false]}. */
+    private @NotNull String name(@NotNull Object kind) {
+        String text = kind.toString();
+        int end = text.indexOf('}');
+        return this.names.saved(text.substring(text.indexOf('{') + 1, end),
+                end + 2 < text.length() ? text.substring(end + 2, text.length() - 1) : "");
+    }
+}

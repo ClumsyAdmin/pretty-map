@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.livemap.build;
 
 import com.minecraftcitiesnetwork.livemap.anvil.ChunkPlace;
 import com.minecraftcitiesnetwork.livemap.anvil.ChunkSection;
+import java.io.IOException;
 import java.util.Collection;
 import java.util.List;
 import org.jetbrains.annotations.NotNull;
@@ -27,6 +28,10 @@ public interface LiveChunks {
     /** The chunks whose blocks may be others than when this was last asked. May name some that are not. */
     @NotNull Collection<ChunkPlace> changed();
 
-    /** The blocks of a chunk as they are now, in the same form as in the files. Null when only the file knows. */
-    @Nullable List<ChunkSection> blocks(@NotNull ChunkPlace chunk);
+    /**
+     * The blocks of a chunk as they are now, in the same form as in the files. Null when only the file knows.
+     *
+     * @throws IOException when it changed in just this moment. Asking again a little later helps
+     */
+    @Nullable List<ChunkSection> blocks(@NotNull ChunkPlace chunk) throws IOException;
 }

@@ -35,6 +35,12 @@ public record MapArea(int middleX, int middleZ, int radius, int seaLevel) {
         return distance(patchX, patchZ) < this.radius;
     }
 
+    /** Whether any patch in the circle looks at the chunk. */
+    public boolean mayShow(int chunkX, int chunkZ) {
+        double reach = this.radius + 2.0 * Patch.SIZE;
+        return Math.hypot(chunkX * 16 - this.middleX, chunkZ * 16 - this.middleZ) < reach;
+    }
+
     double distance(int patchX, int patchZ) {
         return Math.hypot(away(patchX * Patch.SIZE, this.middleX), away(patchZ * Patch.SIZE, this.middleZ));
     }
