@@ -15,6 +15,8 @@ Paper plugin, Java 25, Minecraft 26.3, one Gradle project. Package `com.minecraf
 - `choose.js` decides which pieces are drawn, `pieces.js` fetches only those and then what lies around the picture, and
   `fade.js` lets fine pieces replace rough ones. `sharpness.js` picks how much detail a computer gets.
 - The page sleeps while nothing changes. Call `touch()` when the picture is another one, `wake()` when it may soon be.
+- Memory: give large arrays back with `free()` when done. Shaders hand as little as possible from corners to pixels,
+  since the graphics chip keeps that for millions of corners. Upload a texture in one call.
 - `mesher.js` runs in workers and turns pieces into faces with `mesh-blocks.js`, `mesh-cells.js` and `mesh-ground.js`.
 - `DrawingSpeed` times each step of drawing. It runs only when `LIVEMAP_SPEED` is set as well.
 - Never commit textures, models or worlds.

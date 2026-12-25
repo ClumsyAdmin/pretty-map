@@ -1,4 +1,5 @@
 // Talks to the graphics chip: programs, textures, and lists of faces.
+import { free } from './free.js';
 import { PIXELS, QUADS_IN_ROW } from './quad-table.js';
 
 const IS_SMOOTH = new URLSearchParams(location.search).get('aa') !== '0';
@@ -13,7 +14,12 @@ const FACES_AT_ONCE = 1 << 16;
 export const FACES_UNIT = 2;
 
 export function openGraphics(canvas) {
-	return canvas.getContext('webgl2', { antialias: IS_SMOOTH, powerPreference: 'high-performance' });
+	const gl = canvas.getContext('webgl2', { antialias: IS_SMOOTH, powerPreference: 'high-performance' });
+	// All corners of a face carry the same `flat` numbers. Without this, browsers on Metal and Direct3D reorder the corners
+	// of every single draw, only to take those numbers from the last corner instead of the first
+	const order = gl?.getExtension('WEBGL_provoking_vertex');
+	order?.provokingVertexWEBGL(order.FIRST_VERTEX_CONVENTION_WEBGL);
+	return gl;
 }
 
 /** Opens the page again when the chip is taken away (sleep, too many pages). `remember` keeps the place. */
@@ -101,21 +107,23 @@ export function drawFaces(gl, first, from, count) {
 	}
 }
 
-/** Hands a list of faces over, two numbers each. */
+/**
+ * Hands a list of faces over, two numbers each. In a single call, with the last row filled up: browsers keep a copy of
+ * the texture around when a second call follows.
+ */
 export function upload(gl, faces) {
 	if (!faces.length) return null;
-	const texture = gl.createTexture(), kind = gl.TEXTURE_2D, count = faces.length / 2;
-	const fullRows = Math.floor(count / FACES_IN_ROW), rest = count % FACES_IN_ROW;
-	const send = (row, wide, high) => gl.texSubImage2D(kind, 0, 0, row, wide, high, gl.RG_INTEGER, gl.UNSIGNED_INT, faces,
-		row * FACES_IN_ROW * 2);
+	const texture = gl.createTexture(), kind = gl.TEXTURE_2D, rows = Math.ceil(faces.length / 2 / FACES_IN_ROW);
+	const wholeRows = new Uint32Array(rows * FACES_IN_ROW * 2);
+	wholeRows.set(faces);
 	gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
 	gl.bindTexture(kind, texture);
-	gl.texStorage2D(kind, 1, gl.RG32UI, FACES_IN_ROW, fullRows + (rest ? 1 : 0));
+	gl.texStorage2D(kind, 1, gl.RG32UI, FACES_IN_ROW, rows);
 	gl.texParameteri(kind, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
 	gl.texParameteri(kind, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-	if (fullRows) send(0, FACES_IN_ROW, fullRows);
-	if (rest) send(fullRows, rest, 1);
-	return { texture, count };
+	gl.texSubImage2D(kind, 0, 0, 0, FACES_IN_ROW, rows, gl.RG_INTEGER, gl.UNSIGNED_INT, wholeRows);
+	free(wholeRows);
+	return { texture, count: faces.length / 2 };
 }
 
 export function discard(gl, list) {
