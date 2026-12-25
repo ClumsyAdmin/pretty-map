@@ -1,20 +1,25 @@
 // Fetches the pieces of the city that the picture needs, and keeps them on the graphics chip.
 import { discard, upload } from './graphics.js';
 import { BLOCKS, COARSEST, LAST_CELLS, nameOf, namesAbove, ROUGH, TALLEST, widthOf } from './levels.js';
-import { touch } from './redraw.js';
+import { touch, wake } from './redraw.js';
 import { workers } from './workers.js';
 
 /** Files on their way at the same time, and those among them that are only loaded ahead. */
 const FILES_AT_ONCE = 20, FILES_AHEAD = 6;
 /** Finished pieces go to the graphics chip a few per frame, so that no frame has to wait for a crowd of them. */
 const BYTES_PER_FRAME = 1.5e6, MS_PER_FRAME = 3;
-/** Keep this many pieces; beyond that, those that were not in the picture for so many frames go. */
-const KEPT = 700, FORGET_AFTER = 200;
+const BYTES_PER_FACE = 8;
+/** Faces kept on the graphics chip, in bytes. Beyond that, those go that were not in the picture for the longest time. */
+const KEPT = matchMedia('(pointer: coarse)').matches ? 64e6 : 256e6;
+/** But not those that were seen this many frames ago, and only a few at a time. */
+const FORGET_AFTER = 60, FORGET_AT_ONCE = 8;
 /** Things that stand on roofs. */
 const ABOVE_ROOFS = 16;
 
 const fileLevel = level => Math.max(0, level);
 const kindOf = level => level === BLOCKS ? 'near' : level <= LAST_CELLS ? 'cells' : 'far';
+
+const sizeOf = ({ solid, clear }) => ((solid?.count ?? 0) + (clear?.count ?? 0)) * BYTES_PER_FACE;
 
 export class Pieces {
 	#gl;
@@ -26,6 +31,9 @@ export class Pieces {
 	#missing = 0;
 	#onTable;
 	#files = 0;
+	#bytes = 0;
+	/** Counts the worlds: what comes for an earlier one is thrown away. */
+	#world = 0;
 	#measured = { bytes: 0, files: 0, fetchMs: 0, unpackMs: 0, meshMs: 0, meshes: 0 };
 	/** Pieces that are on their way. */
 	coming = 0;
@@ -49,6 +57,7 @@ export class Pieces {
 				this.#finishFile(worker, data);
 			} else {
 				this.#finished.push(data);
+				wake();
 			}
 		};
 	}
@@ -149,7 +158,8 @@ export class Pieces {
 		this.#send(level, fileX, fileZ, ids);
 	}
 
-	#send(level, fileX, fileZ, ids) {
+	#send(level, fileX, fileZ, names) {
+		const ids = names.map(name => name && `${this.#world} ${name}`);
 		const worker = workers.reduce((a, b) => a.files <= b.files ? a : b);
 		worker.files++;
 		this.#files++;
@@ -170,8 +180,8 @@ export class Pieces {
 
 	#take(mesh) {
 		this.coming--;
-		const piece = this.#pieces.get(mesh.id);
-		if (!piece) return;
+		const [world, name] = mesh.id.split(' '), piece = this.#pieces.get(name);
+		if (!piece || +world !== this.#world) return;
 		if (mesh.error) {
 			piece.state = 'none';
 			touch();
@@ -182,6 +192,7 @@ export class Pieces {
 		this.#drop(piece);
 		piece.solid = upload(this.#gl, mesh.solid);
 		piece.clear = upload(this.#gl, mesh.clear);
+		this.#bytes += sizeOf(piece);
 		piece.parts = mesh.parts;
 		piece.lowest = mesh.lo;
 		piece.height = mesh.h;
@@ -191,19 +202,28 @@ export class Pieces {
 	}
 
 	#drop(piece) {
+		this.#bytes -= sizeOf(piece);
 		discard(this.#gl, piece.solid);
 		discard(this.#gl, piece.clear);
 	}
 
 	/** Lets go of what was not seen for a while. */
 	tidy() {
-		if (this.#pieces.size <= KEPT) return;
-		for (const piece of this.#pieces.values()) {
-			if (piece.state === 'here' && piece.used < this.frame - FORGET_AFTER) {
-				this.#drop(piece);
-				this.#pieces.delete(piece.id);
-			}
+		if (this.#bytes <= KEPT || this.frame % FORGET_AT_ONCE) return;
+		const old = [...this.#pieces.values()].filter(piece => piece.state === 'here' && piece.used < this.frame - FORGET_AFTER);
+		for (const piece of old.sort((a, b) => a.used - b.used).slice(0, FORGET_AT_ONCE)) {
+			this.#drop(piece);
+			this.#pieces.delete(piece.id);
 		}
+	}
+
+	/** Lets go of everything, for another world. */
+	clear() {
+		for (const piece of this.#pieces.values()) this.#drop(piece);
+		this.#pieces.clear();
+		this.#tops.clear();
+		this.startPicture();
+		this.#world++;
 	}
 
 	/** Hands the packed shapes to the workers. Until then, those who have to mesh real blocks wait. */
@@ -233,6 +253,6 @@ export class Pieces {
 	get measured() {
 		const { bytes, files, fetchMs, unpackMs, meshMs, meshes } = this.#measured;
 		return { bytes, files, fetchMs: Math.round(fetchMs / files), unpackMs: Math.round(unpackMs / files),
-			buildMs: Math.round(meshMs / meshes), pieces: meshes, coming: this.coming, open: this.#files };
+			buildMs: Math.round(meshMs / meshes), pieces: meshes, coming: this.coming, open: this.#files, onChip: this.#bytes };
 	}
 }

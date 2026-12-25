@@ -8,7 +8,7 @@ import { openGraphics, reopenWhenLost } from './graphics.js';
 import { listen } from './news.js';
 import { Painter } from './painter.js';
 import { Pieces } from './pieces.js';
-import { redraw, touch } from './redraw.js';
+import { redraw, run, touch, wake } from './redraw.js';
 import { Sharpness } from './sharpness.js';
 
 /** A page around the view may set this: it is told before and after each picture, and keeps its own address. */
@@ -88,10 +88,10 @@ async function renew({ shapes, files }) {
 	touch();
 }
 
-let last = 0, scriptMs = 0, isHeld = false, hasLookedAhead = false;
+let last = 0, scriptMs = 0, hasLookedAhead = false;
 
 function frame(now) {
-	if (!isHeld) requestAnimationFrame(frame);
+	if (app) wake();
 	app?.before(now);
 	const dt = Math.min(50, now - last);
 	last = now;
@@ -137,7 +137,7 @@ function lookAhead() {
 }
 
 function fitCanvas() {
-	const density = Math.min(devicePixelRatio, measuring.density);
+	const density = Math.min(devicePixelRatio, measuring.density, sharpness.density);
 	const width = canvas.clientWidth * density | 0, height = canvas.clientHeight * density | 0;
 	if (canvas.width === width && canvas.height === height) return;
 	canvas.width = width;
@@ -148,7 +148,6 @@ function fitCanvas() {
 /** For measuring: draws frames as fast as it can, waiting for the graphics chip each time. Returns ms per frame. */
 function bench(count = 30) {
 	const pixel = new Uint8Array(4), times = [];
-	isHeld = true;
 	for (let i = 0; i < count + 3; i++) {
 		camera.r += .3;
 		touch();
@@ -158,7 +157,6 @@ function bench(count = 30) {
 		gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
 		if (i > 2) times.push([performance.now() - start, script]);
 	}
-	isHeld = false;
 	const [ms, script] = times.sort((a, b) => a[0] - b[0])[count >> 1];
 	return { ms: +ms.toFixed(1), script: +script.toFixed(1), faces: painter.faces };
 }
@@ -186,4 +184,4 @@ window.view = {
 };
 sendShapes();
 listen(city, renew);
-requestAnimationFrame(frame);
+run(frame);

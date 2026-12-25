@@ -18,6 +18,11 @@ export class Fader {
 		this.#camera = camera;
 	}
 
+	/** Another world does not fade in from the last one. */
+	clear() {
+		this.#shown.clear();
+	}
+
 	/**
 	 * Takes what should be in the picture, and returns what to draw for now as { piece, distance, amount, gone }.
 	 * `gone` says how much of each square is left out. It is null when nothing is.
