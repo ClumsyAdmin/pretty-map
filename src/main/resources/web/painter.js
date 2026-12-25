@@ -77,6 +77,8 @@ export class Painter {
 		gl.useProgram(program);
 		gl.uniformMatrix4fv(at.matrix, false, new Float32Array(camera.matrix));
 		gl.uniform1f(at.fogFrom, Math.max(2600, camera.reach * 1.7));
+		const { width, height } = gl.canvas, lens = 1 / camera.zoom;
+		gl.uniform4f(at.lookAt, 2 / height * lens, 2 / height * lens, -width / height * lens, -lens);
 		if (at.faces) gl.uniform1i(at.faces, FACES_UNIT);
 		return at;
 	}

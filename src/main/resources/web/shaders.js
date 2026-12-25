@@ -1,4 +1,6 @@
 // What the graphics chip does with the faces from the mesh files. Each face is two numbers, taken apart here.
+// The chip has to keep everything that a corner hands to the pixels (`out`), for millions of corners and several pictures
+// at once. That is most of its memory, so a corner hands over as little as possible, and packs it into one number.
 const START = `#version 300 es
 precision highp float;
 precision highp int;
@@ -24,10 +26,16 @@ precision highp float;
 precision highp int;
 precision highp sampler2DArray;
 uniform float fogFrom;
+uniform vec4 lookAt;   // turns the place of a pixel into its direction: xy times it, zw added
 out vec4 result;
 
-vec3 fog(vec3 colour, vec3 place) {
-	float far = clamp((length(place) - fogFrom) / fogFrom, 0., 1.);
+/** How far away a pixel is, in blocks. */
+float distanceOf() {
+	return length(vec3(gl_FragCoord.xy * lookAt.xy + lookAt.zw, 1)) / gl_FragCoord.w;
+}
+
+vec3 fog(vec3 colour) {
+	float far = clamp((distanceOf() - fogFrom) / fogFrom, 0., 1.);
 	return mix(colour, vec3(.663, .804, .918), far * .85);
 }
 `;
@@ -61,15 +69,11 @@ vec3 lightOf(int side, float corner, float sky) {
 
 /** Real blocks with their pictures. */
 export const BLOCKS = {
-	vertex: START + FACE + LIGHT + `
+	vertex: START + FACE + `
 uniform sampler2D quads;
-uniform vec3 tints[8];
 out vec2 uv;
-flat out float picture;
-flat out float depth;   // of water, from 0 to 1
-flat out float glass;
-out vec3 light;
-out vec3 place;
+out float open;
+flat out uint kind;   // from the lowest bit: picture 16, tint 3, side 3, light of the sky 3, depth of water 3, glass 1
 
 void main() {
 	uvec2 face = readFace();
@@ -85,36 +89,32 @@ void main() {
 	vec2 k = corner * size;
 
 	vec3 block = vec3(face.x & 63u, face.x >> 12 & 511u, face.x >> 6 & 63u);
-	place = a.xyz + b.xyz * k.x + c.xyz * k.y + block + at;
-	gl_Position = matrix * vec4(place, 1);
+	gl_Position = matrix * vec4(a.xyz + b.xyz * k.x + c.xyz * k.y + block + at, 1);
 	gl_Position.z -= e.z * gl_Position.w * 3e-6;   // an overlay lies just before its block
 
 	vec2 start = vec2(a.w, b.w), along = vec2(c.w, d.x), up = d.yz;
 	uv = start + (along - start) * k.x + (up - start) * k.y;
-	picture = d.w;
-	depth = float(face.y >> 29) / 7.;
-	glass = e.w;
-	float open = float(face.x >> uint(21 + 2 * (gl_VertexID & 3)) & 3u) / 3.;
-	light = tints[int(e.x)] * lightOf(int(e.y), open, float(face.y >> 26 & 7u) / 6.);
+	open = float(face.x >> uint(21 + 2 * (gl_VertexID & 3)) & 3u) / 3.;
+	kind = uint(d.w) | uint(e.x) << 16 | uint(e.y) << 19 | (face.y >> 26 & 7u) << 22 | (face.y >> 29) << 25 | uint(e.w) << 28;
 }`,
-	fragment: FRAGMENT_START + FADE + `
+	fragment: FRAGMENT_START + FADE + LIGHT + `
 uniform sampler2DArray pictures;
 uniform float clear;   // 1 while glass and water are drawn
 uniform float lens;
+uniform vec3 tints[8];
 in vec2 uv;
-flat in float picture;
-flat in float depth;
-flat in float glass;
-in vec3 light;
-in vec3 place;
+in float open;
+flat in uint kind;
 
 const vec3 PANE = vec3(.47, .60, .70), DEEP = vec3(.145, .408, .447);
 
 void main() {
 	if (clear == 0. && grain() >= amount) discard;
-	vec4 colour = texture(pictures, vec3(uv, picture));
+	vec4 colour = texture(pictures, vec3(uv, float(kind & 65535u)));
+	vec3 light = tints[kind >> 16 & 7u] * lightOf(int(kind >> 19 & 7u), open, float(kind >> 22 & 7u) / 6.);
+	float depth = float(kind >> 25 & 7u) / 7., glass = float(kind >> 28);
 	// From afar windows are closed, and the rooms behind them are left out
-	float shut = glass * smoothstep(95., 140., length(place) * lens);
+	float shut = glass * smoothstep(95., 140., distanceOf() * lens);
 	vec3 lit = mix(light, max(light, vec3(.62, .64, .68)), shut);
 	if (clear == 0.) {
 		if (shut > grain()) {
@@ -133,17 +133,17 @@ void main() {
 		colour.a = mix(colour.a, .97, sqrt(depth));
 	}
 	if (clear == 1.) colour.a *= amount;
-	result = vec4(fog(shown, place), colour.a);
+	result = vec4(fog(shown), colour.a);
 }`,
 };
 
 /** Cells of 2 or 4 blocks, each in one colour. */
 export const CELLS = {
-	vertex: START + FACE + LIGHT + `
+	vertex: START + FACE + `
 uniform float cell;
-out vec3 colour;
-out vec3 place;
 out vec2 inPiece;
+out float open;
+flat out uint kind;   // from the lowest bit: colour 15, side 3, light of the sky 3
 
 void main() {
 	uvec2 face = readFace();
@@ -160,23 +160,21 @@ void main() {
 	else { corner = vec3(0, t * h, s * w); inward = vec2(-.5, 0); }
 
 	uvec3 from = uvec3(face.x & 63u, face.x >> 12 & 511u, face.x >> 6 & 63u);
-	place = (vec3(from) + corner) * cell + at;
 	inPiece = vec2(from.xz) + corner.xz - inward;
-	gl_Position = matrix * vec4(place, 1);
-
-	float open = float(face.x >> uint(24 + 2 * (gl_VertexID & 3)) & 3u) / 3.;
-	vec3 own = vec3(face.y >> 10 & 31u, face.y >> 5 & 31u, face.y & 31u) / 31.;
-	colour = own * lightOf(side, open, float(face.y >> 26 & 7u) / 6.);
+	gl_Position = matrix * vec4((vec3(from) + corner) * cell + at, 1);
+	open = float(face.x >> uint(24 + 2 * (gl_VertexID & 3)) & 3u) / 3.;
+	kind = face.y & 32767u | uint(side) << 15 | (face.y >> 26 & 7u) << 18;
 }`,
-	fragment: FRAGMENT_START + FADE + GONE + `
-in vec3 colour;
-in vec3 place;
+	fragment: FRAGMENT_START + FADE + GONE + LIGHT + `
 in vec2 inPiece;
+in float open;
+flat in uint kind;
 
 void main() {
 	float g = grain();
 	if (g >= amount || g < goneAt(inPiece)) discard;
-	result = vec4(fog(colour, place), 1);
+	vec3 own = vec3(kind >> 10 & 31u, kind >> 5 & 31u, kind & 31u) / 31.;
+	result = vec4(fog(own * lightOf(int(kind >> 15 & 7u), open, float(kind >> 18) / 6.)), 1);
 }`,
 };
 
@@ -184,8 +182,7 @@ void main() {
 export const COLUMNS = {
 	vertex: START + FACE + GONE + `
 uniform float cell;
-out vec3 colour;
-out vec3 place;
+flat out uint kind;   // from the lowest bit: colour 16, side 3
 flat out float goneHere;
 
 void main() {
@@ -200,23 +197,21 @@ void main() {
 	else if (side == 1) corner = vec3(cell, down, (1. - s.x) * cell);
 	else if (side == 4) corner = vec3((1. - s.x) * cell, down, 0);
 	else corner = vec3(s.x * cell, down, cell);
-	place = top + corner + at;
 
 	goneHere = goneAt(vec2(face.x & 63u, face.x >> 6 & 63u));
-	gl_Position = goneHere == 1. ? vec4(0, 0, 2, 1) : matrix * vec4(place, 1);
-
-	vec3 own = vec3(face.y >> 11 & 31u, face.y >> 5 & 63u, face.y & 31u) / vec3(31, 63, 31);
-	colour = own * (side == 3 ? 1. : side == 0 ? .6 : side == 1 ? .72 : side == 5 ? .82 : .66);
+	gl_Position = goneHere == 1. ? vec4(0, 0, 2, 1) : matrix * vec4(top + corner + at, 1);
+	kind = face.y & 65535u | uint(side) << 16;
 }`,
 	fragment: FRAGMENT_START + FADE + `
-in vec3 colour;
-in vec3 place;
+flat in uint kind;
 flat in float goneHere;
 
 void main() {
 	float g = grain();
 	if (g >= amount || g < goneHere) discard;
-	result = vec4(fog(colour, place), 1);
+	uint side = kind >> 16;
+	vec3 own = vec3(kind >> 11 & 31u, kind >> 5 & 63u, kind & 31u) / vec3(31, 63, 31);
+	result = vec4(fog(own * (side == 3u ? 1. : side == 0u ? .6 : side == 1u ? .72 : side == 5u ? .82 : .66)), 1);
 }`,
 };
 
@@ -237,6 +232,6 @@ in vec3 place;
 
 void main() {
 	if (distance(place.xz, middle) < land) discard;
-	result = vec4(fog(vec3(.145, .396, .439), place), 1);
+	result = vec4(fog(vec3(.145, .396, .439)), 1);
 }`,
 };
