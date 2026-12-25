@@ -33,17 +33,22 @@ vec3 fog(vec3 colour, vec3 place) {
 `;
 
 // One version of a place fades into the other through a fine grain: every point belongs to exactly one of them.
-// fade runs from 0 to 1 for what comes, and from 0 to -1 for what goes
+// A piece shows those points whose grain lies between what finer pieces show already and its own amount
 const FADE = `
-uniform float fade;
+uniform float amount;
 
 float grain() {
 	return fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715))));
 }
+`;
 
-bool isGone() {
-	float g = grain();
-	return fade > 0. ? g >= fade : fade < 0. && g < -fade;
+const GONE = `
+uniform bool hasGone;
+uniform vec4 gone[16];   // what finer pieces show, for each of the 8 x 8 squares of a piece
+
+float goneAt(vec2 cell) {   // from 0 to 64
+	ivec2 square = clamp(ivec2(cell) / 8, 0, 7);
+	return hasGone ? gone[square.y * 2 + square.x / 4][square.x % 4] : 0.;
 }
 `;
 
@@ -106,7 +111,7 @@ in vec3 place;
 const vec3 PANE = vec3(.47, .60, .70), DEEP = vec3(.145, .408, .447);
 
 void main() {
-	if (clear == 0. && isGone()) discard;
+	if (clear == 0. && grain() >= amount) discard;
 	vec4 colour = texture(pictures, vec3(uv, picture));
 	// From afar windows are closed, and the rooms behind them are left out
 	float shut = glass * smoothstep(95., 140., length(place) * lens);
@@ -127,7 +132,7 @@ void main() {
 		shown = mix(shown, DEEP, min(1., depth * 1.15));
 		colour.a = mix(colour.a, .97, sqrt(depth));
 	}
-	if (clear == 1.) colour.a *= fade < 0. ? 1. + fade : fade;
+	if (clear == 1.) colour.a *= amount;
 	result = vec4(fog(shown, place), colour.a);
 }`,
 };
@@ -163,26 +168,25 @@ void main() {
 	vec3 own = vec3(face.y >> 10 & 31u, face.y >> 5 & 31u, face.y & 31u) / 31.;
 	colour = own * lightOf(side, open, float(face.y >> 26 & 7u) / 6.);
 }`,
-	fragment: FRAGMENT_START + FADE + `
-uniform uint skip;   // quarters that are drawn finer already, one bit each
+	fragment: FRAGMENT_START + FADE + GONE + `
 in vec3 colour;
 in vec3 place;
 in vec2 inPiece;
 
 void main() {
-	uint quarter = (inPiece.x >= 32. ? 1u : 0u) | (inPiece.y >= 32. ? 2u : 0u);
-	if (isGone() || (skip >> quarter & 1u) == 1u) discard;
+	float g = grain();
+	if (g >= amount || g < goneAt(inPiece)) discard;
 	result = vec4(fog(colour, place), 1);
 }`,
 };
 
 /** The land from far away: tops and walls of columns. */
 export const COLUMNS = {
-	vertex: START + FACE + `
+	vertex: START + FACE + GONE + `
 uniform float cell;
-uniform uint skip;
 out vec3 colour;
 out vec3 place;
+flat out float goneHere;
 
 void main() {
 	uvec2 face = readFace();
@@ -198,9 +202,8 @@ void main() {
 	else corner = vec3(s.x * cell, down, cell);
 	place = top + corner + at;
 
-	uint quarter = (face.x >> 5 & 1u) | (face.x >> 11 & 1u) << 1;
-	bool isSkipped = (skip >> quarter & 1u) == 1u;
-	gl_Position = isSkipped ? vec4(0, 0, 2, 1) : matrix * vec4(place, 1);
+	goneHere = goneAt(vec2(face.x & 63u, face.x >> 6 & 63u));
+	gl_Position = goneHere == 1. ? vec4(0, 0, 2, 1) : matrix * vec4(place, 1);
 
 	vec3 own = vec3(face.y >> 11 & 31u, face.y >> 5 & 63u, face.y & 31u) / vec3(31, 63, 31);
 	colour = own * (side == 3 ? 1. : side == 0 ? .6 : side == 1 ? .72 : side == 5 ? .82 : .66);
@@ -208,9 +211,11 @@ void main() {
 	fragment: FRAGMENT_START + FADE + `
 in vec3 colour;
 in vec3 place;
+flat in float goneHere;
 
 void main() {
-	if (isGone()) discard;
+	float g = grain();
+	if (g >= amount || g < goneHere) discard;
 	result = vec4(fog(colour, place), 1);
 }`,
 };

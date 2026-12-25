@@ -1,26 +1,20 @@
 // Fetches the pieces of the city that the picture needs, and keeps them on the graphics chip.
 import { discard, upload } from './graphics.js';
+import { BLOCKS, COARSEST, LAST_CELLS, nameOf, namesAbove, ROUGH, TALLEST, widthOf } from './levels.js';
 import { touch } from './redraw.js';
 import { workers } from './workers.js';
 
-/** Levels up to this one are made of cells, coarser ones of columns. */
-export const LAST_CELLS = 2;
-/** The coarsest level. */
-export const COARSEST = 6;
-/** Real blocks. Their files are those of level 0, where cells would be as large as blocks. */
-export const BLOCKS = -1;
-
-const FILES_AT_ONCE = 20;
+/** Files on their way at the same time, and those among them that are only loaded ahead. */
+const FILES_AT_ONCE = 20, FILES_AHEAD = 6;
 /** Finished pieces go to the graphics chip a few per frame, so that no frame has to wait for a crowd of them. */
 const BYTES_PER_FRAME = 1.5e6, MS_PER_FRAME = 3;
 /** Keep this many pieces; beyond that, those that were not in the picture for so many frames go. */
 const KEPT = 700, FORGET_AFTER = 200;
+/** Things that stand on roofs. */
+const ABOVE_ROOFS = 16;
 
-/** How many blocks wide a piece is. */
-export const widthOf = level => 64 * 2 ** Math.max(level, 0);
 const fileLevel = level => Math.max(0, level);
 const kindOf = level => level === BLOCKS ? 'near' : level <= LAST_CELLS ? 'cells' : 'far';
-const nameOf = (level, x, z) => `${level}/${x}_${z}`;
 
 export class Pieces {
 	#gl;
@@ -28,6 +22,9 @@ export class Pieces {
 	#pieces = new Map();
 	#wanted = new Map();
 	#finished = [];
+	#tops = new Map();
+	#missing = 0;
+	#onTable;
 	#files = 0;
 	#measured = { bytes: 0, files: 0, fetchMs: 0, unpackMs: 0, meshMs: 0, meshes: 0 };
 	/** Pieces that are on their way. */
@@ -35,80 +32,117 @@ export class Pieces {
 	/** The number of the frame that is being drawn. */
 	frame = 0;
 
-	constructor(gl, city) {
+	/** `onTable` gets what the graphics chip has to know about the shapes of blocks, worked out by a worker. */
+	constructor(gl, city, onTable) {
 		this.#gl = gl;
 		this.#city = city;
+		this.#onTable = onTable;
 		for (const worker of workers) this.#hire(worker);
 	}
 
 	#hire(worker) {
 		worker.files = 0;
-		worker.postMessage({ shapes: this.#city.shapes });
 		worker.onmessage = ({ data }) => {
-			if (!data.done) {
+			if (data.table) {
+				this.#onTable(data);
+			} else if (data.done) {
+				this.#finishFile(worker, data);
+			} else {
 				this.#finished.push(data);
-				return;
 			}
-			worker.files--;
-			this.#files--;
-			this.#measured.files++;
-			this.#measured.bytes += data.size;
-			this.#measured.fetchMs += data.times[0];
-			this.#measured.unpackMs += data.times[1];
-			touch();
 		};
+	}
+
+	#finishFile(worker, { size, times }) {
+		worker.files--;
+		this.#files--;
+		this.#measured.files++;
+		this.#measured.bytes += size;
+		this.#measured.fetchMs += times[0];
+		this.#measured.unpackMs += times[1];
+		this.ask();
+		// Something high may have come that nobody knew to be in the picture
+		if (!this.#files) touch();
 	}
 
 	get count() {
 		return this.#pieces.size;
 	}
 
-	get isAsking() {
-		return this.#wanted.size > 0;
+	/** Whether everything in the picture is as fine as it should be. */
+	get isComplete() {
+		return this.#missing === 0;
 	}
 
 	has(level, x, z) {
 		return this.#city.has(fileLevel(level), x, z);
 	}
 
+	/** Returns a piece that somebody asked for before. */
+	find(level, x, z) {
+		return this.#pieces.get(nameOf(level, x, z));
+	}
+
+	/** How high a place reaches, in blocks. Until its pieces were here this is a guess that misses high masts. */
+	topOf(level, x, z) {
+		if (level > LAST_CELLS) return TALLEST;
+		const name = nameOf(level, x, z), width = widthOf(level);
+		if (!this.#tops.has(name)) this.#tops.set(name, this.#city.highestIn(x * width, z * width, width) + ABOVE_ROOFS);
+		return this.#tops.get(name);
+	}
+
+	#noteTop({ level, x, z, lowest, height }) {
+		if (level > LAST_CELLS) return;
+		const top = (lowest + height) * widthOf(level) / 64, name = nameOf(level, x, z);
+		for (const above of [name, ...namesAbove(level, x, z)]) {
+			if (this.#tops.has(above)) this.#tops.set(above, Math.max(this.#tops.get(above), top));
+		}
+	}
+
+	/** Forgets what was wanted. Has to come before the pieces of a new picture are asked for. */
+	startPicture() {
+		this.#wanted.clear();
+		this.#missing = 0;
+	}
+
 	/** Returns a piece, and notes that it is wanted when it is not here yet. Null when there is nothing at that place. */
-	get(level, x, z, distance) {
-		const id = nameOf(level, x, z);
-		let piece = this.#pieces.get(id);
+	get(level, x, z, distance, isAhead) {
+		let piece = this.find(level, x, z);
 		if (!piece) {
 			if (!this.has(level, x, z)) return null;
-			piece = this.#add(level, x, z);
+			piece = { id: nameOf(level, x, z), level, x, z, state: 'wanted' };
+			this.#pieces.set(piece.id, piece);
 		}
 		piece.used = this.frame;
-		if (piece.state === 'wanted') this.#wanted.set(piece, distance);
-		return piece;
-	}
-
-	#add(level, x, z) {
-		const piece = { id: nameOf(level, x, z), level, x, z, state: 'wanted', used: this.frame };
-		this.#pieces.set(piece.id, piece);
-		return piece;
-	}
-
-	/** Sends for what is wanted: first the rough city, then what is near. */
-	ask() {
-		const worth = (piece, distance) => distance
-			+ (piece.level > LAST_CELLS ? -1e6 : piece.level === BLOCKS ? 60 : 0);
-		const sorted = [...this.#wanted].sort((a, b) => worth(...a) - worth(...b));
-		for (const [{ level, x, z, state }] of sorted) {
-			if (this.#files >= FILES_AT_ONCE) break;
-			if (state === 'wanted') this.#askFile(level, x >> 1, z >> 1);
+		if (piece.state === 'wanted') {
+			piece.isAhead = isAhead;
+			this.#wanted.set(piece, distance);
 		}
-		this.#wanted.clear();
+		if (!isAhead) {
+			piece.isAhead = false;
+			if (piece.state === 'wanted' || piece.state === 'coming') this.#missing++;
+		}
+		return piece;
 	}
 
-	/** Four neighbours always come in one file. */
-	#askFile(level, fileX, fileZ) {
+	/** Sends for what is wanted: first the whole city in a few big strokes, then the rough city, then what is near. */
+	ask() {
+		if (!this.#wanted.size) return;
+		const worth = (piece, distance) => distance
+			+ (piece.level === COARSEST ? -2e6 : piece.level >= ROUGH ? -1e6 : piece.level === BLOCKS ? 60 : 0);
+		const sorted = [...this.#wanted].sort((a, b) => worth(...a) - worth(...b));
+		for (const [piece] of sorted) {
+			if (this.#files >= (piece.isAhead ? FILES_AHEAD : FILES_AT_ONCE)) break;
+			if (piece.state === 'wanted') this.#askFile(piece);
+		}
+	}
+
+	/** Four neighbours lie in one file. Those that nobody wants now come out of the browser's store later on. */
+	#askFile({ level, x, z }) {
+		const fileX = x >> 1, fileZ = z >> 1;
 		const ids = [0, 1, 2, 3].map(i => {
-			const x = fileX * 2 + (i & 1), z = fileZ * 2 + (i >> 1);
-			if (!this.has(level, x, z)) return null;
-			const piece = this.#pieces.get(nameOf(level, x, z)) ?? this.#add(level, x, z);
-			if (piece.state !== 'wanted') return null;
+			const piece = this.find(level, fileX * 2 + (i & 1), fileZ * 2 + (i >> 1));
+			if (!this.#wanted.delete(piece)) return null;
 			piece.state = 'coming';
 			return piece.id;
 		});
@@ -140,6 +174,7 @@ export class Pieces {
 		if (!piece) return;
 		if (mesh.error) {
 			piece.state = 'none';
+			touch();
 			return;
 		}
 		this.#measured.meshMs += mesh.ms;
@@ -151,7 +186,8 @@ export class Pieces {
 		piece.lowest = mesh.lo;
 		piece.height = mesh.h;
 		piece.state = 'here';
-		touch();
+		this.#noteTop(piece);
+		if (!piece.isAhead) touch();
 	}
 
 	#drop(piece) {
@@ -170,8 +206,9 @@ export class Pieces {
 		}
 	}
 
-	showShapes() {
-		for (const worker of workers) worker.postMessage({ shapes: this.#city.shapes });
+	/** Hands the packed shapes to the workers. Until then, those who have to mesh real blocks wait. */
+	showShapes(packed) {
+		workers.forEach((worker, i) => worker.postMessage({ shapes: packed, needsTable: i === 0 }));
 	}
 
 	/** Somebody built something: fetches the changed files again. The old pieces stay until the new ones are here. */

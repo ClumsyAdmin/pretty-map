@@ -1,9 +1,9 @@
 // Talks to the graphics chip: programs, textures, and lists of faces.
+import { PIXELS, QUADS_IN_ROW } from './quad-table.js';
+
 const IS_SMOOTH = new URLSearchParams(location.search).get('aa') !== '0';
 /** A browser can take the graphics chip away. After this many times in a minute the page waits before it tries again. */
 const TRIES = 3, MINUTE = 60_000;
-/** The table of quads: five pixels each, 400 quads in a row. shaders.js reads it the same way. */
-const QUADS_IN_ROW = 400, PIXELS = 5;
 const TEXTURE = 16;
 /** Faces lie in textures this wide. */
 const FACES_IN_ROW = 512;
@@ -55,15 +55,7 @@ export function makeProgram(gl, { vertex, fragment }) {
 }
 
 /** Puts the shapes of blocks into texture 0 and their pictures into texture 1. Returns both, to be deleted later. */
-export function loadTextures(gl, { quads }, pictures) {
-	const [x, y, z, ax, ay, az, bx, by, bz, u, v, au, av, bu, bv, picture, tint, side, bits] = quads;
-	const count = x.length, isOverlay = bits.map(b => b & 1), isGlass = bits.map(b => b >> 1 & 1);
-	// Five pixels of four numbers each, as shaders.js reads them
-	const order = [x, y, z, u, ax, ay, az, v, bx, by, bz, au, av, bu, bv, picture, tint, side, isOverlay, isGlass];
-	const table = new Float32Array(QUADS_IN_ROW * order.length * Math.ceil(count / QUADS_IN_ROW));
-	order.forEach((column, k) => {
-		for (let i = 0; i < count; i++) table[i * order.length + k] = column[i];
-	});
+export function loadTextures(gl, table, pictures) {
 	const shapes = gl.createTexture();
 	gl.activeTexture(gl.TEXTURE0);
 	gl.bindTexture(gl.TEXTURE_2D, shapes);

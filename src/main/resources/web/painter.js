@@ -1,7 +1,7 @@
 // Draws the chosen pieces.
 import { drawFaces, FACES_UNIT, loadTextures, makeCorners, makeProgram } from './graphics.js';
+import { BLOCKS, LAST_CELLS, widthOf } from './levels.js';
 import { BLOCKS as BLOCK_SHADERS, CELLS, COLUMNS, SEA } from './shaders.js';
-import { BLOCKS, LAST_CELLS, widthOf } from './pieces.js';
 
 const SKY = [.663, .804, .918, 1];
 /** Rooms and small parts are left out beyond these distances, in blocks. */
@@ -16,6 +16,7 @@ export class Painter {
 	#sea;
 	#corners;
 	#textures = [];
+	#tints;
 	/** Faces in the last picture. */
 	faces = 0;
 	/** For measuring: 'near' or 'far' draws only those pieces, and `all` also what lies outside the picture. */
@@ -30,12 +31,13 @@ export class Painter {
 		this.#columns = makeProgram(gl, COLUMNS);
 		this.#sea = makeProgram(gl, SEA);
 		this.#corners = makeCorners(gl);
-		this.showShapes();
 	}
 
-	showShapes() {
+	/** Real blocks are drawn from here on. */
+	showShapes(table, tints, pictures) {
 		for (const texture of this.#textures) this.#gl.deleteTexture(texture);
-		this.#textures = loadTextures(this.#gl, this.#city.shapes, this.#city.textures);
+		this.#textures = loadTextures(this.#gl, table, pictures);
+		this.#tints = tints.flat();
 	}
 
 	draw(items, camera) {
@@ -80,16 +82,17 @@ export class Painter {
 	}
 
 	#drawBlocks(items, camera) {
+		if (!this.#tints) return; // the shapes are still on their way
 		const gl = this.#gl, at = this.#use(this.#blocks, camera);
 		gl.uniform1i(at.quads, 0);
 		gl.uniform1i(at.pictures, 1);
-		gl.uniform3fv(at['tints[0]'], this.#city.shapes.tints.flat());
+		gl.uniform3fv(at['tints[0]'], this.#tints);
 		gl.uniform1f(at.lens, camera.d / camera.reach);
 		gl.uniform1f(at.clear, 0);
 		gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-		for (const { piece, distance, fade } of items) {
+		for (const { piece, distance, amount } of items) {
 			if (!piece.solid) continue;
-			gl.uniform1f(at.fade, fade);
+			gl.uniform1f(at.amount, amount);
 			// The faces lie in groups: outside, small parts, rooms. Each has the six sides and the slanted ones
 			const groups = distance < ROOMS_UNTIL ? 3 : distance < SMALL_UNTIL ? 2 : 1;
 			this.#drawSides(piece, groups * 7, 7, at, camera);
@@ -99,21 +102,27 @@ export class Painter {
 
 	#drawCells(items, camera) {
 		const gl = this.#gl, at = this.#use(this.#cells, camera);
-		for (const { piece, skip, fade } of items) {
+		for (const { piece, amount, gone } of items) {
 			if (piece.level === BLOCKS || piece.level > LAST_CELLS || !piece.solid) continue;
-			gl.uniform1ui(at.skip, skip);
-			gl.uniform1f(at.fade, fade);
+			this.#leaveOut(gone, at);
+			gl.uniform1f(at.amount, amount);
 			gl.uniform1f(at.cell, 2 ** piece.level);
 			this.#drawSides(piece, 6, 6, at, camera);
 		}
 	}
 
+	/** `gone` says how much of each square of the piece finer ones show instead. */
+	#leaveOut(gone, at) {
+		this.#gl.uniform1i(at.hasGone, gone ? 1 : 0);
+		if (gone) this.#gl.uniform4fv(at['gone[0]'], gone);
+	}
+
 	#drawColumns(items, camera) {
 		const gl = this.#gl, at = this.#use(this.#columns, camera);
-		for (const { piece, skip, fade } of items) {
+		for (const { piece, amount, gone } of items) {
 			if (piece.level <= LAST_CELLS || !piece.solid) continue;
-			gl.uniform1ui(at.skip, skip);
-			gl.uniform1f(at.fade, fade);
+			this.#leaveOut(gone, at);
+			gl.uniform1f(at.amount, amount);
 			gl.uniform1f(at.cell, 2 ** piece.level);
 			this.#drawAll(piece, piece.solid, at, camera);
 		}
@@ -129,15 +138,16 @@ export class Painter {
 
 	/** Glass and water, from far to near. */
 	#drawClear(items, camera) {
+		if (!this.#tints) return;
 		const gl = this.#gl;
 		gl.enable(gl.BLEND);
 		gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 		gl.depthMask(false);
 		const at = this.#use(this.#blocks, camera);
 		gl.uniform1f(at.clear, 1);
-		for (const { piece, fade } of items) {
+		for (const { piece, amount } of items) {
 			if (!piece.clear) continue;
-			gl.uniform1f(at.fade, fade);
+			gl.uniform1f(at.amount, amount);
 			this.#drawAll(piece, piece.clear, at, camera);
 		}
 		gl.depthMask(true);
