@@ -1,4 +1,5 @@
 // The city from some way off: cells of 2 or 4 blocks, each in one colour. Equal faces side by side become one.
+import { free } from './free.js';
 import { HIDDEN, readCells, SIZE, WIDE } from './piece.js';
 import { FaceList, isEvenAlong, isEvenUp, isOnEdge, join, LONGEST, ShadeBox, SIDE_X, SIDE_Y, SIDE_Z, Skyline, UP } from './mesh-parts.js';
 
@@ -14,6 +15,7 @@ export function meshCells(bytes) {
 	const visible = findVisible(piece);
 	const lists = [];
 	for (let side = 0; side < 6; side++) lists.push(joinFaces(side, findFaces(side, piece, visible, skyline, shade), piece));
+	free(piece.cells, piece.filled, shade.full);
 	const { faces, parts } = join(lists);
 	return { solid: faces, clear: new Uint32Array(0), parts, lo: lowest, h: height };
 }
@@ -92,7 +94,9 @@ function joinFaces(side, slices, { height, lowest }) {
 					(look & 65535) - 1 | w - 1 << 16 | h - 1 << 21 | look >>> 24 << 26);
 			}
 		}
+		free(numbers);
 	});
+	free(mask);
 	return list;
 }
 

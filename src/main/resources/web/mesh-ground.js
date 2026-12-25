@@ -24,5 +24,5 @@ export function meshGround(bytes) {
 			}
 		}
 	}
-	return { solid: list.used().slice(), clear: new Uint32Array(0) };
+	return { solid: list.finish(), clear: new Uint32Array(0) };
 }

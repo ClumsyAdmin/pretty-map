@@ -1,5 +1,6 @@
 // The city from close by: every face of every block that can be seen, with its light. Equal faces side by side become one.
 import { AIR, HIDDEN, readCells, ROOM, SIZE, WIDE } from './piece.js';
+import { free } from './free.js';
 import { CLEAR, COVERS, FLUSH, SIDE, SLANTED } from './block-shapes.js';
 import { DOWN, FaceList, isEvenAlong, isEvenUp, join, LONGEST, ShadeBox, SIDE_X, SIDE_Y, SIDE_Z, Skyline, UP } from './mesh-parts.js';
 
@@ -21,8 +22,10 @@ export function meshBlocks(bytes, shapes) {
 		if (look >> IS_CLEAR & 1) return clear;
 		return solid[(look >> OUTSIDE ? shapes.isSmall[quad] : 2) * FACINGS + shapes.facing[quad]];
 	};
+	const found = findFaces(piece, shapes, skyline, shade), { places, groups } = sortByQuad(found, shapes);
+	free(found.quads, found.places, shade.full);
 	const marks = new Uint16Array(cells.length);
-	for (const { quad, from, to, places } of sortByQuad(findFaces(piece, shapes, skyline, shade), shapes)) {
+	for (const { quad, from, to } of groups) {
 		const add = packer(quad, piece, shapes, listFor);
 		if (shapes.joins[quad]) {
 			joinFaces(places, from, to, quad, shapes, height, marks, add);
@@ -30,8 +33,9 @@ export function meshBlocks(bytes, shapes) {
 			for (let k = from; k < to; k += 2) add(places[k], places[k + 1], 1, 1);
 		}
 	}
+	free(marks, places, cells, piece.filled);
 	const { faces, parts } = join(solid);
-	return { solid: faces, clear: clear.used().slice(), parts, lo: piece.lowest, h: height };
+	return { solid: faces, clear: clear.finish(), parts, lo: piece.lowest, h: height };
 }
 
 /** Returns the faces that can be seen: the quad of each, and in another list the number of the cell and the look. */
@@ -99,21 +103,21 @@ function findFaces({ cells, height, filled }, shapes, skyline, shade) {
 	return { quads: quads.used(), places: places.used() };
 }
 
-/** Puts the faces of each quad together, in the order in which the quads were met. */
+/** Puts the faces of each quad together. Returns them, and which of them belong to each quad, in the order they were met. */
 function sortByQuad({ quads, places }, { counts }) {
-	const groups = [];
+	const met = [];
 	for (let i = 0; i < quads.length; i += 2) {
 		const quad = quads[i];
-		if (!counts[quad]) groups.push(quad);
+		if (!counts[quad]) met.push(quad);
 		counts[quad] += 2;
 	}
 	const sorted = new Uint32Array(places.length);
 	let end = 0;
-	const found = groups.map(quad => {
+	const groups = met.map(quad => {
 		const from = end;
 		end += counts[quad];
 		counts[quad] = from;
-		return { quad, from, to: end, places: sorted };
+		return { quad, from, to: end };
 	});
 	for (let i = 0; i < quads.length; i += 2) {
 		const to = counts[quads[i]];
@@ -121,8 +125,8 @@ function sortByQuad({ quads, places }, { counts }) {
 		sorted[to + 1] = places[i + 1];
 		counts[quads[i]] = to + 2;
 	}
-	for (const quad of groups) counts[quad] = 0;
-	return found;
+	for (const quad of met) counts[quad] = 0;
+	return { places: sorted, groups };
 }
 
 /** Joins faces of one quad that lie side by side and look the same. `marks` is empty before and after. */

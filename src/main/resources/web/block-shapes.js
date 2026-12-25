@@ -21,9 +21,10 @@ export const COVERS = 16;
 /** Water and coloured glass, drawn after everything else. */
 export const CLEAR = 32;
 
-export class BlockShapes {
-	#bits;
-
+/**
+ * Works out the tables from shapes.json.gz. They hold only lists of numbers, so that one worker can do this for all.
+ */
+export class ShapeTables {
 	constructor({ quads, faces, faceQuads, facePlaces, solid, joins, fluid }) {
 		/** The faces of a kind of block are those from firstFace[kind] up to firstFace[kind + 1]. */
 		this.firstFace = new Uint32Array(faces.length + 1);
@@ -50,7 +51,7 @@ export class BlockShapes {
 		});
 
 		const count = quads[0].length;
-		this.#bits = quads[BITS];
+		this.bits = Uint8Array.from(quads[BITS]);
 		/** Along which axis both edges run, and which way. */
 		this.alongAxis = new Uint8Array(count);
 		this.alongWay = new Int8Array(count);
@@ -67,9 +68,6 @@ export class BlockShapes {
 			for (let k = 0; k < quads.length; k++) one[k] = quads[k][i];
 			this.#lookAt(one, i);
 		}
-		this.known = new PairCache();
-		/** For counting faces by quad. Zero before and after. */
-		this.counts = new Uint32Array(count);
 	}
 
 	#lookAt(quad, i) {
@@ -92,10 +90,22 @@ export class BlockShapes {
 		}
 	}
 
+}
+
+/** What a worker knows about blocks: the tables, and what it finds out with them. */
+export class BlockShapes {
+	#known = new PairCache();
+
+	constructor(tables) {
+		Object.assign(this, tables);
+		/** For counting faces by quad. Zero before and after. */
+		this.counts = new Uint32Array(this.facing.length);
+	}
+
 	/** Whether a face that lies on the edge of its block is wholly behind a face of the next block. */
 	hides(quad, side, next) {
-		const known = this.known.find(quad, next);
-		return known < 0 ? this.known.note(this.#hides(quad, side, next)) : known === 1;
+		const known = this.#known.find(quad, next);
+		return known < 0 ? this.#known.note(this.#hides(quad, side, next)) : known === 1;
 	}
 
 	#hides(quad, side, next) {
@@ -103,8 +113,8 @@ export class BlockShapes {
 		for (let i = this.firstFace[next]; i < this.firstFace[next + 1]; i++) {
 			const other = this.faceQuads[i], its = other * 4;
 			if (!(this.facePlaces[i] & FLUSH) || (this.facePlaces[i] & SIDE) !== (side ^ 1)) continue;
-			const bits = this.#bits[other];
-			if (!(bits & NO_GAPS) && !(bits & GLASS && this.#bits[quad] & GLASS)) continue;
+			const bits = this.bits[other];
+			if (!(bits & NO_GAPS) && !(bits & GLASS && this.bits[quad] & GLASS)) continue;
 			// Never so when one of them is slanted
 			if (all[its] <= all[mine] + CLOSE && all[its + 1] >= all[mine + 1] - CLOSE
 				&& all[its + 2] <= all[mine + 2] + CLOSE && all[its + 3] >= all[mine + 3] - CLOSE) return true;

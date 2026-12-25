@@ -1,4 +1,5 @@
 // Fetches the pieces of the city that the picture needs, and keeps them on the graphics chip.
+import { free } from './free.js';
 import { discard, upload } from './graphics.js';
 import { BLOCKS, COARSEST, LAST_CELLS, nameOf, namesAbove, ROUGH, TALLEST, widthOf } from './levels.js';
 import { touch, wake } from './redraw.js';
@@ -51,7 +52,8 @@ export class Pieces {
 	#hire(worker) {
 		worker.files = 0;
 		worker.onmessage = ({ data }) => {
-			if (data.table) {
+			if (data.tables) {
+				for (const other of workers) if (other !== worker) other.postMessage({ tables: data.tables });
 				this.#onTable(data);
 			} else if (data.done) {
 				this.#finishFile(worker, data);
@@ -204,6 +206,7 @@ export class Pieces {
 		this.#drop(piece);
 		piece.solid = upload(this.#gl, mesh.solid);
 		piece.clear = upload(this.#gl, mesh.clear);
+		free(mesh.solid, mesh.clear);
 		this.#bytes += sizeOf(piece);
 		piece.parts = mesh.parts;
 		piece.lowest = mesh.lo;
@@ -239,9 +242,10 @@ export class Pieces {
 		this.#world++;
 	}
 
-	/** Hands the packed shapes to the workers. Until then, those who have to mesh real blocks wait. */
+	/** Hands the packed shapes to one worker, who reads them for all. Until then, those who have to mesh real blocks wait. */
 	showShapes(packed) {
-		workers.forEach((worker, i) => worker.postMessage({ shapes: packed, needsTable: i === 0 }));
+		for (const worker of workers) worker.postMessage({ expectShapes: true });
+		workers[0].postMessage({ shapes: packed });
 	}
 
 	/** Somebody built something: fetches the changed files again. The old pieces stay until the new ones are here. */

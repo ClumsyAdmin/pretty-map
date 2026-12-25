@@ -1,4 +1,5 @@
 // What all three kinds of mesh have in common. A face is two numbers, which the shaders in view.js take apart again.
+import { free } from './free.js';
 import { SIZE, WIDE } from './piece.js';
 
 // The six sides: west, east, down, up, north, south
@@ -21,6 +22,7 @@ export class FaceList {
 		if (this.length + 2 > this.numbers.length) {
 			const bigger = new Uint32Array(this.numbers.length * 2);
 			bigger.set(this.numbers);
+			free(this.numbers);
 			this.numbers = bigger;
 		}
 		this.numbers[this.length++] = first;
@@ -29,6 +31,13 @@ export class FaceList {
 
 	used() {
 		return this.numbers.subarray(0, this.length);
+	}
+
+	/** Returns the faces in an array of their own, and gives the rest back. */
+	finish() {
+		const faces = this.used().slice();
+		free(this.numbers);
+		return faces;
 	}
 }
 
@@ -39,6 +48,7 @@ export function join(lists) {
 	for (const list of lists) {
 		all.set(list.used(), from);
 		from += list.length;
+		free(list.numbers);
 	}
 	return { faces: all, parts: lists.map(list => list.length / 2) };
 }
