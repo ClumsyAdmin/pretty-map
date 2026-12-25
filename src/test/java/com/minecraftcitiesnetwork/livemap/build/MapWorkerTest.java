@@ -45,7 +45,7 @@ class MapWorkerTest {
         try (Assets assets = new Assets(List.of(this.folder.resolve("pack")), Logger.getLogger("test"))) {
             MapWorker worker = new MapWorker(new BlockShapes(assets, name -> Map.of(), ShapeFiles.known(out)),
                     new ShapeFiles(out), () -> false, () -> 100, this.changes::add, Logger.getLogger("test"));
-            worker.add(world("one", "region"), out);
+            worker.add(world("one", "region"), out, LiveChunks.NONE, (store, ground) -> { });
             Thread thread = Thread.ofPlatform().start(worker);
             try {
                 body.run(worker);
@@ -73,7 +73,8 @@ class MapWorkerTest {
         run(worker -> Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS)));
         byte[] first = Files.readAllBytes(this.folder.resolve("map/list.gz"));
         run(worker -> {
-            worker.add(world("two", "other"), this.folder.resolve("map/worlds/two"));
+            worker.add(world("two", "other"), this.folder.resolve("map/worlds/two"), LiveChunks.NONE,
+                    (store, ground) -> { });
             MapWorker.Change change = this.changes.poll(20, TimeUnit.SECONDS);
             Assertions.assertNotNull(change);
             Assertions.assertEquals("two", change.world());

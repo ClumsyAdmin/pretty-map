@@ -11,10 +11,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 /** Remembers how every chunk looked when it was drawn, and which patches still have to be drawn. One thread only. */
 final class ChunkLedger {
@@ -60,12 +60,14 @@ final class ChunkLedger {
         return true;
     }
 
-    void save() throws IOException {
+    /** @param open patches that are drawn, but not with the latest blocks */
+    void save(@NotNull Set<Place> open) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(bytes)) {
             out.writeInt(FORMAT);
-            out.writeInt(this.drawn.size());
-            for (Place patch : this.drawn) {
+            List<Place> done = this.drawn.stream().filter(patch -> !open.contains(patch)).toList();
+            out.writeInt(done.size());
+            for (Place patch : done) {
                 out.writeInt(patch.x);
                 out.writeInt(patch.z);
             }
@@ -87,17 +89,20 @@ final class ChunkLedger {
                 key -> new Region(new int[RegionFolder.CHUNKS], new int[RegionFolder.CHUNKS]));
     }
 
-    /** When the chunk was saved as it was last looked at, in seconds. Zero: never looked at. */
+    /**
+     * When the chunk was saved as it was last looked at, in seconds. Zero: never looked at. Below zero: it came from the
+     * server's memory, that many seconds after the beginning of time.
+     */
     int savedAt(int chunkX, int chunkZ) {
         Region region = this.regions.get(new Place(chunkX >> 5, chunkZ >> 5));
         return region == null ? 0 : region.savedAt[index(chunkX, chunkZ)];
     }
 
-    /** Returns whether the blocks are others than when the chunk was last looked at. False on the first look. */
+    /** Returns whether the blocks are others than when the chunk was last looked at, or whether it was not there then. */
     boolean look(int chunkX, int chunkZ, int savedAt, int fingerprint) {
         Region region = region(new Place(chunkX >> 5, chunkZ >> 5));
         int i = index(chunkX, chunkZ);
-        boolean isChanged = region.savedAt[i] != 0 && region.fingerprints[i] != fingerprint;
+        boolean isChanged = region.savedAt[i] == 0 ? savedAt != 0 : region.fingerprints[i] != fingerprint;
         region.savedAt[i] = savedAt;
         region.fingerprints[i] = fingerprint;
         return isChanged;
@@ -111,11 +116,8 @@ final class ChunkLedger {
         return this.drawn;
     }
 
-    void forget(@Nullable Set<Place> patches) {
-        if (patches == null) {
-            this.drawn.clear();
-        } else {
-            this.drawn.removeAll(patches);
-        }
+    int fingerprint(int chunkX, int chunkZ) {
+        Region region = this.regions.get(new Place(chunkX >> 5, chunkZ >> 5));
+        return region == null ? 0 : region.fingerprints[index(chunkX, chunkZ)];
     }
 }

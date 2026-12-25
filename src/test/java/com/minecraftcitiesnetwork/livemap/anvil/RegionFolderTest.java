@@ -55,4 +55,13 @@ class RegionFolderTest {
         Files.write(file, bytes);
         Assertions.assertThrows(IOException.class, () -> new RegionFolder(this.folder).chunk(0, 0));
     }
+
+    @Test
+    void aWholeRowOfOtherBlocksIsNoticed() {
+        String[] kinds = {"stone", "bricks"};
+        long[] data = new long[256];
+        int before = new ChunkSection(0, kinds, data).fingerprint();
+        data[7] = 0x1111111111111111L;
+        Assertions.assertNotEquals(before, new ChunkSection(0, kinds, data).fingerprint());
+    }
 }

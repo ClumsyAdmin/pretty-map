@@ -3,49 +3,49 @@ package com.minecraftcitiesnetwork.livemap.city;
 import org.jetbrains.annotations.NotNull;
 
 /** A rectangle of columns: where it starts, and how wide (x) and deep (z) it is. */
-record Box(int x, int z, int wide, int deep) {
+public record Box(int x, int z, int wide, int deep) {
 
-    int columns() {
+    public int columns() {
         return this.wide * this.deep;
     }
 
-    int endX() {
+    public int endX() {
         return this.x + this.wide;
     }
 
-    int endZ() {
+    public int endZ() {
         return this.z + this.deep;
     }
 
-    @NotNull Box grow(int by) {
+    public @NotNull Box grow(int by) {
         return new Box(this.x - by, this.z - by, this.wide + 2 * by, this.deep + 2 * by);
     }
 
-    @NotNull Box movedBy(int by) {
+    public @NotNull Box movedBy(int by) {
         return new Box(this.x + by, this.z + by, this.wide, this.deep);
     }
 
     /** The part of it that lies in the other one. */
-    @NotNull Box in(@NotNull Box other) {
+    public @NotNull Box in(@NotNull Box other) {
         int fromX = Math.max(this.x, other.x);
         int fromZ = Math.max(this.z, other.z);
         return new Box(fromX, fromZ, Math.max(0, Math.min(endX(), other.endX()) - fromX),
                 Math.max(0, Math.min(endZ(), other.endZ()) - fromZ));
     }
 
-    boolean meets(@NotNull Box other) {
+    public boolean meets(@NotNull Box other) {
         return in(other).columns() > 0;
     }
 
     /** The smallest one that holds both. */
-    @NotNull Box with(@NotNull Box other) {
+    public @NotNull Box with(@NotNull Box other) {
         int fromX = Math.min(this.x, other.x);
         int fromZ = Math.min(this.z, other.z);
         return new Box(fromX, fromZ, Math.max(endX(), other.endX()) - fromX, Math.max(endZ(), other.endZ()) - fromZ);
     }
 
     /** Grows until it starts and ends on multiples of a number. */
-    @NotNull Box onMultiplesOf(int step) {
+    public @NotNull Box onMultiplesOf(int step) {
         int fromX = Math.floorDiv(this.x, step) * step;
         int fromZ = Math.floorDiv(this.z, step) * step;
         return new Box(fromX, fromZ, Math.ceilDiv(endX(), step) * step - fromX,
@@ -53,7 +53,7 @@ record Box(int x, int z, int wide, int deep) {
     }
 
     /** The same place in cells that are so many times as wide. */
-    @NotNull Box dividedBy(int by) {
+    public @NotNull Box dividedBy(int by) {
         return new Box(this.x / by, this.z / by, this.wide / by, this.deep / by);
     }
 }

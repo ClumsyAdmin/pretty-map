@@ -14,10 +14,10 @@ public final class FeedPage {
         this.queue = feed.open();
     }
 
-    /** What came since the last time, each as "kind data". */
+    /** What came since the last time, each as "kind data", but for the version of the map. */
     public @NotNull List<String> heard() {
         List<String> messages = new ArrayList<>();
         this.queue.drainTo(messages);
-        return messages.stream().map(text -> text.replace("event: ", "").replace("\ndata: ", " ").strip()).toList();
+        return messages.stream().filter(text -> !text.startsWith("event: version")).map(text -> text.replace("event: ", "").replace("\ndata: ", " ").strip()).toList();
     }
 }

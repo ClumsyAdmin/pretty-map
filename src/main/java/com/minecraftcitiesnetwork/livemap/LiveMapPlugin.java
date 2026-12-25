@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.livemap;
 
+import com.minecraftcitiesnetwork.livemap.build.LiveChunks;
 import com.minecraftcitiesnetwork.livemap.build.MapWorld;
 import com.minecraftcitiesnetwork.livemap.command.LiveMapCommand;
 import com.minecraftcitiesnetwork.livemap.marker.bukkit.MarkerService;
@@ -145,7 +146,7 @@ public final class LiveMapPlugin extends JavaPlugin implements Listener {
 
     private void add(@NotNull LiveMap running, @NotNull World world, @NotNull MapWorld shown, int place) {
         try {
-            LiveFeed feed = running.add(shown, place);
+            LiveFeed feed = running.add(shown, place, LiveChunks.NONE);
             this.markers.open(shown.id(), feed);
             if (this.settings.get().showPlayers() && isEnabled()) {
                 PlayerFaces faces = this.settings.get().playerFaces() ? new PlayerFaces(running.faces()) : null;

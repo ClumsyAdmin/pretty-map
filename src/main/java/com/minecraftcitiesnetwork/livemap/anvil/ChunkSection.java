@@ -8,6 +8,7 @@ import org.jetbrains.annotations.Nullable;
 public record ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nullable [] data) {
 
     private static final int BLOCKS = 4096;
+    private static final long MIX = 0x9e3779b97f4a7c15L;
 
     /** Writes the number of each block's kind, in the order x, z, y. */
     public void unpack(int @NotNull [] into) {
@@ -26,8 +27,18 @@ public record ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nulla
         }
     }
 
-    /** Changes when a block in the section changes. */
+    /**
+     * Changes when a block in the section changes. {@link Arrays#hashCode(long[])} would not do: it adds both halves of
+     * a number up, so a row of equal blocks can become another one without a trace.
+     */
     public int fingerprint() {
-        return (Arrays.hashCode(this.kinds) * 31 + Arrays.hashCode(this.data)) * 31 + this.y;
+        long sum = Arrays.hashCode(this.kinds) * 31L + this.y;
+        if (this.data != null) {
+            for (long packed : this.data) {
+                sum = (sum ^ packed) * MIX;
+                sum ^= sum >>> 32;
+            }
+        }
+        return (int) (sum ^ sum >>> 32);
     }
 }

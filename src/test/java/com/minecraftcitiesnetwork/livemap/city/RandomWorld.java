@@ -100,6 +100,26 @@ public final class RandomWorld implements PatchBuilder.Chunks {
         }
     }
 
+    /** Everything as it is now, to go back to. */
+    public @NotNull Map<ChunkPlace, byte[][]> copy() {
+        Map<ChunkPlace, byte[][]> copy = new HashMap<>();
+        this.chunks.forEach((place, sections) -> {
+            byte[][] all = new byte[SECTIONS][];
+            for (int i = 0; i < SECTIONS; i++) {
+                all[i] = sections[i] == null ? null : sections[i].clone();
+            }
+            copy.put(place, all);
+        });
+        return copy;
+    }
+
+    /** Goes back to how everything was, as after a crash. */
+    public void restore(@NotNull Map<ChunkPlace, byte[][]> copy) {
+        this.chunks.clear();
+        this.chunks.putAll(copy);
+        this.built.clear();
+    }
+
     /** The chunks that are different since this was last asked. */
     public @NotNull Set<ChunkPlace> built() {
         Set<ChunkPlace> built = Set.copyOf(this.built);
@@ -123,21 +143,22 @@ public final class RandomWorld implements PatchBuilder.Chunks {
 
     /** As Minecraft writes it: only the kinds that are there, in the order in which they are met. */
     private static @NotNull ChunkSection section(int y, byte[] blocks) {
+        if (blocks == null) {
+            return new ChunkSection(y, new String[] {KINDS.getFirst()}, null);
+        }
         List<String> kinds = new ArrayList<>();
-        int[] places = new int[4096];
-        for (int i = 0; i < places.length; i++) {
-            String kind = KINDS.get(blocks == null ? 0 : blocks[i]);
-            if (!kinds.contains(kind)) {
-                kinds.add(kind);
+        int[] places = new int[KINDS.size()];
+        long[] data = new long[256];
+        for (int i = 0; i < blocks.length; i++) {
+            int kind = blocks[i];
+            if (places[kind] == 0) {
+                kinds.add(KINDS.get(kind));
+                places[kind] = kinds.size();
             }
-            places[i] = kinds.indexOf(kind);
+            data[i / 16] |= (long) (places[kind] - 1) << i % 16 * 4;
         }
         if (kinds.size() == 1) {
             return new ChunkSection(y, kinds.toArray(String[]::new), null);
-        }
-        long[] data = new long[256];
-        for (int i = 0; i < places.length; i++) {
-            data[i / 16] |= (long) places[i] << i % 16 * 4;
         }
         return new ChunkSection(y, kinds.toArray(String[]::new), data);
     }

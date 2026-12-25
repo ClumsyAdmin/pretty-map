@@ -1,6 +1,7 @@
 package com.minecraftcitiesnetwork.livemap.web;
 
 import com.minecraftcitiesnetwork.livemap.skin.FaceStore;
+import com.minecraftcitiesnetwork.livemap.store.MapFile;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -48,9 +49,14 @@ class MapServerTest {
         Files.writeString(this.folder.resolve("faces/0a1b.new"), "half");
         this.faces = new FaceStore(this.folder.resolve("faces"), URI.create("http://127.0.0.1:1/"),
                 Duration.ofSeconds(1), Logger.getLogger("test"));
-        this.server = new MapServer(new InetSocketAddress("127.0.0.1", 0), this.folder.resolve("map"), () -> "{}",
+        this.server = new MapServer(new InetSocketAddress("127.0.0.1", 0), this::read, () -> "{}",
                 world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, this.faces, new NoExtras(),
                 Logger.getLogger("test"));
+    }
+
+    private @Nullable MapFile read(@NotNull String path, long wanted, long has) throws IOException {
+        Path file = this.folder.resolve("map").resolve(path);
+        return Files.exists(file) ? new MapFile(Files.readAllBytes(file), wanted == 5) : null;
     }
 
     private static final class NoExtras implements MapServer.Extras {
@@ -85,7 +91,7 @@ class MapServerTest {
 
     @Test
     void piecesWithAVersionAreKeptForGood() throws IOException, InterruptedException {
-        HttpResponse<String> answer = get("/data/0/-1_2.gz?v=3");
+        HttpResponse<String> answer = get("/data/0/-1_2.gz?v=5");
         Assertions.assertEquals("piece", answer.body());
         Assertions.assertTrue(answer.headers().firstValue("Cache-Control").orElse("").contains("immutable"));
     }
@@ -148,11 +154,15 @@ class MapServerTest {
         try (BufferedReader lines = new BufferedReader(
                 new InputStreamReader(live.body(), StandardCharsets.UTF_8))) {
             Assertions.assertEquals("retry: 5000", lines.readLine());
-            this.feed.sendChange("{\"a\":1}");
+            this.feed.sendChange("{\"a\":1}", 7);
             Assertions.assertEquals("", lines.readLine());
             // Who is there comes first, also when that is nobody
             Assertions.assertEquals("event: players", lines.readLine());
             Assertions.assertEquals("data: []", lines.readLine());
+            Assertions.assertEquals("", lines.readLine());
+            // Which version there was, so that the page finds out whether it missed something
+            Assertions.assertEquals("event: version", lines.readLine());
+            Assertions.assertEquals("data: 0", lines.readLine());
             Assertions.assertEquals("", lines.readLine());
             Assertions.assertEquals("event: change", lines.readLine());
             Assertions.assertEquals("data: {\"a\":1}", lines.readLine());

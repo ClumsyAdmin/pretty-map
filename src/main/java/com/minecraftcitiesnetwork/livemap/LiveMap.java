@@ -3,6 +3,7 @@ package com.minecraftcitiesnetwork.livemap;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.minecraftcitiesnetwork.livemap.build.LiveChunks;
 import com.minecraftcitiesnetwork.livemap.build.MapArea;
 import com.minecraftcitiesnetwork.livemap.build.MapWorker;
 import com.minecraftcitiesnetwork.livemap.build.MapWorld;
@@ -11,6 +12,8 @@ import com.minecraftcitiesnetwork.livemap.settings.LiveMapSettings;
 import com.minecraftcitiesnetwork.livemap.shape.Assets;
 import com.minecraftcitiesnetwork.livemap.shape.BlockShapes;
 import com.minecraftcitiesnetwork.livemap.skin.FaceStore;
+import com.minecraftcitiesnetwork.livemap.store.GroundMap;
+import com.minecraftcitiesnetwork.livemap.store.MapFile;
 import com.minecraftcitiesnetwork.livemap.store.MapFolders;
 import com.minecraftcitiesnetwork.livemap.store.PieceStore;
 import com.minecraftcitiesnetwork.livemap.web.LiveFeed;
@@ -23,11 +26,15 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -35,13 +42,21 @@ import org.jetbrains.annotations.Nullable;
 public final class LiveMap implements AutoCloseable {
 
     private static final long STOP_WITHIN = 20_000;
+    /** Pages load the heights anew rather than hear of more changes than this. */
+    private static final int MOST_TOPS = 1000;
+    private static final Pattern PIECE = Pattern.compile("([0-6])/(-?\\d{1,7})_(-?\\d{1,7})\\.gz");
     private static final Duration SKIN_WITHIN = Duration.ofSeconds(10);
 
     /**
      * @param path   where its map lies in the folder
      * @param feed   where its news go
+     * @param files  its files, once the thread that draws has opened them
      */
-    private record Shown(@NotNull MapWorld world, @NotNull String path, @NotNull LiveFeed feed) {
+    private record Shown(@NotNull MapWorld world, @NotNull String path, @NotNull LiveFeed feed,
+                         @NotNull AtomicReference<Opened> files) {
+    }
+
+    private record Opened(@NotNull PieceStore store, @NotNull GroundMap ground) {
     }
 
     private final AtomicReference<LiveMapSettings> settings;
@@ -84,7 +99,7 @@ public final class LiveMap implements AutoCloseable {
         this.faces = new FaceStore(folder.resolveSibling("faces"), FaceStore.MOJANG, SKIN_WITHIN, logger);
         LiveMapSettings now = settings.get();
         this.hasPlayers = now.showPlayers();
-        this.server = new MapServer(new InetSocketAddress(now.address(), now.port()), folder, this::about,
+        this.server = new MapServer(new InetSocketAddress(now.address(), now.port()), this::read, this::about,
                 this::feedFor, this.faces, extras, logger);
         this.thread = Thread.ofPlatform().name("LiveMap").priority(Thread.MIN_PRIORITY).daemon()
                 .unstarted(this.worker);
@@ -95,14 +110,38 @@ public final class LiveMap implements AutoCloseable {
      * Puts a world on the map.
      *
      * @param place its place in the settings, from 0
+     * @param live  what the server has of it in memory
      * @return where its news go
      */
-    public @NotNull LiveFeed add(@NotNull MapWorld world, int place) throws IOException {
+    public @NotNull LiveFeed add(@NotNull MapWorld world, int place, @NotNull LiveChunks live) throws IOException {
         String path = this.folders.of(world.id(), place == 0);
-        Shown shown = new Shown(world, path, new LiveFeed());
+        Shown shown = new Shown(world, path, new LiveFeed(), new AtomicReference<>());
         this.worlds.put(place, shown);
-        this.worker.add(world, this.folder.resolve(path));
+        this.worker.add(world, this.folder.resolve(path), live, (store, ground) -> {
+            shown.feed.startAt(store.version());
+            shown.files.set(new Opened(store, ground));
+        });
         return shown.feed;
+    }
+
+    /** A file of the map for a page. Most lie in memory in their latest form, and on disk as they were a while ago. */
+    private @Nullable MapFile read(@NotNull String path, long wanted, long has) throws IOException {
+        if (path.equals("shapes.json.gz") || path.equals("textures.gz")) {
+            return this.shapes.read(path, wanted, has);
+        }
+        String name = path.replaceFirst("^worlds/[^/]+/", "");
+        String folder = path.substring(0, path.length() - name.length());
+        Opened files = this.worlds.values().stream().filter(shown -> shown.path.equals(folder))
+                .map(shown -> shown.files.get()).filter(Objects::nonNull).findFirst().orElse(null);
+        if (files == null) {
+            return null;
+        }
+        Matcher piece = PIECE.matcher(name);
+        if (piece.matches()) {
+            return files.store.read(new PieceStore.Key(Integer.parseInt(piece.group(1)),
+                    Integer.parseInt(piece.group(2)), Integer.parseInt(piece.group(3))), wanted, has);
+        }
+        return new MapFile(name.equals("list.gz") ? files.store.list() : files.ground.tops(), false);
     }
 
     /** Null when there is no such world. No name stands for the first one. */
@@ -114,7 +153,7 @@ public final class LiveMap implements AutoCloseable {
     private void tell(@NotNull MapWorker.Change change) {
         LiveFeed feed = feedFor(change.world());
         if (feed != null) {
-            feed.sendChange(json(change));
+            feed.sendChange(json(change), change.version());
         }
     }
 
@@ -156,6 +195,11 @@ public final class LiveMap implements AutoCloseable {
         JsonObject json = new JsonObject();
         json.addProperty("shapes", this.shapes.version());
         json.add("files", files);
+        json.addProperty("version", change.version());
+        // Without them the page loads all heights again
+        if (change.tops().size() <= MOST_TOPS) {
+            json.add("tops", new Gson().toJsonTree(change.tops().stream().flatMapToInt(IntStream::of).toArray()));
+        }
         return json.toString();
     }
 
