@@ -84,7 +84,7 @@ public final class LiveMapCommand {
         }
         MapWorker worker = map.worker();
         String work = worker.left() == 0 ? "The map is up to date" : "Drawing: " + worker.left() + " patches left";
-        return work + ". Drawn since the start: " + worker.done() + ". Open pages: " + map.feed().pages() + ". Port: "
+        return work + ". Drawn since the start: " + worker.done() + ". Open pages: " + map.pages() + ". Port: "
                 + map.port() + ".";
     }
 }

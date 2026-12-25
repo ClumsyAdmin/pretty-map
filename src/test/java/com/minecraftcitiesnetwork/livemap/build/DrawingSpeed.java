@@ -7,6 +7,7 @@ import com.minecraftcitiesnetwork.livemap.anvil.ChunkSection;
 import com.minecraftcitiesnetwork.livemap.anvil.RegionFolder;
 import com.minecraftcitiesnetwork.livemap.city.Patch;
 import com.minecraftcitiesnetwork.livemap.city.PatchBuilder;
+import com.minecraftcitiesnetwork.livemap.city.WorldKind;
 import com.minecraftcitiesnetwork.livemap.shape.Assets;
 import com.minecraftcitiesnetwork.livemap.shape.BlockShapes;
 import com.minecraftcitiesnetwork.livemap.store.PieceStore;
@@ -56,7 +57,7 @@ class DrawingSpeed {
                         }
                     }
                     long read = System.nanoTime();
-                    Patch patch = builder.build(PATCHES[i], PATCHES[i + 1], (x, z) -> chunks.get((long) x << 32 | z));
+                    Patch patch = builder.build(PATCHES[i], PATCHES[i + 1], WorldKind.LAND, (x, z) -> chunks.get((long) x << 32 | z));
                     long built = System.nanoTime();
                     store.put(PATCHES[i], PATCHES[i + 1], patch);
                     spent[0] += read - start;

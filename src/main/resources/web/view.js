@@ -10,6 +10,7 @@ import { Painter } from './painter.js';
 import { Pieces } from './pieces.js';
 import { redraw, touch } from './redraw.js';
 import { Sharpness } from './sharpness.js';
+import { addressOf, listWorlds, LOOKS, readAddress } from './worlds.js';
 
 /** A page around the view may set this: it is told before and after each picture, and keeps its own address. */
 const app = window.embedded;
@@ -32,10 +33,11 @@ const chooser = new Chooser(pieces, camera, city);
 const fader = new Fader(camera);
 const sharpness = new Sharpness();
 
-// The address holds the place, so that it can be shared: #x,z,distance,pitch,turn
-function readAddress() {
-	const numbers = location.hash.slice(1).split(',').map(Number);
-	if (numbers.length < 3 || !numbers.every(Number.isFinite)) return;
+/** Where each world was looked at last. */
+const places = new Map();
+
+// The address holds the world and the place, so that both can be shared
+function goTo(numbers) {
 	numbers.slice(0, PLACE.length).forEach((number, i) => {
 		camera[PLACE[i]] = number;
 	});
@@ -43,17 +45,12 @@ function readAddress() {
 }
 
 function writeAddress() {
-	if (!app) history.replaceState(null, '', `#${PLACE.map(key => Math.round(camera[key]))}`);
+	const address = addressOf(city.worlds, city.about.id, PLACE.map(key => camera[key]));
+	if (!app) history.replaceState(null, '', address);
 }
 
-if (!app) {
-	readAddress();
-	addEventListener('hashchange', () => {
-		follow.stop();
-		readAddress();
-	});
-}
-
+const { place } = readAddress(city.worlds);
+if (!app && place) goTo(place);
 const back = takeBack();
 Object.assign(camera, back);
 const controls = new Controls(canvas, camera, writeAddress, () => follow.stop());
@@ -62,6 +59,39 @@ follow.listeners.push(() => {
 	controls.keepsMiddle = follow.id !== null;
 	if (follow.id === null) writeAddress();
 });
+
+const markWorld = listWorlds(city.worlds, id => enter(id).then(writeAddress));
+let wanted, stopListening;
+
+/** Opens a world, at a place or where it was looked at last. */
+async function enter(id, place) {
+	const world = city.worlds.find(world => world.id === id);
+	wanted = world;
+	if (id !== city.about.id) {
+		const fetched = await city.fetch(world);
+		await takeShapes(fetched.shapes);
+		// Somebody may have chosen yet another one in the meantime
+		if (wanted !== world) return;
+		places.set(city.about.id, PLACE.map(key => camera[key]));
+		stopListening();
+		pieces.clear();
+		fader.clear();
+		city.show(fetched);
+		chooser.findRoots(city);
+		open();
+	}
+	controls.stop();
+	camera.home();
+	goTo(place ?? places.get(id) ?? []);
+	controls.showPitch();
+}
+
+/** Shows which world is open, and hears its news from now on. */
+function open() {
+	markWorld(city.about.id);
+	document.body.style.background = `rgb(${LOOKS[city.about.kind].sky.map(value => Math.round(value * 255))})`;
+	stopListening = listen(city, renew);
+}
 
 /** The place from before the graphics were lost. */
 function takeBack() {
@@ -74,11 +104,16 @@ function takeBack() {
 	}
 }
 
+async function takeShapes(version) {
+	if (!await city.refresh(version)) return;
+	painter.showShapes();
+	pieces.showShapes();
+}
+
 async function renew({ shapes, files }) {
-	if (await city.refresh(shapes)) {
-		painter.showShapes();
-		pieces.showShapes();
-	}
+	const { id } = city.about;
+	await takeShapes(shapes);
+	if (city.about.id !== id) return;
 	pieces.renew(files);
 	chooser.findRoots(city);
 	await city.refreshTops();
@@ -114,6 +149,7 @@ function draw(dt, now) {
 	if (pieces.frame % 8 === 0 && !pieces.isAsking) chooser.lookAhead(sharpness.value);
 	pieces.ask();
 	const near = painter.draw(items, camera);
+	window.view.overlay?.draw(camera, dt);
 	hasDrawn = true;
 	pieces.tidy();
 	sharpness.count(now, pieces.coming > 0);
@@ -152,7 +188,10 @@ function bench(count = 30) {
 
 // For the page around the view, for the names of players, and for tests
 window.view = {
-	about: city.about, back, cam: camera, canvas, gl, bench, renew, touch,
+	get about() { return city.about; },
+	/** Draws over each picture: markers.js, once there are markers. */
+	overlay: null,
+	back, enter, cam: camera, canvas, gl, bench, renew, touch,
 	P: Object.defineProperties(measuring, {
 		only: { get: () => painter.only, set: value => { painter.only = value; } },
 		all: { get: () => painter.all, set: value => { painter.all = value; } },
@@ -170,5 +209,12 @@ window.view = {
 	get matrix() { return camera.matrix; },
 	set sharp(value) { sharpness.fix(value); },
 };
-listen(city, renew);
+open();
+if (!app) {
+	addEventListener('hashchange', () => {
+		follow.stop();
+		const { world, place } = readAddress(city.worlds);
+		enter(world.id, place);
+	});
+}
 requestAnimationFrame(frame);

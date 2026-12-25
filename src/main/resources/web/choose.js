@@ -101,6 +101,11 @@ export class Fader {
 		this.#camera = camera;
 	}
 
+	/** Another world does not fade in from the last one. */
+	clear() {
+		this.#shown.clear();
+	}
+
 	/** Adds what is on its way out, and gives everything a `fade`: 0 to 1 for what comes, 0 to -1 for what goes. */
 	blend(chosen, dt, frame) {
 		const now = new Map(chosen.map(item => [`${item.piece.id}+${item.skip}`, item]));

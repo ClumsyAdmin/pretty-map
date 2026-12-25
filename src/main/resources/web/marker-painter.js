@@ -1,0 +1,157 @@
+// Draws the markers into the picture of the city, so that buildings can stand before them.
+import { makeProgram } from './graphics.js';
+import { FILLS, LINES, SIGNS } from './marker-shaders.js';
+import { buildShape, FILL, LINE } from './marker-shapes.js';
+
+const BYTES = 4, HEIGHT_OF_ZERO = 64;
+/** Enough against flicker on walls, and from far away against the coarse shapes of buildings. */
+const PULL = .01, PULL_SIGNS = .025;
+/** How strongly outlines and points behind buildings shine through. */
+const LINES_BEHIND = .18, SIGNS_BEHIND = .35;
+/** How many pixels are added to the line around the chosen marker. */
+const CHOSEN = 3;
+/** The numbers of a point: place 3, box 4, place in the sheet 4, how visible 1. */
+export const SIGN = 12;
+
+/** Where the numbers go: [location, how many, offset, whether it is a colour]. */
+const FILL_PARTS = [[0, 3, 0], [1, 4, 3, true], [5, 4, 4], [6, 2, 8]];
+const LINE_PARTS = [[0, 3, 0], [1, 3, 3], [2, 4, 6, true], [3, 1, 7], [5, 4, 8], [6, 2, 12]];
+const SIGN_PARTS = [[0, 3, 0], [1, 4, 3], [2, 4, 7], [3, 1, 11]];
+
+export class MarkerPainter {
+	#gl;
+	#fills;
+	#lines;
+	#signs;
+	/** For each layer its triangles and its pieces of line. */
+	#layers = new Map();
+	#points;
+	#chosen;
+
+	constructor(gl) {
+		this.#gl = gl;
+		this.#fills = makeProgram(gl, FILLS);
+		this.#lines = makeProgram(gl, LINES);
+		this.#signs = makeProgram(gl, SIGNS);
+		this.#points = this.#list(SIGN, SIGN_PARTS, 1);
+		this.#chosen = this.#list(LINE, LINE_PARTS, 1);
+	}
+
+	#list(size, parts, divisor) {
+		const gl = this.#gl, layout = gl.createVertexArray(), buffer = gl.createBuffer();
+		gl.bindVertexArray(layout);
+		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+		for (const [location, count, offset, isColour] of parts) {
+			gl.enableVertexAttribArray(location);
+			gl.vertexAttribPointer(location, count, isColour ? gl.UNSIGNED_BYTE : gl.FLOAT, !!isColour, size * BYTES,
+				offset * BYTES);
+			gl.vertexAttribDivisor(location, divisor);
+		}
+		gl.bindVertexArray(null);
+		return { layout, buffer, size, count: 0 };
+	}
+
+	#fill(list, numbers, count, usage) {
+		const gl = this.#gl;
+		gl.bindBuffer(gl.ARRAY_BUFFER, list.buffer);
+		gl.bufferData(gl.ARRAY_BUFFER, numbers, usage, 0, count * list.size);
+		list.count = count;
+	}
+
+	/** Takes the lines and areas of a layer. */
+	take({ id, markers }, middle) {
+		const shapes = [];
+		for (const marker of markers.values()) {
+			if (!marker.point) shapes.push(marker.shape ??= buildShape(marker, middle));
+		}
+		if (!shapes.length) return this.drop(id);
+		let lists = this.#layers.get(id);
+		if (!lists) {
+			lists = { fills: this.#list(FILL, FILL_PARTS, 0), lines: this.#list(LINE, LINE_PARTS, 1) };
+			this.#layers.set(id, lists);
+		}
+		for (const name of ['fills', 'lines']) {
+			const all = new Float32Array(shapes.reduce((sum, shape) => sum + shape[name].length, 0));
+			let next = 0;
+			for (const shape of shapes) {
+				all.set(shape[name], next);
+				next += shape[name].length;
+			}
+			this.#fill(lists[name], all, all.length / lists[name].size, this.#gl.STATIC_DRAW);
+		}
+	}
+
+	drop(id) {
+		const lists = this.#layers.get(id);
+		this.#layers.delete(id);
+		for (const { layout, buffer } of Object.values(lists ?? {})) {
+			this.#gl.deleteVertexArray(layout);
+			this.#gl.deleteBuffer(buffer);
+		}
+	}
+
+	keepOnly(ids) {
+		for (const id of [...this.#layers.keys()]) if (!ids.has(id)) this.drop(id);
+	}
+
+	/** @param layers the ids of those to be drawn, @param signs { numbers, count, sheet } from marker-signs.js */
+	draw(camera, middle, layers, signs, chosen) {
+		const gl = this.#gl, density = gl.canvas.width / gl.canvas.clientWidth, { eye } = camera;
+		const lens = camera.d / camera.reach;
+		const common = {
+			matrix: new Float32Array(camera.matrix), at: [middle[0] - eye[0], HEIGHT_OF_ZERO - eye[1], middle[1] - eye[2]],
+			lens, density, pull: PULL * lens, picture: [gl.canvas.width, gl.canvas.height],
+			scale: camera.zoom * gl.canvas.height / 2, wider: 0,
+		};
+		const lists = layers.map(id => this.#layers.get(id)).filter(Boolean);
+		gl.enable(gl.BLEND);
+		// The picture itself stays solid, or the page behind it would shine through
+		gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+		gl.depthMask(false);
+		gl.disable(gl.CULL_FACE);
+		this.#use(this.#fills, common);
+		for (const { fills } of lists) {
+			gl.bindVertexArray(fills.layout);
+			gl.drawArrays(gl.TRIANGLES, 0, fills.count);
+		}
+		const lines = lists.map(list => list.lines);
+		this.#drawTwice(this.#lines, common, lines, LINES_BEHIND);
+		if (chosen?.shape) {
+			this.#fill(this.#chosen, chosen.shape.lines, chosen.shape.lines.length / LINE, gl.STREAM_DRAW);
+			this.#drawTwice(this.#lines, { ...common, wider: CHOSEN }, [this.#chosen], 1);
+		}
+		gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+		signs.sheet.use();
+		this.#fill(this.#points, signs.numbers, signs.count, gl.STREAM_DRAW);
+		this.#drawTwice(this.#signs, { ...common, pull: PULL_SIGNS * lens }, [this.#points], SIGNS_BEHIND);
+		gl.bindVertexArray(null);
+		gl.depthMask(true);
+		gl.depthFunc(gl.LEQUAL);
+	}
+
+	#use({ program, at }, settings) {
+		const gl = this.#gl;
+		gl.useProgram(program);
+		for (const [name, value] of Object.entries(settings)) {
+			if (!at[name]) continue;
+			if (name === 'matrix') gl.uniformMatrix4fv(at.matrix, false, value);
+			else if (value.length) gl[`uniform${value.length}fv`](at[name], value);
+			else gl.uniform1f(at[name], value);
+		}
+		if (at.sheet) gl.uniform1i(at.sheet, 2);
+	}
+
+	/** Once what is in front, and once faintly what is behind something. */
+	#drawTwice(program, settings, lists, behind) {
+		const gl = this.#gl;
+		if (!lists.some(({ count }) => count)) return;
+		for (const [compare, strength] of [[gl.GREATER, behind], [gl.LEQUAL, 1]]) {
+			gl.depthFunc(compare);
+			this.#use(program, { ...settings, strength });
+			for (const { layout, count } of lists) {
+				gl.bindVertexArray(layout);
+				gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+			}
+		}
+	}
+}

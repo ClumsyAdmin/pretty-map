@@ -13,11 +13,13 @@ precision highp float;
 precision highp int;
 precision highp sampler2DArray;
 uniform float fogFrom;
+uniform vec3 skyColour;
+uniform vec3 daylight;
 out vec4 result;
 
 vec3 fog(vec3 colour, vec3 place) {
 	float far = clamp((length(place) - fogFrom) / fogFrom, 0., 1.);
-	return mix(colour, vec3(.663, .804, .918), far * .85);
+	return mix(colour * daylight, skyColour, far * .85);
 }
 `;
 

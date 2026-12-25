@@ -1,0 +1,88 @@
+# Markers
+
+Markers are points, lines and areas on the map. They lie in layers, which people switch on and off on the page. The
+browser remembers what they chose. A click on a marker shows its name and details, and another click on the same place
+shows the next one there.
+
+## Without a plugin
+
+Edit `plugins/LiveMap/markers.yml` and run `/livemap reload`. The file has an example of every kind of marker. Open
+pages change at once. A mistake leaves out only that marker, and the server log says which one.
+
+Your own icons are PNG files in `plugins/LiveMap/icons/`. `icons/house.png` is the icon `house`. The page draws them 24
+pixels high, so 48 stays sharp on every screen.
+
+## From a plugin
+
+Build the small jar to compile against with `./gradlew apiJar`, and add it as `compileOnly`. Tell the server that your
+plugin comes after LiveMap. In `paper-plugin.yml`:
+
+```yaml
+dependencies:
+  server:
+    LiveMap:
+      load: BEFORE
+      required: false
+      join-classpath: true
+```
+
+or in `plugin.yml`: `softdepend: [LiveMap]`. Then:
+
+```java
+@Override
+public void onEnable() {
+    if (getServer().getPluginManager().getPlugin("LiveMap") == null) {
+        return;
+    }
+    LiveMapApi map = getServer().getServicesManager().load(LiveMapApi.class);
+    MarkerLayer plots = map.layer(this, "plots", "Plots");
+    plots.put(world, "plot-7", Marker.box(100, 60, 200, 131, 90, 231)
+            .label("Plot 7")
+            .detail("**Owner:** " + Marker.plain(ownerName) + "\nPrice: 2500")
+            .colour(0x2B8A3E)
+            .distance(0, 1500)
+            .build());
+}
+```
+
+- Every method works from any thread and returns at once.
+- Changes reach open pages within about a second, and only what is different is sent. `replaceAll` with thousands of
+  markers is fine: those that stayed the same are not sent.
+- When your plugin is disabled, its layers and icons go away.
+- Markers are not saved. Add them again each time your plugin starts.
+
+`src/sample` holds a plugin that tries out everything (`./gradlew sampleJar`).
+
+| You want | Use |
+| --- | --- |
+| A shop or station | `Marker.point`, with an icon |
+| The name of a place | `Marker.point(...).icon("none").size(1.8)`, with a high `importance` |
+| A railway | `Marker.line` |
+| A plot | `Marker.box`, or `Marker.area` with a height from and to |
+| A town with many corners | `Marker.area`, with `hole` for what does not belong to it |
+| An area around a place | `Marker.circle` |
+
+A flat area lies at one height and does not follow hills. Give it walls (a height from and to) where the land goes up
+and down. What lies behind a building shines through faintly.
+
+## Text
+
+Names are plain text. Details take a few marks:
+
+| Written | Shown |
+| --- | --- |
+| `**bold**` | bold |
+| `*slanted*` | slanted |
+| `[text](https://example.com)` | a link, `http` and `https` only |
+| a line break | a line break |
+| `\*` | the character after the backslash as it is |
+
+Put names and texts of players through `Marker.plain`, so that marks in them do nothing.
+
+Other maps, such as BlueMap, dynmap, squaremap and Pl3xMap, let plugins send HTML. LiveMap does not: one plugin that
+forgets to clean a player's text would let that player run scripts in the browser of everybody who opens the map. If
+you come from one of them, turn your HTML into the marks above. Pictures and tables inside the details are not
+possible.
+
+This is also missing: text that shows while the mouse is over a marker, dashed lines, and one marker with several
+separate areas. Use one marker for each area, with the same label.

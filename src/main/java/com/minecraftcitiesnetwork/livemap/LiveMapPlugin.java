@@ -1,28 +1,38 @@
 package com.minecraftcitiesnetwork.livemap;
 
+import com.minecraftcitiesnetwork.livemap.build.MapWorld;
 import com.minecraftcitiesnetwork.livemap.command.LiveMapCommand;
+import com.minecraftcitiesnetwork.livemap.marker.bukkit.MarkerService;
 import com.minecraftcitiesnetwork.livemap.player.HiddenPlayers;
 import com.minecraftcitiesnetwork.livemap.player.PlayerFaces;
 import com.minecraftcitiesnetwork.livemap.player.PlayerWatch;
 import com.minecraftcitiesnetwork.livemap.settings.LiveMapSettings;
 import com.minecraftcitiesnetwork.livemap.settings.SettingsLoader;
+import com.minecraftcitiesnetwork.livemap.settings.WorldSettings;
 import com.minecraftcitiesnetwork.livemap.shape.ClientJar;
+import com.minecraftcitiesnetwork.livemap.web.LiveFeed;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
 
-public final class LiveMapPlugin extends JavaPlugin {
+public final class LiveMapPlugin extends JavaPlugin implements Listener {
 
     private static final long SECOND = 20;
     /** Above this many milliseconds per tick the server has better things to do; 50 is all it has. */
@@ -33,6 +43,10 @@ public final class LiveMapPlugin extends JavaPlugin {
     private volatile boolean isBusy;
     private volatile boolean isStopped;
     private SettingsLoader loader;
+    private MarkerService markers;
+    /** The worlds of the settings that are not on the map, by their place in the list. Main thread only. */
+    private final Map<Integer, WorldSettings> missing = new TreeMap<>();
+    private final Set<String> shown = new HashSet<>();
 
     @Override
     public void onEnable() {
@@ -44,6 +58,8 @@ public final class LiveMapPlugin extends JavaPlugin {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
+        this.markers = new MarkerService(this);
+        this.markers.start();
         LiveMapCommand command = new LiveMapCommand(() -> this.map, this::reload, new HiddenPlayers(this));
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS,
                 event -> event.registrar().register(command.node(), "Looks after the web map"));
@@ -53,21 +69,18 @@ public final class LiveMapPlugin extends JavaPlugin {
                     + " plugins/LiveMap/settings.yml if your server may download them from Mojang, and restart.");
             return;
         }
-        World world = getServer().getWorld(now.world());
-        if (world == null) {
-            getLogger().severe("There is no world named " + now.world() + ". Set world in settings.yml.");
-            return;
+        for (int i = 0; i < now.worlds().size(); i++) {
+            this.missing.put(i, now.worlds().get(i));
         }
         getServer().getScheduler().runTaskTimer(this,
                 () -> this.isBusy = getServer().getAverageTickTime() > BUSY, SECOND, SECOND);
-        Path regions = regions(world);
-        int seaLevel = world.getSeaLevel();
+        getServer().getPluginManager().registerEvents(this, this);
         String minecraft = getServer().getMinecraftVersion();
         // Downloading and reading thousands of models takes seconds, which the server must not wait for
-        getServer().getScheduler().runTaskAsynchronously(this, () -> start(world, regions, seaLevel, minecraft));
+        getServer().getScheduler().runTaskAsynchronously(this, () -> start(minecraft));
     }
 
-    private void start(@NotNull World world, @NotNull Path regions, int seaLevel, @NotNull String minecraft) {
+    private void start(@NotNull String minecraft) {
         try {
             Path folder = getDataFolder().toPath();
             List<Path> packs = new ArrayList<>();
@@ -79,9 +92,8 @@ public final class LiveMapPlugin extends JavaPlugin {
                 }
             }
             packs.add(ClientJar.get(folder.resolve("cache"), minecraft));
-            LiveMap started = new LiveMap(this.settings, folder.resolve("map"), new LiveMap.Surroundings(regions,
-                    seaLevel, packs, LiveMapPlugin::defaults, () -> this.isBusy),
-                    getLogger());
+            LiveMap started = new LiveMap(this.settings, folder.resolve("map"),
+                    new LiveMap.Surroundings(packs, LiveMapPlugin::defaults, () -> this.isBusy), this.markers, getLogger());
             synchronized (this) {
                 if (this.isStopped) {
                     started.close();
@@ -90,26 +102,59 @@ public final class LiveMapPlugin extends JavaPlugin {
                 this.map = started;
             }
             getLogger().info("The map is open on port " + started.port() + ".");
-            if (this.settings.get().showPlayers()) {
-                PlayerFaces faces = this.settings.get().playerFaces() ? new PlayerFaces(started.faces()) : null;
-                getServer().getScheduler().runTaskTimer(this,
-                        new PlayerWatch(world, started.feed(), new HiddenPlayers(this), faces), SECOND, SECOND);
-            }
+            // The server runs this after all plugins have started, so the worlds they make are there by then
+            getServer().getScheduler().runTask(this, () -> {
+                addWorlds();
+                this.markers.readFiles();
+                this.missing.forEach((place, wanted) -> getLogger().severe("There is no world named " + wanted.world()
+                        + " yet. If that stays so, change it in settings.yml."));
+            });
         } catch (IOException | RuntimeException ex) {
             getLogger().log(Level.SEVERE, "The map could not start.", ex);
         }
     }
 
-    /** Minecraft has kept its worlds in several ways. */
-    private static @NotNull Path regions(@NotNull World world) {
-        Path folder = world.getWorldFolder().toPath();
-        String dimension = "dimensions/" + world.getKey().getNamespace() + "/" + world.getKey().getKey() + "/region";
-        for (String place : new String[] {dimension, "region", "DIM-1/region", "DIM1/region"}) {
-            if (Files.isDirectory(folder.resolve(place))) {
-                return folder.resolve(place);
-            }
+    /** Some plugins make their worlds late. */
+    @EventHandler
+    public void onWorldLoad(@NotNull WorldLoadEvent event) {
+        addWorlds();
+        this.markers.readFiles();
+    }
+
+    /** Puts the worlds of the settings on the map that are there now and are not on it yet. */
+    private void addWorlds() {
+        LiveMap running = this.map;
+        if (running == null) {
+            return;
         }
-        return folder.resolve("region");
+        for (Integer place : List.copyOf(this.missing.keySet())) {
+            WorldSettings wanted = this.missing.get(place);
+            World world = Worlds.find(getServer(), wanted.world());
+            if (world == null) {
+                continue;
+            }
+            this.missing.remove(place);
+            MapWorld shown = Worlds.describe(world, wanted);
+            if (!this.shown.add(shown.id())) {
+                getLogger().warning(wanted.world() + " stands in settings.yml more than once. Only the first counts.");
+                continue;
+            }
+            getServer().getScheduler().runTaskAsynchronously(this, () -> add(running, world, shown, place));
+        }
+    }
+
+    private void add(@NotNull LiveMap running, @NotNull World world, @NotNull MapWorld shown, int place) {
+        try {
+            LiveFeed feed = running.add(shown, place);
+            this.markers.open(shown.id(), feed);
+            if (this.settings.get().showPlayers() && isEnabled()) {
+                PlayerFaces faces = this.settings.get().playerFaces() ? new PlayerFaces(running.faces()) : null;
+                getServer().getScheduler().runTaskTimer(this,
+                        new PlayerWatch(world, feed, new HiddenPlayers(this), faces), SECOND, SECOND);
+            }
+        } catch (IOException ex) {
+            getLogger().log(Level.SEVERE, "Could not put " + shown.id() + " on the map.", ex);
+        }
     }
 
     private static @NotNull Map<String, String> defaults(@NotNull String block) {
@@ -132,7 +177,8 @@ public final class LiveMapPlugin extends JavaPlugin {
     private @NotNull String reload() {
         try {
             this.settings.set(this.loader.load());
-            return "Read the settings again. World, place, port and packs change with the next restart.";
+            this.markers.readFiles();
+            return "Read the settings and markers again. Worlds, port and packs change with the next restart.";
         } catch (IOException ex) {
             getLogger().log(Level.WARNING, "Could not read settings.yml; keeping the old settings.", ex);
             return "Could not read settings.yml, so the old settings stay. The server's log says why.";
@@ -146,6 +192,9 @@ public final class LiveMapPlugin extends JavaPlugin {
             this.isStopped = true;
             running = this.map;
             this.map = null;
+        }
+        if (this.markers != null) {
+            this.markers.close();
         }
         if (running != null) {
             running.close();

@@ -34,6 +34,8 @@ final class CoarseCells {
     private final PieceWriter writer;
     /** The lowest cell of 2 of each column that sees the sky. */
     private final int[] openFrom = new int[WIDE_2 * WIDE_2];
+    /** Where the lowest cell of 2 of each column lies in a world that floats, and otherwise 0. */
+    private final int[] openBelow = new int[WIDE_2 * WIDE_2];
     private char[] cells2 = new char[0];
     private char[] cells4 = new char[0];
     private byte[] marks = new byte[0];
@@ -53,7 +55,7 @@ final class CoarseCells {
     }
 
     @NotNull Patch.Ground build(char @NotNull [] blocks, int height, int patchX, int patchZ,
-                                @NotNull List<Piece> pieces) {
+                                @NotNull WorldKind kind, @NotNull List<Piece> pieces) {
         int[] range = range(blocks, height);
         GroundSums ground = new GroundSums();
         if (range == null) {
@@ -69,7 +71,7 @@ final class CoarseCells {
                 tile(blocks, height, x, z, bottom, layers, ground);
             }
         }
-        leaveOutRooms(high2, high4);
+        leaveOutRooms(high2, high4, kind);
         for (int z = 0; z < 2; z++) {
             for (int x = 0; x < 2; x++) {
                 add(pieces, 1, patchX * 2 + x, patchZ * 2 + z, this.writer.write(this.cells2, WIDE_2, high2,
@@ -268,7 +270,7 @@ final class CoarseCells {
     }
 
     /** Rooms behind walls and windows cannot be seen from afar: closes them, and leaves out what is in them. */
-    private void leaveOutRooms(int high2, int high4) {
+    private void leaveOutRooms(int high2, int high4, @NotNull WorldKind kind) {
         for (int column = 0; column < this.openFrom.length; column++) {
             int bottom = column * high2;
             int y = high2;
@@ -281,8 +283,12 @@ final class CoarseCells {
                 y--;
                 this.marks[bottom + y] = (byte) (this.cells2[bottom + y] != 0 ? FULL : 0);
             }
+            while (kind == WorldKind.FLOATING && y < this.openFrom[column] && this.cells2[bottom + y] == 0) {
+                this.marks[bottom + y++] = OPEN;
+            }
+            this.openBelow[column] = y;
         }
-        this.spread.run(this.marks, WIDE_2, high2, this.openFrom, OPEN, FULL, INTO_ROOMS);
+        this.spread.run(this.marks, WIDE_2, high2, this.openFrom, this.openBelow, OPEN, FULL, INTO_ROOMS);
         markEdges(high2);
         for (int i = 0; i < this.openFrom.length * high2; i++) {
             this.cells2[i] = shut(this.cells2[i], this.marks[i]);

@@ -1,9 +1,9 @@
 package com.minecraftcitiesnetwork.livemap.build;
 
 import com.minecraftcitiesnetwork.livemap.anvil.TestWorld;
+import com.minecraftcitiesnetwork.livemap.city.WorldKind;
 import com.minecraftcitiesnetwork.livemap.shape.Assets;
 import com.minecraftcitiesnetwork.livemap.shape.BlockShapes;
-import com.minecraftcitiesnetwork.livemap.store.PieceStore;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,9 +43,9 @@ class MapWorkerTest {
     private void run(@NotNull ThrowingBody body) throws IOException, InterruptedException {
         Path out = this.folder.resolve("map");
         try (Assets assets = new Assets(List.of(this.folder.resolve("pack")), Logger.getLogger("test"))) {
-            MapWorker worker = new MapWorker(new MapArea(128, 128, 60, 63), this.folder.resolve("region"), out,
-                    new BlockShapes(assets, name -> Map.of(), ShapeFiles.known(out)), new ShapeFiles(out),
-                    new PieceStore(out), () -> false, () -> 100, this.changes::add, Logger.getLogger("test"));
+            MapWorker worker = new MapWorker(new BlockShapes(assets, name -> Map.of(), ShapeFiles.known(out)),
+                    new ShapeFiles(out), () -> false, () -> 100, this.changes::add, Logger.getLogger("test"));
+            worker.add(world("one", "region"), out);
             Thread thread = Thread.ofPlatform().start(worker);
             try {
                 body.run(worker);
@@ -56,10 +56,31 @@ class MapWorkerTest {
         }
     }
 
+    private @NotNull MapWorld world(@NotNull String id, @NotNull String regions) {
+        return new MapWorld(id, id, this.folder.resolve(regions), new MapArea(128, 128, 60, 63), WorldKind.LAND);
+    }
+
     @FunctionalInterface
     private interface ThrowingBody {
 
         void run(@NotNull MapWorker worker) throws IOException, InterruptedException;
+    }
+
+    @Test
+    void aSecondWorldLeavesTheFirstAlone() throws IOException, InterruptedException {
+        TestWorld.write(this.folder.resolve("region"), 100, "minecraft:stone", "minecraft:stone");
+        TestWorld.write(this.folder.resolve("other"), 100, "minecraft:gold_block", "minecraft:stone");
+        run(worker -> Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS)));
+        byte[] first = Files.readAllBytes(this.folder.resolve("map/list.gz"));
+        run(worker -> {
+            worker.add(world("two", "other"), this.folder.resolve("map/worlds/two"));
+            MapWorker.Change change = this.changes.poll(20, TimeUnit.SECONDS);
+            Assertions.assertNotNull(change);
+            Assertions.assertEquals("two", change.world());
+            Assertions.assertEquals(1, worker.done());
+        });
+        Assertions.assertArrayEquals(first, Files.readAllBytes(this.folder.resolve("map/list.gz")));
+        Assertions.assertTrue(Files.exists(this.folder.resolve("map/worlds/two/list.gz")));
     }
 
     @Test

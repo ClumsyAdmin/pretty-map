@@ -7,7 +7,9 @@
 <!-- Everything the first picture needs is sent for at once, not one file after the other -->
 <script>
 // No preload links for these: Safari would load them twice. city.js takes them from here.
-const early = Object.fromEntries(['map.json', 'data/list.gz', 'data/tops.gz'].map(url => [url, fetch(url)]));
+// The first world drawn lies in data/, and #name/... in the address asks for another
+const world = /^#([\w.-]+)\//.exec(location.hash), folder = world ? `data/worlds/${world[1]}/` : 'data/';
+const early = Object.fromEntries(['map.json', `${folder}list.gz`, `${folder}tops.gz`].map(url => [url, fetch(url)]));
 </script>
 <script type="module" src="city.js"></script>
 <script type="module" src="workers.js"></script>
@@ -18,6 +20,7 @@ const early = Object.fromEntries(['map.json', 'data/list.gz', 'data/tops.gz'].ma
 <link rel="modulepreload" href="faces.js">
 <link rel="modulepreload" href="follow.js">
 <link rel="modulepreload" href="graphics.js">
+<link rel="modulepreload" href="marker-book.js">
 <link rel="modulepreload" href="news.js">
 <link rel="modulepreload" href="painter.js">
 <link rel="modulepreload" href="pieces.js">
@@ -25,15 +28,22 @@ const early = Object.fromEntries(['map.json', 'data/list.gz', 'data/tops.gz'].ma
 <link rel="modulepreload" href="roster.js">
 <link rel="modulepreload" href="shaders.js">
 <link rel="modulepreload" href="sharpness.js">
+<link rel="modulepreload" href="worlds.js">
+<!-- marker-book.js loads markers.js and its parts when there are markers -->
 <link rel="stylesheet" href="map.css">
 
 <canvas id="c"></canvas>
-<nav>
-	<button type="button" data-p="0">Flat</button>
-	<button type="button" data-p="48">Angled</button>
-	<button type="button" data-p="72">3D</button>
-</nav>
+<header>
+	<nav>
+		<button type="button" data-p="0">Flat</button>
+		<button type="button" data-p="48">Angled</button>
+		<button type="button" data-p="72">3D</button>
+	</nav>
+	<nav id="worlds" aria-label="Worlds" hidden></nav>
+</header>
 <div id="names" aria-hidden="true"></div>
+<nav id="layers" aria-label="Layers" hidden></nav>
+<section id="card" tabindex="-1" hidden><strong></strong><button type="button" aria-label="Close">&times;</button><p></p></section>
 <div id="players" hidden>
 	<button type="button" aria-expanded="false" aria-controls="player-list">Players</button>
 	<div id="player-list" hidden>

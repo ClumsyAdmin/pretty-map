@@ -10,10 +10,7 @@ import org.spongepowered.configurate.objectmapping.meta.Setting;
 @ConfigSerializable
 public record LiveMapSettings(
         @Setting("accept-mojang-download") boolean acceptMojangDownload,
-        @Setting("world") @Required @NotNull String world,
-        @Setting("middle-x") int middleX,
-        @Setting("middle-z") int middleZ,
-        @Setting("radius") int radius,
+        @Setting("worlds") @Required @NotNull List<WorldSettings> worlds,
         @Setting("title") @Required @NotNull String title,
         @Setting("address") @Required @NotNull String address,
         @Setting("port") int port,
@@ -23,16 +20,14 @@ public record LiveMapSettings(
         @Setting("player-faces") boolean playerFaces
 ) {
 
-    private static final int DEFAULT_RADIUS = 3000;
-    private static final int LARGEST_RADIUS = 30_000;
     private static final int DEFAULT_PORT = 8110;
     private static final int DEFAULT_PERCENT = 50;
 
     public LiveMapSettings {
         // A number that is missing arrives as 0
-        radius = radius <= 0 ? DEFAULT_RADIUS : Math.min(LARGEST_RADIUS, radius);
         port = port <= 0 ? DEFAULT_PORT : port;
         corePercent = corePercent <= 0 ? DEFAULT_PERCENT : Math.min(100, corePercent);
+        worlds = List.copyOf(worlds);
         resourcePacks = List.copyOf(resourcePacks);
     }
 }

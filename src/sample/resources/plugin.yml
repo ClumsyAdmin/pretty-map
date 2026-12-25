@@ -1,0 +1,9 @@
+name: MarkerSample
+version: "1"
+main: sample.MarkerSample
+api-version: "26.3"
+softdepend: [LiveMap]
+commands:
+  markersample:
+    description: Tries out the map
+    permission: op

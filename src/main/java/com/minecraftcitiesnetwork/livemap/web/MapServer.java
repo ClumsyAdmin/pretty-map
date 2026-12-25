@@ -18,20 +18,25 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /** Serves the page, the drawn map and the live news. Gives out nothing but files whose names it knows. */
 public final class MapServer implements AutoCloseable {
 
     private static final Pattern PAGE = Pattern.compile("/[a-z0-9-]+(\\.[a-z0-9-]+)*\\.(js|css|html|woff2|png|webp|svg)");
     private static final Pattern DATA =
-            Pattern.compile("/data/(list\\.gz|shapes\\.json\\.gz|textures\\.gz|tops\\.gz|[0-6]/-?\\d{1,7}_-?\\d{1,7}\\.gz)");
+            Pattern.compile("/data/(shapes\\.json\\.gz|textures\\.gz|(worlds/[a-z0-9_][a-z0-9_.-]*/)?"
+                    + "(list\\.gz|tops\\.gz|[0-6]/-?\\d{1,7}_-?\\d{1,7}\\.gz))");
     private static final Pattern FACE = Pattern.compile("/faces/([0-9a-f]+)\\.png");
+    private static final Pattern ICON = Pattern.compile("/icons/([a-z0-9_.-]{1,130})\\.png");
+    private static final Pattern WORLD = Pattern.compile("world=([a-z0-9_.-]*)");
     private static final Map<String, String> TYPES = Map.of("js", "text/javascript", "css", "text/css", "html",
             "text/html; charset=utf-8", "woff2", "font/woff2", "png", "image/png", "webp", "image/webp", "svg",
             "image/svg+xml", "json", "application/json", "gz", "application/octet-stream");
@@ -45,22 +50,36 @@ public final class MapServer implements AutoCloseable {
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
     private final Path folder;
     private final Supplier<String> about;
-    private final LiveFeed feed;
+    private final Function<String, LiveFeed> feeds;
     private final FaceStore faces;
     private final Logger logger;
+    private final Extras extras;
     /** The files of the page, packed once. */
     private final Map<String, byte[]> pageFiles = new ConcurrentHashMap<>();
+
+    /** What comes from the memory of the plugin and not from files. */
+    public interface Extras {
+
+        /** All markers of a world, as packed JSON. */
+        byte @NotNull [] markers(@NotNull String worldId) throws IOException;
+
+        /** The PNG file with this name, or null. */
+        byte @Nullable [] icon(@NotNull String name);
+    }
 
     /**
      * @param folder  where the drawn map lies
      * @param about   what the page has to know before anything else, as JSON
+     * @param feeds   finds the news of a world by its name, which is empty when the page did not name one
      */
     public MapServer(@NotNull InetSocketAddress address, @NotNull Path folder, @NotNull Supplier<String> about,
-                     @NotNull LiveFeed feed, @NotNull FaceStore faces, @NotNull Logger logger) throws IOException {
+                     @NotNull Function<String, LiveFeed> feeds, @NotNull FaceStore faces, @NotNull Extras extras,
+                     @NotNull Logger logger) throws IOException {
         this.folder = folder;
         this.about = about;
-        this.feed = feed;
+        this.feeds = feeds;
         this.faces = faces;
+        this.extras = extras;
         this.logger = logger;
         this.server = HttpServer.create(address, 256);
         this.server.setExecutor(this.threads);
@@ -82,6 +101,10 @@ public final class MapServer implements AutoCloseable {
                 live(exchange);
             } else if (path.equals("/map.json")) {
                 send(exchange, this.about.get().getBytes(StandardCharsets.UTF_8), "json", ASK);
+            } else if (path.equals("/markers.json")) {
+                send(exchange, this.extras.markers(world(exchange)), "gz", ASK);
+            } else if (ICON.matcher(path).matches()) {
+                icon(exchange, path.substring("/icons/".length(), path.length() - ".png".length()));
             } else if (DATA.matcher(path).matches()) {
                 data(exchange, this.folder.resolve(path.substring("/data/".length())));
             } else if (path.startsWith("/faces/")) {
@@ -126,6 +149,22 @@ public final class MapServer implements AutoCloseable {
         send(exchange, content, ending(path), path.equals("/index.html") ? ASK : SHARE);
     }
 
+    private void icon(@NotNull HttpExchange exchange, @NotNull String name) throws IOException {
+        byte[] picture = this.extras.icon(name);
+        if (picture == null) {
+            empty(exchange, 404);
+        } else if (!isKnown(exchange, '"' + Integer.toHexString(Arrays.hashCode(picture)) + '"')) {
+            send(exchange, picture, "png", ASK);
+        }
+    }
+
+    /** The world a page asks about, or an empty text for the first one. */
+    private static @NotNull String world(@NotNull HttpExchange exchange) {
+        String query = exchange.getRequestURI().getQuery();
+        Matcher named = WORLD.matcher(query == null ? "" : query);
+        return named.matches() ? named.group(1) : "";
+    }
+
     private void data(@NotNull HttpExchange exchange, @NotNull Path file) throws IOException {
         if (Files.notExists(file)) {
             empty(exchange, 404);
@@ -161,7 +200,12 @@ public final class MapServer implements AutoCloseable {
     }
 
     private void live(@NotNull HttpExchange exchange) throws IOException {
-        BlockingQueue<String> news = this.feed.open();
+        LiveFeed feed = this.feeds.apply(world(exchange));
+        if (feed == null) {
+            empty(exchange, 404);
+            return;
+        }
+        BlockingQueue<String> news = feed.open();
         if (news == null) {
             empty(exchange, 503);
             return;
@@ -182,7 +226,7 @@ public final class MapServer implements AutoCloseable {
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
         } finally {
-            this.feed.close(news);
+            feed.close(news);
         }
     }
 
@@ -204,7 +248,6 @@ public final class MapServer implements AutoCloseable {
 
     @Override
     public void close() {
-        this.feed.closeAll();
         this.server.stop(0);
         this.threads.shutdownNow();
     }

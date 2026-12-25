@@ -20,7 +20,6 @@ const KEPT = 700, FORGET_AFTER = 200;
 export const widthOf = level => 64 * 2 ** Math.max(level, 0);
 const fileLevel = level => Math.max(0, level);
 const kindOf = level => level === BLOCKS ? 'near' : level <= LAST_CELLS ? 'cells' : 'far';
-const nameOf = (level, x, z) => `${level}/${x}_${z}`;
 
 export class Pieces {
 	#gl;
@@ -59,6 +58,18 @@ export class Pieces {
 		};
 	}
 
+	/** With the world, so that what is still on its way when another one opens cannot end up in there. */
+	#nameOf(level, x, z) {
+		return `${this.#city.about.id}:${level}/${x}_${z}`;
+	}
+
+	/** Lets go of everything, for another world. */
+	clear() {
+		for (const piece of this.#pieces.values()) this.#drop(piece);
+		this.#pieces.clear();
+		this.#wanted.clear();
+	}
+
 	get count() {
 		return this.#pieces.size;
 	}
@@ -73,7 +84,7 @@ export class Pieces {
 
 	/** Returns a piece, and notes that it is wanted when it is not here yet. Null when there is nothing at that place. */
 	get(level, x, z, distance) {
-		const id = nameOf(level, x, z);
+		const id = this.#nameOf(level, x, z);
 		let piece = this.#pieces.get(id);
 		if (!piece) {
 			if (!this.has(level, x, z)) return null;
@@ -85,7 +96,7 @@ export class Pieces {
 	}
 
 	#add(level, x, z) {
-		const piece = { id: nameOf(level, x, z), level, x, z, state: 'wanted', used: this.frame };
+		const piece = { id: this.#nameOf(level, x, z), level, x, z, state: 'wanted', used: this.frame };
 		this.#pieces.set(piece.id, piece);
 		return piece;
 	}
@@ -107,7 +118,7 @@ export class Pieces {
 		const ids = [0, 1, 2, 3].map(i => {
 			const x = fileX * 2 + (i & 1), z = fileZ * 2 + (i >> 1);
 			if (!this.has(level, x, z)) return null;
-			const piece = this.#pieces.get(nameOf(level, x, z)) ?? this.#add(level, x, z);
+			const piece = this.#pieces.get(this.#nameOf(level, x, z)) ?? this.#add(level, x, z);
 			if (piece.state !== 'wanted') return null;
 			piece.state = 'coming';
 			return piece.id;
@@ -180,7 +191,7 @@ export class Pieces {
 			this.#city.note(file);
 			const [fileLevel, fileX, fileZ] = file, level = fileLevel || BLOCKS;
 			const ids = [0, 1, 2, 3].map(i => {
-				const x = fileX * 2 + (i & 1), z = fileZ * 2 + (i >> 1), piece = this.#pieces.get(nameOf(level, x, z));
+				const x = fileX * 2 + (i & 1), z = fileZ * 2 + (i >> 1), piece = this.#pieces.get(this.#nameOf(level, x, z));
 				if (!piece) return null;
 				if (!this.has(level, x, z)) {
 					this.#drop(piece);

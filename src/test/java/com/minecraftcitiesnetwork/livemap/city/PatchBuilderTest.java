@@ -22,7 +22,7 @@ class PatchBuilderTest {
 
     @Test
     void onlyWhatDaylightReachesIsKept() {
-        Patch patch = new PatchBuilder(new TwoKinds()).build(0, 0, PatchBuilderTest::chunk);
+        Patch patch = new PatchBuilder(new TwoKinds()).build(0, 0, WorldKind.LAND, PatchBuilderTest::chunk);
         PieceReader piece = new PieceReader(patch.pieces().getFirst().content());
         Assertions.assertEquals(1, piece.cell(8, HIGH - 1, 8));
         Assertions.assertEquals(Looks.AIR, piece.cell(8, HIGH, 8));
@@ -32,7 +32,7 @@ class PatchBuilderTest {
 
     @Test
     void aPatchHasAllItsPiecesAndTheGround() {
-        Patch patch = new PatchBuilder(new TwoKinds()).build(-1, 2, PatchBuilderTest::chunk);
+        Patch patch = new PatchBuilder(new TwoKinds()).build(-1, 2, WorldKind.LAND, PatchBuilderTest::chunk);
         Assertions.assertEquals(21, patch.pieces().size());
         Assertions.assertEquals(-4, patch.pieces().getFirst().x());
         Assertions.assertEquals(8, patch.pieces().getFirst().z());
@@ -42,9 +42,46 @@ class PatchBuilderTest {
 
     @Test
     void emptyLandHasNoPieces() {
-        Patch patch = new PatchBuilder(new TwoKinds()).build(0, 0, (x, z) -> List.of());
+        Patch patch = new PatchBuilder(new TwoKinds()).build(0, 0, WorldKind.LAND, (x, z) -> List.of());
         Assertions.assertTrue(patch.pieces().isEmpty());
         Assertions.assertEquals(0, patch.ground().heights()[0]);
+    }
+
+    /** 16 layers of floor, 16 of air, and rock from there up to the 192nd layer. */
+    private static @NotNull List<ChunkSection> hall(int x, int z) {
+        List<ChunkSection> sections = new ArrayList<>();
+        for (int y = -4; y < 8; y++) {
+            sections.add(new ChunkSection(y, new String[] {y == -3 ? "air" : "stone"}, null));
+        }
+        return sections;
+    }
+
+    @Test
+    void aRoofIsLiftedOff() {
+        Patch closed = new PatchBuilder(new TwoKinds()).build(0, 0, WorldKind.LAND, PatchBuilderTest::hall);
+        Assertions.assertEquals(192, closed.ground().heights()[0]);
+        Patch open = new PatchBuilder(new TwoKinds()).build(0, 0, WorldKind.ROOFED, PatchBuilderTest::hall);
+        Assertions.assertEquals(16, open.ground().heights()[0], "the floor of the hall");
+    }
+
+    @Test
+    void rockWithoutAHallIsCutFlat() {
+        Patch patch = new PatchBuilder(new TwoKinds()).build(0, 0, WorldKind.ROOFED, (x, z) -> hall(x, z).stream()
+                .map(section -> new ChunkSection(section.y(), new String[] {"stone"}, null)).toList());
+        Assertions.assertEquals(164, patch.ground().heights()[0]);
+    }
+
+    @Test
+    void belowAnIslandIsNothingButAir() {
+        // 16 layers of stone, 80 blocks up, over the whole patch and far beyond
+        PatchBuilder.Chunks island = (x, z) -> List.of(new ChunkSection(1, new String[] {"stone"}, null));
+        Patch land = new PatchBuilder(new TwoKinds()).build(0, 0, WorldKind.LAND, island);
+        Assertions.assertEquals(94, new PieceReader(land.pieces().getFirst().content()).lowest());
+        Patch floating = new PatchBuilder(new TwoKinds()).build(0, 0, WorldKind.FLOATING, island);
+        PieceReader piece = new PieceReader(floating.pieces().getFirst().content());
+        Assertions.assertEquals(79, piece.lowest(), "air right below it, and nothing further down");
+        Assertions.assertEquals(1, piece.cell(8, 80, 8));
+        Assertions.assertEquals(1, piece.cell(8, 95, 8));
     }
 
     /** Air, and grey stone. */

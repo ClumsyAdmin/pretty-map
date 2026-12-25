@@ -15,10 +15,12 @@ final class Spread {
      *
      * @param from the lowest cell of each column that has the mark already, as all cells above it do. Right below it
      *             must be a cell that stops the mark
+     * @param below all cells lower than this have the mark already as well
      */
-    void run(byte @NotNull [] cells, int size, int height, int @NotNull [] from, int mark, int stop, int steps) {
+    void run(byte @NotNull [] cells, int size, int height, int @NotNull [] from, int @NotNull [] below, int mark,
+             int stop, int steps) {
         this.count = 0;
-        start(cells, size, height, from, mark, mark | stop);
+        start(cells, size, height, from, below, mark, mark | stop);
         for (int step = 1; step < steps && this.count > 0; step++) {
             int left = this.count;
             int[] old = this.now;
@@ -31,29 +33,33 @@ final class Spread {
         }
     }
 
-    /** Only cells that are lower than the marked part of the next column can pass the mark on. */
-    private void start(byte @NotNull [] cells, int size, int height, int @NotNull [] from, int mark, int block) {
+    /** Only cells beside a marked part of the next column can pass the mark on. */
+    private void start(byte @NotNull [] cells, int size, int height, int @NotNull [] from, int @NotNull [] below,
+                       int mark, int block) {
         for (int z = 0; z < size; z++) {
             for (int x = 0; x < size; x++) {
                 int column = z * size + x;
                 if (x > 0) {
-                    sideways(cells, height, from, column, column - 1, mark, block);
+                    sideways(cells, height, from, below, column, column - 1, mark, block);
                 }
                 if (x < size - 1) {
-                    sideways(cells, height, from, column, column + 1, mark, block);
+                    sideways(cells, height, from, below, column, column + 1, mark, block);
                 }
                 if (z > 0) {
-                    sideways(cells, height, from, column, column - size, mark, block);
+                    sideways(cells, height, from, below, column, column - size, mark, block);
                 }
                 if (z < size - 1) {
-                    sideways(cells, height, from, column, column + size, mark, block);
+                    sideways(cells, height, from, below, column, column + size, mark, block);
                 }
             }
         }
     }
 
-    private void sideways(byte @NotNull [] cells, int height, int @NotNull [] from, int column, int other, int mark,
-                          int block) {
+    private void sideways(byte @NotNull [] cells, int height, int @NotNull [] from, int @NotNull [] below, int column,
+                          int other, int mark, int block) {
+        for (int y = below[other]; y < below[column]; y++) {
+            visit(cells, other * height + y, mark, block);
+        }
         for (int y = from[column]; y < from[other]; y++) {
             visit(cells, other * height + y, mark, block);
         }

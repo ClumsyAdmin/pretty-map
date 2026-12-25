@@ -163,6 +163,9 @@ function listenForClicks(canvas) {
 	});
 }
 
+/** Markers leave a click on a name alone. */
+export const hasNameAt = (event, isFinger) => signAt(event, isFinger) !== undefined;
+
 if (view.about.title) document.title = view.about.title;
 
 window.onframe = (matrix, eye, now) => {

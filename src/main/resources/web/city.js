@@ -1,4 +1,6 @@
 // What the server knows about the city: its place, the shapes of blocks, which files there are, and how high it is.
+import { readAddress } from './worlds.js';
+
 const LEVELS = 7;
 /** Heights in tops.gz are halved to fit into a byte, and counted from the bottom of the world. */
 const BOTTOM = -64;
@@ -15,13 +17,16 @@ function ask(url) {
 	return answer;
 }
 
+/** Null when there is no such file. */
 async function unzip(url) {
 	const answer = await ask(url);
-	return new Response(answer.body.pipeThrough(new DecompressionStream('gzip')));
+	return answer.ok && new Response(answer.body.pipeThrough(new DecompressionStream('gzip')));
 }
 
-const loadList = async () => (await unzip('data/list.gz')).json();
-const loadTops = async () => new Uint8Array(await (await unzip('data/tops.gz')).arrayBuffer());
+// A world has no files yet when it has only just come onto the map
+const loadList = async ({ folder }) => (await unzip(`data/${folder}list.gz`) || new Response('{}')).json();
+const loadTops = async ({ folder, size }) =>
+	new Uint8Array(await (await unzip(`data/${folder}tops.gz`) || new Response(new Uint8Array(size * size * 2))).arrayBuffer());
 const loadShapes = version => Promise.all([
 	unzip(`data/shapes.json.gz?v=${version}`).then(answer => answer.json()),
 	unzip(`data/textures.gz?v=${version}`).then(answer => answer.arrayBuffer()),
@@ -35,20 +40,45 @@ function* filesIn(list) {
 }
 
 /** Starts as soon as this file is here, while the rest of the page is still on its way. */
-const start = json('map.json').then(async about => {
-	const [[shapes, textures], list, tops] = await Promise.all([loadShapes(about.shapes), loadList(), loadTops()]);
-	return { about, shapes, textures, list, tops };
+const start = loadAbout().then(async ({ worlds, ...about }) => {
+	const { world } = readAddress(worlds);
+	const [[shapes, textures], list, tops] = await Promise.all([loadShapes(about.shapes), loadList(world), loadTops(world)]);
+	return { worlds, about, shapes, textures, world, list, tops };
 });
 
+/** While the server is starting there is no world on the map yet. */
+async function loadAbout() {
+	for (;;) {
+		const about = await json('map.json');
+		if (about.worlds.length) return about;
+		await new Promise(resolve => setTimeout(resolve, 1000));
+	}
+}
+
 export class City {
-	#pieces = Array.from({ length: LEVELS }, () => new Map());
-	#versions = new Map();
+	#pieces;
+	#versions;
 
 	static async load() {
-		const city = new City(), { list, ...rest } = await start;
+		const city = new City(), { world, list, tops, ...rest } = await start;
 		Object.assign(city, rest);
-		for (const file of filesIn(list)) city.note(file);
+		city.show({ world, list, tops });
 		return city;
+	}
+
+	/** Fetches what `show` needs to go over to another world. The shapes are the same for all, but may have grown. */
+	async fetch(world) {
+		const [{ shapes }, list, tops] = await Promise.all([json('map.json'), loadList(world), loadTops(world)]);
+		return { world, shapes, list, tops };
+	}
+
+	show({ world, list, tops }) {
+		/** What the server says about the open world: where it lies, and what kind it is. */
+		this.about = { ...this.about, ...world };
+		this.tops = tops;
+		this.#pieces = Array.from({ length: LEVELS }, () => new Map());
+		this.#versions = new Map();
+		for (const file of filesIn(list)) this.note(file);
 	}
 
 	note([level, x, z, pieces, version]) {
@@ -71,7 +101,7 @@ export class City {
 
 	/** The version is part of the address, so browsers keep a file until it changes. */
 	address(level, x, z) {
-		return new URL(`data/${level}/${x}_${z}.gz?v=${this.#versions.get(`${level}/${x}_${z}`)}`, location).href;
+		return new URL(`data/${this.about.folder}${level}/${x}_${z}.gz?v=${this.#versions.get(`${level}/${x}_${z}`)}`, location).href;
 	}
 
 	/** Returns whether the shapes are others than before. */
@@ -85,12 +115,13 @@ export class City {
 	}
 
 	async refreshTops() {
-		this.tops = await loadTops();
+		const { about } = this, tops = await loadTops(about);
+		if (about === this.about) this.tops = tops;
 	}
 
 	/** What changed on the server since this page last heard of it. */
 	async missed() {
-		const [about, list] = await Promise.all([json('map.json'), loadList()]);
+		const [about, list] = await Promise.all([json('map.json'), loadList(this.about)]);
 		const files = [...filesIn(list)].filter(([level, x, z, , version]) =>
 			this.#versions.get(`${level}/${x}_${z}`) !== version);
 		return { shapes: about.shapes, files };

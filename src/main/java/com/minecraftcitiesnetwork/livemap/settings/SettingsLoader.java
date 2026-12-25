@@ -15,6 +15,9 @@ import org.spongepowered.configurate.yaml.YamlConfigurationLoader;
 public final class SettingsLoader {
 
     private static final String FILE = "settings.yml";
+    private static final String WORLDS = "worlds";
+    /** Until version 0.1 there was one world, and these stood on their own. */
+    private static final List<String> SINGLE_WORLD = List.of("world", "middle-x", "middle-z", "radius");
 
     private final Path folder;
     private final Logger logger;
@@ -39,6 +42,9 @@ public final class SettingsLoader {
             }
         }
         ConfigurationNode operator = read(live);
+        if (operator.node(WORLDS).virtual()) {
+            takeSingleWorld(operator);
+        }
         List<String> missing = ConfigKeyGaps.missingKeys(read(reference), operator);
         if (!missing.isEmpty()) {
             this.logger.warning(FILE + " is missing settings added in this version: " + missing + ". See defaults/"
@@ -49,6 +55,17 @@ public final class SettingsLoader {
             throw new IOException(FILE + " is empty");
         }
         return settings;
+    }
+
+    /** Turns the settings of an old file into a list with one world. The file itself stays as it is. */
+    private static void takeSingleWorld(@NotNull ConfigurationNode operator) throws IOException {
+        if (operator.node("world").virtual()) {
+            return;
+        }
+        ConfigurationNode only = operator.node(WORLDS).appendListNode();
+        for (String key : SINGLE_WORLD) {
+            only.node(key).from(operator.node(key));
+        }
     }
 
     private static @NotNull ConfigurationNode read(@NotNull Path file) throws IOException {

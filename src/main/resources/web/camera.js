@@ -3,6 +3,8 @@ import { GROUND, ROOFS } from './city.js';
 import { touch } from './redraw.js';
 
 const BOTTOM = -64;
+/** Where the camera looks between islands, until it has been over one. */
+const ISLANDS = 64;
 export const NEAREST = 12, FARTHEST = 9000;
 /** Half of what the lens takes in from top to bottom, in radians. */
 const LENS = .42;
@@ -18,10 +20,15 @@ export class Camera {
 
 	/** x and z: the place in the middle. d: the distance in blocks. p: degrees from straight down. r: turn in degrees. */
 	constructor(city) {
-		const { middle, sea, radius } = city.about;
 		this.#city = city;
+		this.home();
+	}
+
+	/** Goes where all of the open world is in the picture. */
+	home() {
+		const { middle, sea, radius, kind } = this.#city.about;
 		this.x = middle[0];
-		this.y = sea + 3;
+		this.y = kind === 'floating' ? ISLANDS : sea + 3;
 		this.z = middle[1];
 		this.d = Math.min(FARTHEST, radius * 1.6);
 		this.p = 48;
@@ -34,7 +41,7 @@ export class Camera {
 
 	/** Follows the ground, and stays above ground and roofs. */
 	stand(dt) {
-		const ground = Math.max(this.#city.about.sea - 1, this.#city.heightAt(this.x, this.z, GROUND), this.lookUp ?? BOTTOM) + 2;
+		const ground = Math.max(this.#floor(), this.lookUp ?? BOTTOM) + 2;
 		const isFirst = this.shownPitch === undefined;
 		if (Math.abs(ground - this.y) > .05) {
 			this.y += (ground - this.y) * (isFirst ? 1 : 1 - Math.exp(-dt / 250));
@@ -50,6 +57,13 @@ export class Camera {
 			touch();
 		}
 		if (this.p < LEAST_PITCH) this.shownPitch = this.p;
+	}
+
+	#floor() {
+		const { kind, sea } = this.#city.about, height = this.#city.heightAt(this.x, this.z, GROUND);
+		// Between islands there is nothing to stand on: stays as high as it is
+		if (kind === 'floating') return height > BOTTOM ? height : this.y - 2;
+		return Math.max(sea - 1, height);
 	}
 
 	#isBlocked(degrees) {

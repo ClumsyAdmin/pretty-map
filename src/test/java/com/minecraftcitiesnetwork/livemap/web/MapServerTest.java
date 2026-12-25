@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,6 +39,9 @@ class MapServerTest {
         Files.createDirectories(this.folder.resolve("map/0"));
         Files.writeString(this.folder.resolve("map/0/-1_2.gz"), "piece");
         Files.writeString(this.folder.resolve("map/chunks.gz"), "private");
+        Files.createDirectories(this.folder.resolve("map/worlds/the_end/0"));
+        Files.writeString(this.folder.resolve("map/worlds/the_end/0/1_1.gz"), "end");
+        Files.writeString(this.folder.resolve("map/worlds/the_end/chunks.gz"), "private");
         Files.writeString(this.folder.resolve("secret.gz"), "private");
         Files.createDirectories(this.folder.resolve("faces"));
         Files.writeString(this.folder.resolve("faces/0a1b.png"), "face");
@@ -45,7 +49,21 @@ class MapServerTest {
         this.faces = new FaceStore(this.folder.resolve("faces"), URI.create("http://127.0.0.1:1/"),
                 Duration.ofSeconds(1), Logger.getLogger("test"));
         this.server = new MapServer(new InetSocketAddress("127.0.0.1", 0), this.folder.resolve("map"), () -> "{}",
-                this.feed, this.faces, Logger.getLogger("test"));
+                world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, this.faces, new NoExtras(),
+                Logger.getLogger("test"));
+    }
+
+    private static final class NoExtras implements MapServer.Extras {
+
+        @Override
+        public byte @NotNull [] markers(@NotNull String worldId) {
+            return worldId.getBytes(StandardCharsets.UTF_8);
+        }
+
+        @Override
+        public byte @Nullable [] icon(@NotNull String name) {
+            return name.equals("shop") ? new byte[] {1} : null;
+        }
     }
 
     @AfterEach
@@ -82,6 +100,18 @@ class MapServerTest {
     }
 
     @Test
+    void everyWorldHasItsOwnFiles() throws IOException, InterruptedException {
+        Assertions.assertEquals("end", get("/data/worlds/the_end/0/1_1.gz?v=1").body());
+    }
+
+    @Test
+    void markersAndIconsAreThere() throws IOException, InterruptedException {
+        Assertions.assertEquals("the_end", get("/markers.json?world=the_end").body());
+        Assertions.assertEquals("image/png", get("/icons/shop.png").headers().firstValue("Content-Type").orElse(""));
+        Assertions.assertEquals(404, get("/icons/other.png").statusCode());
+    }
+
+    @Test
     void thePageIsSentPackedToThoseWhoTakeIt() throws IOException, InterruptedException {
         HttpResponse<String> plain = get("/view.js");
         Assertions.assertTrue(plain.body().contains("import"));
@@ -93,7 +123,9 @@ class MapServerTest {
     @Test
     void nothingElseIsGivenOut() throws IOException, InterruptedException {
         for (String path : new String[] {"/data/chunks.gz", "/data/../secret.gz", "/data/%2e%2e/secret.gz",
-                "/../settings.yml", "/settings.yml", "/paper-plugin.yml", "/data/0/", "/web", "/data/0/9_9.gz",
+                "/../settings.yml", "/settings.yml", "/paper-plugin.yml", "/data/0/", "/web",
+                "/data/worlds/the_end/chunks.gz", "/data/worlds/../worlds/the_end/0/1_1.gz",
+                "/data/worlds/%2e%2e/0/-1_2.gz", "/live?world=other", "/data/0/9_9.gz",
                 "/faces/", "/faces/0a1c.png", "/faces/0A1B.png", "/faces/0a1b.new", "/faces/../secret.png",
                 "/faces/%2e%2e/secret.png"}) {
             Assertions.assertEquals(404, get(path).statusCode(), path);
@@ -111,7 +143,7 @@ class MapServerTest {
     @Test
     void openPagesHearTheNews() throws IOException, InterruptedException {
         HttpResponse<InputStream> live = this.client.send(HttpRequest.newBuilder(
-                        URI.create("http://127.0.0.1:" + this.server.port() + "/live")).build(),
+                        URI.create("http://127.0.0.1:" + this.server.port() + "/live?world=the_end")).build(),
                 HttpResponse.BodyHandlers.ofInputStream());
         try (BufferedReader lines = new BufferedReader(
                 new InputStreamReader(live.body(), StandardCharsets.UTF_8))) {
