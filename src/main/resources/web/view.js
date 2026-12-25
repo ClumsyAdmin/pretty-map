@@ -142,6 +142,7 @@ function draw(dt, now) {
 	if (pieces.frame % 8 === 0 && !pieces.isAsking) chooser.lookAhead(sharpness.value);
 	pieces.ask();
 	const near = painter.draw(items, camera);
+	window.view.overlay?.draw(camera, dt);
 	hasDrawn = true;
 	pieces.tidy();
 	sharpness.count(now, pieces.coming > 0);
@@ -181,6 +182,8 @@ function bench(count = 30) {
 // For the page around the view, for the names of players, and for tests
 window.view = {
 	get about() { return city.about; },
+	/** Draws over each picture: markers.js, once there are markers. */
+	overlay: null,
 	back, enter, cam: camera, canvas, gl, bench, renew, touch,
 	P: Object.defineProperties(measuring, {
 		only: { get: () => painter.only, set: value => { painter.only = value; } },

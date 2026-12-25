@@ -17,6 +17,10 @@ A 3D web map of a Minecraft world, for Paper. One jar, no database and no other 
 
 A file from before there was a list still works, and its map stays as it is. When you change to the list, put the world you already have first.
 
+## Markers
+
+Plugins can put points, lines and areas on the map, and `markers.yml` takes your own without a plugin. See [docs/markers.md](docs/markers.md).
+
 ## Commands
 
 All need the permission `livemap.admin`, which operators have.
@@ -25,7 +29,7 @@ All need the permission `livemap.admin`, which operators have.
 | --- | --- |
 | `/livemap status` | Says how much is left to draw and how many pages are open |
 | `/livemap redraw` | Draws everything again; the old map stays on show |
-| `/livemap reload` | Reads the title and the drawing speed again; everything else needs a restart |
+| `/livemap reload` | Reads the title, the drawing speed, `markers.yml` and the icons again; everything else needs a restart |
 
 ## How it works
 

@@ -1,0 +1,103 @@
+// Turns lines, areas and circles into what the graphics chip draws: triangles, and pieces of line.
+import { triangles } from './triangles.js';
+
+/** Numbers for each corner of a triangle: place 3, colour 1, reach 4, limits 2. */
+export const FILL = 10;
+/** Numbers for each piece of line: from 3, to 3, colour 1, width 1, reach 4, limits 2. */
+export const LINE = 14;
+const ANY_DISTANCE = 1e9;
+
+let room = new Float32Array(1 << 14), bits = new Uint32Array(room.buffer), used = 0;
+
+function write(...numbers) {
+	if (used + numbers.length > room.length) {
+		const larger = new Float32Array(room.length * 2);
+		larger.set(room);
+		room = larger;
+		bits = new Uint32Array(room.buffer);
+	}
+	for (const number of numbers) room[used++] = number;
+}
+
+/** Colours share a list with other numbers, as four bytes in the place of one. */
+function writeColour(rgb, opacity) {
+	write(0);
+	bits[used - 1] = (rgb >> 16 | rgb & 0xFF00 | (rgb & 0xFF) << 16 | Math.round(opacity * 255) << 24) >>> 0;
+}
+
+function take() {
+	const taken = room.slice(0, used);
+	used = 0;
+	return taken;
+}
+
+/** All places are counted from the middle of the world, as the graphics chip has few digits. */
+export function buildShape(marker, middle) {
+	const parts = marker.line ? lineParts(marker.line, middle) : areaParts(marker, middle);
+	const reach = reachOf(parts.lines), end = [...reach, marker.nearest ?? 0, marker.farthest ?? ANY_DISTANCE];
+	for (const corner of parts.fills) {
+		write(...corner);
+		writeColour(marker.fill, marker.opacity);
+		write(...end);
+	}
+	const fills = take();
+	for (const [from, to] of marker.width ? parts.lines : []) {
+		write(...from, ...to);
+		writeColour(marker.colour, 1);
+		write(marker.width, ...end);
+	}
+	return { fills, lines: take(), reach };
+}
+
+function lineParts(numbers, [middleX, middleZ]) {
+	const points = [];
+	for (let i = 0; i < numbers.length; i += 3) {
+		points.push([numbers[i] - middleX, numbers[i + 1], numbers[i + 2] - middleZ]);
+	}
+	return { fills: [], lines: points.slice(1).map((point, i) => [points[i], point]) };
+}
+
+function areaParts({ area, circle, heights: [from, to] }, [middleX, middleZ]) {
+	const rings = circle ? [ringOf(circle)] : area.map(pairs);
+	const [outline, ...holes] = rings.map(ring => ring.map(([x, z]) => [x - middleX, z - middleZ]));
+	const at = height => ([x, z]) => [x, height, z], top = at(to), bottom = at(from);
+	const fills = triangles(outline, holes).map(top), lines = [];
+	for (const ring of [outline, ...holes]) {
+		ring.forEach((a, i) => {
+			const b = ring[(i + 1) % ring.length];
+			lines.push([top(a), top(b)]);
+			if (from === to) return;
+			fills.push(bottom(a), bottom(b), top(b), bottom(a), top(b), top(a));
+			lines.push([bottom(a), bottom(b)]);
+			if (!circle) lines.push([bottom(a), top(a)]);
+		});
+	}
+	return { fills, lines };
+}
+
+const pairs = numbers => numbers.reduce((all, n, i) => {
+	if (i % 2) all.at(-1).push(n);
+	else all.push([n]);
+	return all;
+}, []);
+
+function ringOf([x, z, radius]) {
+	const count = Math.min(128, Math.max(24, Math.ceil(Math.sqrt(radius) * 6)));
+	return Array.from({ length: count }, (_, i) => {
+		const turn = i / count * Math.PI * 2;
+		return [x + Math.cos(turn) * radius, z + Math.sin(turn) * radius];
+	});
+}
+
+/** The ball around it: middle and radius. */
+function reachOf(lines) {
+	const least = [Infinity, Infinity, Infinity], most = [-Infinity, -Infinity, -Infinity];
+	for (const place of lines.flat()) {
+		place.forEach((value, i) => {
+			least[i] = Math.min(least[i], value);
+			most[i] = Math.max(most[i], value);
+		});
+	}
+	const middle = least.map((value, i) => (value + most[i]) / 2);
+	return [...middle, Math.hypot(...middle.map((value, i) => value - least[i]))];
+}

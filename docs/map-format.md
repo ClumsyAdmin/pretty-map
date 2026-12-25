@@ -75,3 +75,23 @@ JSON. Everything is written in columns, which packs to less than half: `solid[7]
 
 JSON. For each level a flat list of four numbers per file: x, z, which of its four pieces there are (one bit each), and
 its version. The version goes into the address of the file, so browsers keep every file until it changes.
+
+## Markers
+
+These are not files: the plugin answers from memory. `markers.json?world=<name>` gives all markers of a world, packed
+with gzip. Pages then follow the event `markers` of `live?world=<name>`:
+
+- `{"to":7}`: there is something new. A page that does not have version 7 loads everything again.
+- `{"from":6,"to":7,"goneLayers":[...],"layers":[...]}`: only the difference. A page that does not have version 6 loads
+  everything again.
+
+`markers.json` has the second form, with `from` 0. A layer has `id`, `name`, `order`, `shown`, the ids of markers that
+are `gone`, and those to `put` in. A marker has an `id` and one of these:
+
+- `point`: x, y, z
+- `line`: x, y, z of every point, one after the other
+- `area`: x, z of every corner, for the outline and then for each hole, with `heights`: from and to
+- `circle`: x, z, radius, with `heights`
+
+It may also have `label`, `detail`, `colour` and `fill` (as numbers), `opacity`, `width`, `icon`, `size`, `importance`,
+`nearest` and `farthest`. `icons/<name>.png` is the picture of an icon.

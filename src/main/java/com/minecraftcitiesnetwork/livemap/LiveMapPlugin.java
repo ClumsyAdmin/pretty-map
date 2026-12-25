@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.livemap;
 
 import com.minecraftcitiesnetwork.livemap.build.MapWorld;
 import com.minecraftcitiesnetwork.livemap.command.LiveMapCommand;
+import com.minecraftcitiesnetwork.livemap.marker.bukkit.MarkerService;
 import com.minecraftcitiesnetwork.livemap.player.PlayerWatch;
 import com.minecraftcitiesnetwork.livemap.settings.LiveMapSettings;
 import com.minecraftcitiesnetwork.livemap.settings.SettingsLoader;
@@ -40,6 +41,7 @@ public final class LiveMapPlugin extends JavaPlugin implements Listener {
     private volatile boolean isBusy;
     private volatile boolean isStopped;
     private SettingsLoader loader;
+    private MarkerService markers;
     /** The worlds of the settings that are not on the map, by their place in the list. Main thread only. */
     private final Map<Integer, WorldSettings> missing = new TreeMap<>();
     private final Set<String> shown = new HashSet<>();
@@ -54,6 +56,8 @@ public final class LiveMapPlugin extends JavaPlugin implements Listener {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
+        this.markers = new MarkerService(this);
+        this.markers.start();
         LiveMapCommand command = new LiveMapCommand(() -> this.map, this::reload);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS,
                 event -> event.registrar().register(command.node(), "Looks after the web map"));
@@ -87,7 +91,7 @@ public final class LiveMapPlugin extends JavaPlugin implements Listener {
             }
             packs.add(ClientJar.get(folder.resolve("cache"), minecraft));
             LiveMap started = new LiveMap(this.settings, folder.resolve("map"),
-                    new LiveMap.Surroundings(packs, LiveMapPlugin::defaults, () -> this.isBusy), getLogger());
+                    new LiveMap.Surroundings(packs, LiveMapPlugin::defaults, () -> this.isBusy), this.markers, getLogger());
             synchronized (this) {
                 if (this.isStopped) {
                     started.close();
@@ -99,6 +103,7 @@ public final class LiveMapPlugin extends JavaPlugin implements Listener {
             // The server runs this after all plugins have started, so the worlds they make are there by then
             getServer().getScheduler().runTask(this, () -> {
                 addWorlds();
+                this.markers.readFiles();
                 this.missing.forEach((place, wanted) -> getLogger().severe("There is no world named " + wanted.world()
                         + " yet. If that stays so, change it in settings.yml."));
             });
@@ -111,6 +116,7 @@ public final class LiveMapPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onWorldLoad(@NotNull WorldLoadEvent event) {
         addWorlds();
+        this.markers.readFiles();
     }
 
     /** Puts the worlds of the settings on the map that are there now and are not on it yet. */
@@ -138,6 +144,7 @@ public final class LiveMapPlugin extends JavaPlugin implements Listener {
     private void add(@NotNull LiveMap running, @NotNull World world, @NotNull MapWorld shown, int place) {
         try {
             LiveFeed feed = running.add(shown, place);
+            this.markers.open(shown.id(), feed);
             if (this.settings.get().showPlayers() && isEnabled()) {
                 getServer().getScheduler().runTaskTimer(this, new PlayerWatch(world, feed), SECOND, SECOND);
             }
@@ -166,7 +173,8 @@ public final class LiveMapPlugin extends JavaPlugin implements Listener {
     private @NotNull String reload() {
         try {
             this.settings.set(this.loader.load());
-            return "Read the settings again. Worlds, port and packs change with the next restart.";
+            this.markers.readFiles();
+            return "Read the settings and markers again. Worlds, port and packs change with the next restart.";
         } catch (IOException ex) {
             getLogger().log(Level.WARNING, "Could not read settings.yml; keeping the old settings.", ex);
             return "Could not read settings.yml, so the old settings stay. The server's log says why.";
@@ -180,6 +188,9 @@ public final class LiveMapPlugin extends JavaPlugin implements Listener {
             this.isStopped = true;
             running = this.map;
             this.map = null;
+        }
+        if (this.markers != null) {
+            this.markers.close();
         }
         if (running != null) {
             running.close();

@@ -65,7 +65,7 @@ public final class LiveMap implements AutoCloseable {
 
     /** Starts without any world. {@link #add} brings them in. */
     public LiveMap(@NotNull AtomicReference<LiveMapSettings> settings, @NotNull Path folder,
-                   @NotNull Surroundings around, @NotNull Logger logger) throws IOException {
+                   @NotNull Surroundings around, @NotNull MapServer.Extras extras, @NotNull Logger logger) throws IOException {
         this.settings = settings;
         this.folder = folder;
         this.logger = logger;
@@ -78,7 +78,7 @@ public final class LiveMap implements AutoCloseable {
                 around.isServerBusy(), () -> settings.get().corePercent(), this::tell, logger);
         LiveMapSettings now = settings.get();
         this.server = new MapServer(new InetSocketAddress(now.address(), now.port()), folder, this::about,
-                this::feedFor, logger);
+                this::feedFor, extras, logger);
         this.thread = Thread.ofPlatform().name("LiveMap").priority(Thread.MIN_PRIORITY).daemon()
                 .unstarted(this.worker);
         this.thread.start();

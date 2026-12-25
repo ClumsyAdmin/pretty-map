@@ -1,0 +1,188 @@
+// One picture with all icons, dots and labels that points need, for the graphics chip.
+const WIDE = 2048, LEAST_HIGH = 1024, MOST_HIGH = 4096;
+const UNIT = 2;
+const ICON = 24, DOT = 11, WIDEST_ICON = 96;
+const FONT = '600 %px Inter, system-ui, sans-serif', TEXT = 13, HALO = 3;
+const css = colour => `#${(colour ?? 0).toString(16).padStart(6, '0')}`;
+
+export class Sheet {
+	#gl;
+	#texture;
+	#high = LEAST_HIGH;
+	/** By name: { width, height } in points of the screen, `from`, its place in the sheet, and whether it `isGone`. */
+	#entries = new Map();
+	#icons = new Map();
+	#sizes = new Map();
+	#brush = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+	#onLoad;
+	/** Places by their size, which are used again and again: { left, top, name, usedIn }. */
+	#slots = new Map();
+	#bottom = 0;
+	#frame = 0;
+	density = 1;
+	/** Goes up when everything has to be asked for again. */
+	version = 1;
+
+	constructor(gl, onLoad) {
+		this.#gl = gl;
+		this.#onLoad = onLoad;
+		this.#texture = gl.createTexture();
+		this.#open();
+	}
+
+	#open() {
+		const gl = this.#gl;
+		this.use();
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, WIDE, this.#high, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+	}
+
+	/** Begins the next picture. What is used in it stays in the sheet until it is drawn. */
+	next() {
+		this.#frame++;
+	}
+
+	keep({ slot }) {
+		slot.usedIn = this.#frame;
+	}
+
+	use() {
+		this.#gl.activeTexture(this.#gl.TEXTURE0 + UNIT);
+		this.#gl.bindTexture(this.#gl.TEXTURE_2D, this.#texture);
+	}
+
+	setDensity(density) {
+		if (density === this.density) return;
+		this.density = density;
+		this.#sizes.clear();
+		this.clear();
+	}
+
+	clear() {
+		this.#entries.clear();
+		this.#slots.clear();
+		this.#bottom = 0;
+		this.version++;
+	}
+
+	/** The picture of a point: its icon, or a dot until that is there. Null when the sheet was full. */
+	picture({ icon, colour, size = 1 }) {
+		const image = icon && icon !== 'dot' && this.#icon(icon);
+		if (image) {
+			const height = ICON * size, width = Math.min(WIDEST_ICON * size, height * image.width / image.height);
+			return this.#entry(`icon ${icon} ${size}`, width, height, (brush, w, h) => {
+				// Small pictures are pixel art
+				brush.imageSmoothingEnabled = image.height > h;
+				brush.imageSmoothingQuality = 'high';
+				brush.drawImage(image, 0, 0, w, h);
+			});
+		}
+		const width = DOT * size, dot = this.#entry(`dot ${colour} ${size}`, width, width, (brush, w) => {
+			brush.beginPath();
+			brush.arc(w / 2, w / 2, w / 2 - .5, 0, 7);
+			brush.fillStyle = '#fff';
+			brush.fill();
+			brush.beginPath();
+			brush.arc(w / 2, w / 2, w / 2 * .72, 0, 7);
+			brush.fillStyle = css(colour);
+			brush.fill();
+		});
+		return dot && Object.assign(dot, { isDot: true });
+	}
+
+	#icon(name) {
+		if (!this.#icons.has(name)) {
+			const image = new Image();
+			this.#icons.set(name, null);
+			image.onload = () => {
+				this.#icons.set(name, image);
+				this.version++;
+				this.#onLoad();
+			};
+			image.src = `icons/${name}.png`;
+		}
+		return this.#icons.get(name);
+	}
+
+	/** How large a label is, in points of the screen. */
+	sizeOf(text, size = 1) {
+		const key = `${size} ${text}`;
+		let found = this.#sizes.get(key);
+		if (!found) {
+			this.#brush.font = FONT.replace('%', TEXT * size);
+			const width = Math.ceil(this.#brush.measureText(text).width) + HALO * 2, { density } = this;
+			// Whole pixels, or the text would be blurred
+			const whole = points => Math.ceil(points * density) / density;
+			found = { width: whole(Math.min(width, WIDE / density - 4)), height: whole(TEXT * size * 1.25 + HALO) };
+			this.#sizes.set(key, found);
+		}
+		return found;
+	}
+
+	/** Null when the sheet was full. */
+	label(text, size = 1) {
+		const { width, height } = this.sizeOf(text, size);
+		return this.#entry(`text ${size} ${text}`, width, height, (brush, w, h) => {
+			brush.font = FONT.replace('%', TEXT * size * this.density);
+			brush.textAlign = 'center';
+			brush.textBaseline = 'middle';
+			brush.lineJoin = 'round';
+			brush.lineWidth = HALO * this.density;
+			brush.strokeStyle = '#000b';
+			brush.strokeText(text, w / 2, h / 2);
+			brush.fillStyle = '#fff';
+			brush.fillText(text, w / 2, h / 2);
+		});
+	}
+
+	/** Null when the sheet is full and cannot grow. It is empty then, and fills again with what is needed now. */
+	#entry(name, width, height, paint) {
+		const known = this.#entries.get(name);
+		if (known) return known;
+		const w = Math.ceil(width * this.density), h = Math.ceil(height * this.density), slot = this.#findSlot(w + 1, h + 1);
+		if (!slot) return null;
+		const place = [slot.left, slot.top];
+		slot.name = name;
+		slot.usedIn = this.#frame;
+		const canvas = this.#brush.canvas;
+		canvas.width = w;
+		canvas.height = h;
+		paint(this.#brush, w, h);
+		const gl = this.#gl;
+		this.use();
+		gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+		gl.texSubImage2D(gl.TEXTURE_2D, 0, ...place, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+		gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+		const entry = { slot, width: w / this.density, height: h / this.density,
+			from: [place[0] / WIDE, place[1] / this.#high, w / WIDE, h / this.#high] };
+		this.#entries.set(name, entry);
+		return entry;
+	}
+
+	/** A place that is free, or was not used for the longest time. */
+	#findSlot(w, h) {
+		// Few different sizes, so that what comes fits where something else went
+		const width = 2 ** Math.ceil(Math.log2(Math.max(w, 32))), height = Math.ceil(h / 4) * 4, size = `${width} ${height}`;
+		if (!this.#slots.has(size)) this.#slots.set(size, []);
+		const slots = this.#slots.get(size), oldest = slots.reduce((a, b) => a && a.usedIn <= b.usedIn ? a : b, null);
+		if (oldest?.name === null) return oldest;
+		if (this.#bottom + height <= this.#high) {
+			for (let left = 0; left + width <= WIDE; left += width) slots.push({ left, top: this.#bottom, name: null, usedIn: -1 });
+			this.#bottom += height;
+			return slots.at(-1);
+		}
+		if (oldest && oldest.usedIn < this.#frame) {
+			this.#entries.get(oldest.name).isGone = true;
+			this.#entries.delete(oldest.name);
+			return oldest;
+		}
+		this.clear();
+		if (this.#high < MOST_HIGH) {
+			this.#high *= 2;
+			this.#open();
+		}
+		return null;
+	}
+}

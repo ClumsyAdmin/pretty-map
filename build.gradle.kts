@@ -6,7 +6,13 @@ plugins {
     alias(libs.plugins.run.paper)
 }
 
+/** A plugin that tries out the markers. It is never part of the shipped jar. */
+val sample: SourceSet = sourceSets.create("sample") {
+    compileClasspath += sourceSets.main.get().output
+}
+
 dependencies {
+    "sampleCompileOnly"(libs.paper.api)
     compileOnly(libs.paper.api)
     implementation(libs.configurate.yaml)
     // compileOnly is not on the test runtime classpath; a test touching Adventure or Bukkit
@@ -28,6 +34,19 @@ tasks {
         archiveClassifier = ""
         // Relocations live in livemap-shared-relocation.
         mergeServiceFiles()
+    }
+
+    /** What other plugins compile against. */
+    register<Jar>("apiJar") {
+        archiveBaseName = "livemap-api"
+        from(sourceSets.main.get().output)
+        include("com/minecraftcitiesnetwork/livemap/api/")
+        includeEmptyDirs = false
+    }
+
+    register<Jar>("sampleJar") {
+        archiveBaseName = "marker-sample"
+        from(sample.output)
     }
 
     processResources {

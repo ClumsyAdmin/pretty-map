@@ -97,3 +97,78 @@ nav a[aria-current] {
 	font-size: 13px;
 	white-space: nowrap;
 }
+
+#layers {
+	position: fixed;
+	left: 12px;
+	bottom: 12px;
+	flex-flow: column;
+	max-width: 240px;
+	max-height: 50vh;
+	overflow: auto;
+}
+
+#layers button {
+	flex: none;
+	text-align: left;
+}
+
+#layers button + button {
+	margin-top: 1px;
+}
+
+#card {
+	position: fixed;
+	left: 0;
+	top: 0;
+	display: grid;
+	grid-template-columns: 1fr auto;
+	box-sizing: border-box;
+	width: max-content;
+	max-width: min(320px, 100vw - 24px);
+	max-height: 50vh;
+	overflow: auto;
+	padding: 3px 3px 3px 14px;
+	border-radius: 6px;
+	background: var(--box);
+	color: var(--text);
+	box-shadow: 0 1px 4px #0004;
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+	outline: none;
+}
+
+#card > strong {
+	padding: 8px 0;
+}
+
+#card > button {
+	align-self: start;
+	padding: 6px 12px;
+	font-size: 18px;
+	line-height: 24px;
+}
+
+#card p {
+	grid-column: 1 / -1;
+	margin: 0;
+	padding: 0 11px 11px 0;
+}
+
+#card a {
+	color: var(--on-text);
+}
+
+@media (max-width: 600px) {
+	#layers {
+		right: 12px;
+		bottom: calc(12px + env(safe-area-inset-bottom));
+		flex-flow: row;
+		width: fit-content;
+		max-width: none;
+	}
+
+	#layers button + button {
+		margin: 0 0 0 1px;
+	}
+}

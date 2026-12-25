@@ -1,0 +1,35 @@
+# Markers of your own, for which no plugin is needed. /livemap reload reads this file again, and open pages follow.
+#
+# A layer is what people switch on and off on the page. This example has one of each kind of marker:
+#
+# layers:
+#   places:
+#     name: Places          # what the page calls it
+#     order: 0              # lower numbers stand first
+#     shown: true           # false: people have to switch it on
+#     markers:
+#       spawn:
+#         world: world
+#         point: [0.5, 70, 0.5]        # x, y, z
+#         label: Spawn
+#         detail: "**Welcome!** Read [the rules](https://example.com/rules) first."
+#         icon: house                  # the file icons/house.png in this folder; without it, a dot
+#         importance: 5                # goes first where there is no room for all
+#         size: 1.5
+#       railway:
+#         world: world
+#         line: [[0, 72, 0], [100, 72, 0], [100, 80, 200]]
+#         colour: "#d6336c"
+#         width: 4                     # in pixels
+#       park:
+#         world: world
+#         area: [[20, 20], [80, 20], [80, 60], [20, 60]]      # corners: x, z
+#         heights: 71                  # flat, at this height
+#         colour: "#2b8a3e"
+#         opacity: 0.3                 # how much the area covers, from 0 to 1
+#       town:
+#         world: world
+#         circle: [0, 0, 150]          # x, z, radius
+#         heights: [60, 120]           # with a wall, from here to there
+#         farthest: 2000               # shown only from this near, in blocks; "nearest" is the other way round
+layers: {}

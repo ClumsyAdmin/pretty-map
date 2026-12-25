@@ -1,0 +1,181 @@
+// Finds room for the pictures and labels of points, so that they never lie on each other.
+import { SIGN } from './marker-painter.js';
+import { Sheet } from './marker-sheet.js';
+import { redraw, touch } from './redraw.js';
+
+const CELL = 8, FADE = 130;
+/** Empty space around each, in points of the screen. */
+const AROUND = 2, BESIDE_LABEL = 6;
+/** Painting text takes time. What does not fit into this many milliseconds comes with the next picture. */
+const PAINTING = 3;
+/** The sheet can grow this often until everything has its place in there. */
+const TRIES = 5;
+const ZERO = 64;
+
+export class Signs {
+	#points = [];
+	#grid = new Uint8Array(0);
+	#columns = 0;
+	#rows = 0;
+	#stop = 0;
+	/** What marker-painter.js draws. */
+	sheet;
+	numbers = new Float32Array(SIGN * 256);
+	count = 0;
+
+	constructor(gl) {
+		this.sheet = new Sheet(gl, touch);
+	}
+
+	/** Takes all points that may be shown. Those with a higher importance choose first. */
+	take(points) {
+		this.#points = points.sort((a, b) => (b.importance ?? 0) - (a.importance ?? 0));
+		for (const point of points) {
+			point.sign = { x: 0, y: 0, picture: 0, label: 0, box: null, labelBox: null, ...point.sign, version: 0 };
+		}
+	}
+
+	/** Those in the picture, for finding what was clicked. */
+	get shown() {
+		return this.#points.filter(({ sign }) => sign.picture > 0 || sign.label > 0);
+	}
+
+	place(camera, middle, canvas, dt) {
+		this.sheet.setDensity(canvas.width / canvas.clientWidth);
+		for (let i = 0; i < TRIES && !this.#placeAll(camera, middle, canvas, dt); i++);
+	}
+
+	/** False when the sheet was full, and everything has to be put there again. */
+	#placeAll(camera, middle, { clientWidth, clientHeight }, dt) {
+		this.#clearGrid(clientWidth, clientHeight);
+		this.sheet.next();
+		this.#stop = performance.now() + PAINTING;
+		this.count = 0;
+		const step = dt / FADE, seen = findOnScreen(this.#points, camera, clientWidth, clientHeight);
+		let end = 0;
+		for (let from = 0; from < seen.length; from = end) {
+			while (end < seen.length && seen[end].importance === seen[from].importance) end++;
+			// Those in the picture already keep their place, or they would jump to and fro while the map moves
+			const group = seen.slice(from, end), isOld = ({ sign }) => sign.picture > 0 || sign.label > 0;
+			for (const point of [...group.filter(isOld), ...group.filter(point => !isOld(point))]) {
+				if (!this.#placeOne(point, middle, step)) return false;
+			}
+		}
+		return true;
+	}
+
+	#clearGrid(width, height) {
+		this.#columns = Math.ceil(width / CELL);
+		this.#rows = Math.ceil(height / CELL);
+		if (this.#grid.length === this.#columns * this.#rows) this.#grid.fill(0);
+		else this.#grid = new Uint8Array(this.#columns * this.#rows);
+	}
+
+	/** Picture and label of a point, looked up once. False when the sheet was full. */
+	#prepare(point) {
+		const { sign, label, size } = point, { sheet } = this;
+		if (sign.text?.isGone) sign.text = null;
+		if (sign.version === sheet.version && !sign.entry?.isGone) return true;
+		sign.entry = point.icon === 'none' ? null : sheet.picture(point);
+		sign.size = label ? sheet.sizeOf(label, size) : null;
+		sign.text = null;
+		sign.version = sheet.version;
+		return sign.entry !== null || point.icon === 'none';
+	}
+
+	#placeOne(point, middle, step) {
+		if (!this.#prepare(point)) return false;
+		const { sign } = point, { entry: picture, x } = sign;
+		// A dot lies on its place, and an icon stands on it
+		let bottom = sign.y;
+		if (picture?.isDot) bottom += picture.height / 2;
+		sign.box = picture && boxOver(x, bottom, picture);
+		let hasRoom = !picture || this.#isFree(sign.box, AROUND, sign.picture > 0);
+		if (picture) bottom -= picture.height;
+		const hasLabel = hasRoom && sign.size && this.#findLabel(point, bottom);
+		if (!picture) hasRoom = false;
+		// Only now, as a label may touch its own picture
+		else if (hasRoom) this.#claim(sign.box);
+		fade(sign, 'picture', hasRoom, step);
+		fade(sign, 'label', hasLabel, step);
+		if (sign.picture) this.#write(point, middle, picture, sign.box, sign.picture);
+		if (sign.label) {
+			// What fades out goes along with its point
+			sign.labelBox = boxOver(x, bottom, sign.size);
+			sign.text ??= this.sheet.label(point.label, point.size);
+			if (!sign.text) return false;
+			this.#write(point, middle, sign.text, sign.labelBox, sign.label);
+		}
+		return true;
+	}
+
+	/** Whether there is room for its label, and it is painted or there is time to paint it. */
+	#findLabel({ sign }, bottom) {
+		const box = boxOver(sign.x, bottom, sign.size);
+		if (!this.#isFree(box, BESIDE_LABEL, sign.label > 0)) return false;
+		this.#claim(box);
+		if (sign.text || performance.now() < this.#stop) return true;
+		touch();
+		return sign.label > 0;
+	}
+
+	/** What is in the picture already may come a little closer to others. */
+	#isFree(box, around, isOld) {
+		const [x0, y0, x1, y1] = this.#cellsOf(box, isOld ? around - 5 : around);
+		for (let y = y0; y <= y1; y++) {
+			for (let x = x0; x <= x1; x++) if (this.#grid[y * this.#columns + x]) return false;
+		}
+		return true;
+	}
+
+	#claim(box) {
+		const [x0, y0, x1, y1] = this.#cellsOf(box, 0);
+		for (let y = y0; y <= y1; y++) if (x1 >= x0) this.#grid.fill(1, y * this.#columns + x0, y * this.#columns + x1 + 1);
+	}
+
+	#cellsOf([left, top, right, bottom], extra) {
+		return [Math.max(0, Math.floor((left - extra) / CELL)), Math.max(0, Math.floor((top - extra / 2) / CELL)),
+			Math.min(this.#columns - 1, Math.floor((right + extra) / CELL)),
+			Math.min(this.#rows - 1, Math.floor((bottom + extra / 2) / CELL))];
+	}
+
+	#write({ point: [x, y, z], sign }, middle, entry, [left, top, right, bottom], visible) {
+		this.sheet.keep(entry);
+		const start = this.count++ * SIGN, { density } = this.sheet;
+		if (start + SIGN > this.numbers.length) {
+			const larger = new Float32Array(this.numbers.length * 2);
+			larger.set(this.numbers);
+			this.numbers = larger;
+		}
+		this.numbers.set([x - middle[0], y, z - middle[1], Math.round((left - sign.x) * density),
+			Math.round((sign.y - bottom) * density), (right - left) * density, (bottom - top) * density, ...entry.from, visible], start);
+	}
+}
+
+const boxOver = (x, bottom, { width, height }) => [x - width / 2, bottom - height, x + width / 2, bottom];
+
+function fade(sign, name, isWanted, step) {
+	const goal = isWanted ? 1 : 0;
+	if (sign[name] === goal) return;
+	sign[name] = Math.min(1, Math.max(0, sign[name] + (isWanted ? step : -step)));
+	redraw.isNeeded = true;
+}
+
+/** The points in the picture that are near and far enough, in their order. Each notes where it is on the screen. */
+function findOnScreen(points, { matrix: m, eye, d, reach }, width, height) {
+	const lens = d / reach, margin = 40;
+	return points.filter(({ point, sign, nearest = 0, farthest = Infinity }) => {
+		const x = point[0] - eye[0], y = point[1] + ZERO - eye[1], z = point[2] - eye[2];
+		const depth = m[3] * x + m[7] * y + m[11] * z + m[15];
+		if (depth > .4) {
+			sign.x = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / depth + 1) / 2 * width;
+			sign.y = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / depth) / 2 * height;
+			if (sign.x > -margin && sign.y > -margin && sign.x < width + margin && sign.y < height + margin) {
+				const far = Math.hypot(x, y, z) * lens;
+				if (far >= nearest && far <= farthest) return true;
+			}
+		}
+		sign.picture = sign.label = 0;
+		return false;
+	});
+}

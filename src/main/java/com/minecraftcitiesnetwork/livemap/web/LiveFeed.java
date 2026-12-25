@@ -18,6 +18,8 @@ public final class LiveFeed {
     private final Set<BlockingQueue<String>> pages = ConcurrentHashMap.newKeySet();
     /** The list as it is now. Guarded by this, so a new page misses no move after it. */
     private String players = NOBODY;
+    /** Which version of the markers there is. Null while nobody has said so. */
+    private String markers;
 
     /** Who is on the map now, for every page. */
     public synchronized void sendPlayers(@NotNull String everybody) {
@@ -33,6 +35,12 @@ public final class LiveFeed {
 
     public synchronized void forgetPlayers() {
         this.players = NOBODY;
+    }
+
+    /** @param change what is different, or the same as {@code greeting} when pages have to load all markers anew */
+    public synchronized void sendMarkers(@NotNull String greeting, @NotNull String change) {
+        this.markers = greeting;
+        send("markers", change);
     }
 
     public void sendChange(@NotNull String json) {
@@ -68,6 +76,9 @@ public final class LiveFeed {
         BlockingQueue<String> page = new ArrayBlockingQueue<>(WAITING);
         // Also when nobody is there: a page that comes back may still show players from before
         page.add(message("players", this.players));
+        if (this.markers != null) {
+            page.add(message("markers", this.markers));
+        }
         this.pages.add(page);
         return page;
     }

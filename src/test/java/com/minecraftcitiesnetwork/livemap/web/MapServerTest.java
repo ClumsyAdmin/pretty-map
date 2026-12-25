@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,7 +41,20 @@ class MapServerTest {
         Files.writeString(this.folder.resolve("map/worlds/the_end/chunks.gz"), "private");
         Files.writeString(this.folder.resolve("secret.gz"), "private");
         this.server = new MapServer(new InetSocketAddress("127.0.0.1", 0), this.folder.resolve("map"), () -> "{}",
-                world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, Logger.getLogger("test"));
+                world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, new NoExtras(), Logger.getLogger("test"));
+    }
+
+    private static final class NoExtras implements MapServer.Extras {
+
+        @Override
+        public byte @NotNull [] markers(@NotNull String worldId) {
+            return worldId.getBytes(StandardCharsets.UTF_8);
+        }
+
+        @Override
+        public byte @Nullable [] icon(@NotNull String name) {
+            return name.equals("shop") ? new byte[] {1} : null;
+        }
     }
 
     @AfterEach
@@ -69,6 +83,13 @@ class MapServerTest {
     @Test
     void everyWorldHasItsOwnFiles() throws IOException, InterruptedException {
         Assertions.assertEquals("end", get("/data/worlds/the_end/0/1_1.gz?v=1").body());
+    }
+
+    @Test
+    void markersAndIconsAreThere() throws IOException, InterruptedException {
+        Assertions.assertEquals("the_end", get("/markers.json?world=the_end").body());
+        Assertions.assertEquals("image/png", get("/icons/shop.png").headers().firstValue("Content-Type").orElse(""));
+        Assertions.assertEquals(404, get("/icons/other.png").statusCode());
     }
 
     @Test

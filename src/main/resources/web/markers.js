@@ -1,0 +1,117 @@
+// Points, lines and areas on the map. Loaded once there are any.
+import { book } from './marker-book.js';
+import { Card } from './marker-card.js';
+import { isShown, listLayers } from './marker-layers.js';
+import { MarkerPainter } from './marker-painter.js';
+import { pick } from './marker-pick.js';
+import { Signs } from './marker-signs.js';
+import { touch } from './redraw.js';
+import './view.js';
+
+/** A hand that moved further, or stayed longer, did not click. In points of the screen, and milliseconds. */
+const STILL = 5, BRIEF = 500;
+/** How far off a click may be. */
+const MOUSE = 4, FINGER = 12;
+
+const { canvas, gl } = view;
+const painter = new MarkerPainter(gl), signs = new Signs(gl);
+const card = new Card(close);
+let shownLayers = [], camera, hand, lastClick;
+
+const middle = () => view.about.middle;
+const shapesShown = () => shownLayers.flatMap(({ markers }) => [...markers.values()].filter(marker => marker.shape));
+const hasSomethingToSay = ({ label, detail }) => label || detail;
+
+/** @param changes the layers that changed, and for each whether its lines or areas did. Null: everything */
+function take(changes) {
+	if (!changes) painter.keepOnly(new Set());
+	for (const [id, haveShapes] of changes ?? [...book.layers.keys()].map(id => [id, true])) {
+		const layer = book.layers.get(id);
+		if (!layer) painter.drop(id);
+		else if (haveShapes) painter.take(layer, middle());
+	}
+	listLayers(book.layers.values(), showLayers);
+	showLayers();
+}
+
+function showLayers() {
+	shownLayers = [...book.layers.values()].filter(isShown).sort((a, b) => a.order - b.order);
+	signs.take(shownLayers.flatMap(({ markers }) => [...markers.values()].filter(({ point }) => point)));
+	refreshCard();
+	touch();
+}
+
+function refreshCard() {
+	const { marker } = card;
+	if (!marker) return;
+	const now = shownLayers.find(({ id }) => id === card.layer)?.markers.get(marker.id);
+	if (!now) close();
+	else if (now !== marker) card.show(now, now.point ?? card.place);
+}
+
+function open(marker, place) {
+	card.layer = shownLayers.find(({ markers }) => markers.get(marker.id) === marker).id;
+	card.show(marker, marker.point ?? place);
+	touch();
+}
+
+function close() {
+	card.hide();
+	touch();
+}
+
+/** What there is to show at a point of the screen. */
+const findAt = (x, y, slack) => pick(x, y, slack, { signs: signs.shown, shapes: shapesShown(), camera, middle: middle(), canvas })
+	.filter(hasSomethingToSay);
+
+function click(x, y, slack) {
+	const found = findAt(x, y, slack);
+	if (!found.length) return close();
+	// Another click on the same place shows the next one there
+	const isAgain = lastClick && Math.hypot(lastClick[0] - x, lastClick[1] - y) < STILL;
+	const next = isAgain ? found[(found.indexOf(card.marker) + 1) % found.length] : found[0];
+	lastClick = [x, y];
+	const ground = view.ground(x, y) ?? [camera.x, camera.z];
+	open(next, [ground[0], camera.y, ground[1]]);
+}
+
+canvas.addEventListener('pointerdown', event => {
+	hand = event.isPrimary && event.button === 0 ? { x: event.clientX, y: event.clientY, since: event.timeStamp } : null;
+});
+canvas.addEventListener('pointerup', event => {
+	if (!hand || !event.isPrimary) return;
+	const isTouch = event.pointerType === 'touch', { x, y, since } = hand;
+	hand = null;
+	const moved = Math.hypot(event.clientX - x, event.clientY - y);
+	if (moved < (isTouch ? STILL * 2 : STILL) && event.timeStamp - since < BRIEF) click(x, y, isTouch ? FINGER : MOUSE);
+});
+canvas.addEventListener('pointermove', event => {
+	if (event.buttons || event.pointerType === 'touch' || !camera) return;
+	const isOverPoint = pick(event.clientX, event.clientY, MOUSE, { signs: signs.shown, shapes: [], camera, middle: middle(),
+		canvas }).some(hasSomethingToSay);
+	canvas.style.cursor = isOverPoint ? 'pointer' : '';
+});
+addEventListener('keydown', event => {
+	if (event.key === 'Escape') close();
+	if (event.key !== 'Enter' || event.target.closest('button, a, input, textarea')) return;
+	const x = innerWidth / 2, y = innerHeight / 2;
+	const away = ({ sign: { box, labelBox } }) => {
+		const [left, top, right, bottom] = box ?? labelBox;
+		return Math.hypot((left + right) / 2 - x, (top + bottom) / 2 - y);
+	};
+	const [nearest] = signs.shown.filter(hasSomethingToSay).sort((a, b) => away(a) - away(b));
+	if (nearest) open(nearest);
+	else click(x, y, MOUSE);
+	card.focus();
+});
+
+view.overlay = {
+	draw(now, dt) {
+		camera = now;
+		signs.place(camera, middle(), canvas, dt);
+		painter.draw(camera, middle(), shownLayers.map(({ id }) => id), signs, card.marker);
+		card.follow(camera);
+	},
+};
+book.onChange = take;
+take(null);

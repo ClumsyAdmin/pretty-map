@@ -24,6 +24,7 @@ import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /** Serves the page, the drawn map and the live news. Gives out nothing but files whose names it knows. */
 public final class MapServer implements AutoCloseable {
@@ -32,6 +33,7 @@ public final class MapServer implements AutoCloseable {
     private static final Pattern DATA =
             Pattern.compile("/data/(shapes\\.json\\.gz|textures\\.gz|(worlds/[a-z0-9_][a-z0-9_.-]*/)?"
                     + "(list\\.gz|tops\\.gz|[0-6]/-?\\d{1,7}_-?\\d{1,7}\\.gz))");
+    private static final Pattern ICON = Pattern.compile("/icons/([a-z0-9_.-]{1,130})\\.png");
     private static final Pattern WORLD = Pattern.compile("world=([a-z0-9_.-]*)");
     private static final Map<String, String> TYPES = Map.of("js", "text/javascript", "css", "text/css", "html",
             "text/html; charset=utf-8", "woff2", "font/woff2", "png", "image/png", "webp", "image/webp", "svg",
@@ -48,8 +50,19 @@ public final class MapServer implements AutoCloseable {
     private final Supplier<String> about;
     private final Function<String, LiveFeed> feeds;
     private final Logger logger;
+    private final Extras extras;
     /** The files of the page, packed once. */
     private final Map<String, byte[]> pageFiles = new ConcurrentHashMap<>();
+
+    /** What comes from the memory of the plugin and not from files. */
+    public interface Extras {
+
+        /** All markers of a world, as packed JSON. */
+        byte @NotNull [] markers(@NotNull String worldId) throws IOException;
+
+        /** The PNG file with this name, or null. */
+        byte @Nullable [] icon(@NotNull String name);
+    }
 
     /**
      * @param folder  where the drawn map lies
@@ -57,10 +70,11 @@ public final class MapServer implements AutoCloseable {
      * @param feeds   finds the news of a world by its name, which is empty when the page did not name one
      */
     public MapServer(@NotNull InetSocketAddress address, @NotNull Path folder, @NotNull Supplier<String> about,
-                     @NotNull Function<String, LiveFeed> feeds, @NotNull Logger logger) throws IOException {
+                     @NotNull Function<String, LiveFeed> feeds, @NotNull Extras extras, @NotNull Logger logger) throws IOException {
         this.folder = folder;
         this.about = about;
         this.feeds = feeds;
+        this.extras = extras;
         this.logger = logger;
         this.server = HttpServer.create(address, 256);
         this.server.setExecutor(this.threads);
@@ -82,6 +96,10 @@ public final class MapServer implements AutoCloseable {
                 live(exchange);
             } else if (path.equals("/map.json")) {
                 send(exchange, this.about.get().getBytes(StandardCharsets.UTF_8), "json", ASK);
+            } else if (path.equals("/markers.json")) {
+                send(exchange, this.extras.markers(world(exchange)), "gz", ASK);
+            } else if (ICON.matcher(path).matches()) {
+                icon(exchange, path.substring("/icons/".length(), path.length() - ".png".length()));
             } else if (DATA.matcher(path).matches()) {
                 data(exchange, this.folder.resolve(path.substring("/data/".length())));
             } else {
@@ -124,6 +142,22 @@ public final class MapServer implements AutoCloseable {
         send(exchange, content, ending(path), path.equals("/index.html") ? ASK : SHARE);
     }
 
+    private void icon(@NotNull HttpExchange exchange, @NotNull String name) throws IOException {
+        byte[] picture = this.extras.icon(name);
+        if (picture == null) {
+            empty(exchange, 404);
+        } else if (!isKnown(exchange, '"' + Integer.toHexString(Arrays.hashCode(picture)) + '"')) {
+            send(exchange, picture, "png", ASK);
+        }
+    }
+
+    /** The world a page asks about, or an empty text for the first one. */
+    private static @NotNull String world(@NotNull HttpExchange exchange) {
+        String query = exchange.getRequestURI().getQuery();
+        Matcher named = WORLD.matcher(query == null ? "" : query);
+        return named.matches() ? named.group(1) : "";
+    }
+
     private void data(@NotNull HttpExchange exchange, @NotNull Path file) throws IOException {
         if (Files.notExists(file)) {
             empty(exchange, 404);
@@ -149,9 +183,7 @@ public final class MapServer implements AutoCloseable {
     }
 
     private void live(@NotNull HttpExchange exchange) throws IOException {
-        String query = exchange.getRequestURI().getQuery();
-        Matcher named = WORLD.matcher(query == null ? "" : query);
-        LiveFeed feed = this.feeds.apply(named.matches() ? named.group(1) : "");
+        LiveFeed feed = this.feeds.apply(world(exchange));
         if (feed == null) {
             empty(exchange, 404);
             return;
