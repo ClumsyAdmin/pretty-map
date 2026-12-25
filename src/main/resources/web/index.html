@@ -35,25 +35,31 @@ const early = Object.fromEntries(['map.json', `${folder}list.gz`, `${folder}tops
 <link rel="stylesheet" href="map.css">
 
 <canvas id="c"></canvas>
-<header>
-	<nav>
-		<button type="button" data-p="0">Flat</button>
-		<button type="button" data-p="48">Angled</button>
-		<button type="button" data-p="72">3D</button>
-	</nav>
-	<nav id="worlds" aria-label="Worlds" hidden></nav>
-</header>
 <div id="names" aria-hidden="true"></div>
-<nav id="layers" aria-label="Layers" hidden></nav>
-<section id="card" tabindex="-1" hidden><strong></strong><button type="button" aria-label="Close">&times;</button><p></p></section>
-<div id="players" hidden>
-	<button type="button" aria-expanded="false" aria-controls="player-list">Players</button>
-	<div id="player-list" hidden>
+<div id="chosen" hidden></div>
+<nav id="camera" aria-label="View">
+	<button type="button" data-p="0">Flat</button>
+	<button type="button" data-p="48">Angled</button>
+	<button type="button" data-p="72">3D</button>
+</nav>
+<!-- Each button opens one of the parts below it. A new part needs a button here and an element there -->
+<div id="panel" hidden>
+	<div id="bar">
+		<button type="button" aria-controls="players" aria-expanded="false" hidden>Players</button>
+		<button type="button" aria-controls="worlds" aria-expanded="false" hidden>Worlds</button>
+		<button type="button" aria-controls="layers" aria-expanded="false" hidden>Layers</button>
+		<button type="button" id="close" aria-label="Close" hidden>&times;</button>
+	</div>
+	<div id="players" hidden>
 		<input type="search" placeholder="Search" aria-label="Search players" autocomplete="off" spellcheck="false">
 		<ul></ul>
 		<p hidden>No players</p>
 	</div>
+	<nav id="worlds" aria-label="Worlds" hidden></nav>
+	<div id="layers" role="group" aria-label="Layers" hidden></div>
+	<section id="card" tabindex="-1" hidden><strong></strong><p></p></section>
 </div>
+<script type="module" src="panel.js"></script>
 <script type="module" src="players.js"></script>
 <script type="module" src="player-list.js"></script>
 </html>

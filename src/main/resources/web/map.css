@@ -3,6 +3,10 @@
 	--text: #4a5260;
 	--on: #e2f0fd;
 	--on-text: #0063c0;
+	--line: #0002;
+	--row: 36px;
+	--search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23888' stroke-width='2'%3E%3Ccircle cx='8.5' cy='8.5' r='5.5'/%3E%3Cpath d='m12.5 12.5 5 5'/%3E%3C/svg%3E");
+	--tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5 7 11l5-6' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E");
 }
 
 @media (prefers-color-scheme: dark) {
@@ -11,6 +15,8 @@
 		--text: #c3c8d0;
 		--on: #15365a;
 		--on-text: #8cc4ff;
+		--line: #fff3;
+		--tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5 7 11l5-6' fill='none' stroke='%231c1d21' stroke-width='2'/%3E%3C/svg%3E");
 	}
 }
 
@@ -49,49 +55,217 @@ canvas:active {
 	display: none !important;
 }
 
-header {
+#chosen {
 	position: fixed;
-	left: max(12px, env(safe-area-inset-left));
-	right: 12px;
-	top: 12px;
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
+	left: 0;
+	top: 0;
+	box-sizing: border-box;
+	border: 2px solid #0063c0;
+	border-radius: 6px;
+	outline: 2px solid #fff;
 	pointer-events: none;
 }
 
-/* Leaves room for the button on the right */
-header:has(~ #players:not([hidden])) {
-	right: calc(100px + max(12px, env(safe-area-inset-right)));
-}
-
-nav {
-	display: flex;
-	flex-wrap: wrap;
-	pointer-events: auto;
+#panel,
+#camera {
+	position: fixed;
+	box-sizing: border-box;
 	padding: 3px;
 	border-radius: 6px;
 	background: var(--box);
+	color: var(--text);
 	box-shadow: 0 1px 4px #0004;
+	/* Two fingers on the controls do not enlarge the page */
+	touch-action: pan-y;
+}
+
+#camera {
+	right: max(12px, env(safe-area-inset-right));
+	bottom: max(12px, env(safe-area-inset-bottom));
+	display: flex;
+	flex-direction: column;
+}
+
+#panel {
+	left: max(12px, env(safe-area-inset-left));
+	top: max(12px, env(safe-area-inset-top));
+	display: flex;
+	flex-direction: column;
+	max-height: calc(100% - 24px);
+}
+
+#panel.open {
+	width: 300px;
+}
+
+/* With one world, no players and no layers there is nothing to open */
+#panel:not(.open):not(:has([aria-controls]:not([hidden]))) {
+	display: none;
+}
+
+#bar {
+	flex: none;
+	display: flex;
 }
 
 button,
-nav a {
-	padding: 9px 14px;
+#worlds a {
+	flex: none;
+	box-sizing: border-box;
+	min-height: var(--row);
+	padding: 8px 14px;
 	border: 0;
 	border-radius: 4px;
 	background: none;
 	color: var(--text);
 	font: inherit;
+	line-height: 20px;
 	text-decoration: none;
 	cursor: pointer;
 }
 
 button[aria-pressed=true],
 button[aria-expanded=true],
-nav a[aria-current] {
+#worlds a[aria-current] {
 	background: var(--on);
 	color: var(--on-text);
+}
+
+:focus-visible {
+	outline: 2px solid var(--on-text);
+	outline-offset: -2px;
+}
+
+#close {
+	width: var(--row);
+	margin-left: auto;
+	padding: 0;
+	font-size: 20px;
+}
+
+/* What is open. Its text stands in line with that of the first button */
+#panel > :not(#bar) {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	margin-top: 3px;
+	padding-top: 3px;
+	border-top: 1px solid var(--line);
+}
+
+#worlds,
+#layers,
+#card,
+#players ul {
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+#worlds a,
+#layers button,
+#players li button {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+
+#players input {
+	flex: none;
+	box-sizing: border-box;
+	height: var(--row);
+	margin: 0;
+	padding: 0 14px 0 44px;
+	border: 0;
+	border-bottom: 1px solid var(--line);
+	border-radius: 0;
+	background: var(--search) 14px 50% / 20px no-repeat;
+	color: var(--text);
+	font: inherit;
+	color-scheme: light dark;
+	outline: none;
+	-webkit-appearance: none;
+	appearance: none;
+}
+
+#players ul {
+	margin: 0;
+	padding: 3px 0 0;
+	list-style: none;
+}
+
+#players li img {
+	width: 20px;
+	height: 20px;
+	margin-right: 10px;
+	image-rendering: pixelated;
+}
+
+#players p {
+	margin: 3px 0 0;
+	padding: 8px 14px;
+	line-height: 20px;
+}
+
+/* Several layers can be on at once, so they have ticks instead of a chosen row */
+#layers button {
+	background: none;
+	color: var(--text);
+}
+
+#layers button::before {
+	content: '';
+	flex: none;
+	box-sizing: border-box;
+	width: 16px;
+	height: 16px;
+	margin-right: 14px;
+	border: 1px solid #888;
+	border-radius: 3px;
+}
+
+#layers button[aria-pressed=true]::before {
+	border: 0;
+	background: var(--on-text) var(--tick);
+}
+
+#card {
+	outline: none;
+	line-height: 20px;
+	overflow-wrap: anywhere;
+}
+
+#card strong,
+#card p {
+	margin: 0;
+	padding: 8px 14px;
+}
+
+#card strong + p:not([hidden]) {
+	padding-top: 0;
+}
+
+#card a {
+	color: var(--on-text);
+}
+
+@media (hover: hover) {
+	button:hover,
+	#worlds a:hover {
+		color: var(--on-text);
+	}
+}
+
+@media (pointer: coarse) {
+	:root {
+		--row: 44px;
+	}
+
+	/* Safari enlarges the page for smaller letters */
+	#players input {
+		font-size: 16px;
+	}
 }
 
 #names {
@@ -149,172 +323,45 @@ nav a[aria-current] {
 	cursor: pointer;
 }
 
-#players {
-	position: fixed;
-	right: max(12px, env(safe-area-inset-right));
-	top: 12px;
-	padding: 3px;
-	border-radius: 6px;
-	background: var(--box);
-	box-shadow: 0 1px 4px #0004;
-}
-
-/* The list is the right edge of the window, and the button stays where it was */
-#players.open {
-	inset: 0 0 0 auto;
-	width: 270px;
-	padding: 0;
-	border-radius: 0;
-}
-
-.open > button {
-	position: absolute;
-	right: 15px;
-	top: 15px;
-}
-
-#player-list {
-	display: flex;
-	flex-direction: column;
-	height: 100%;
-}
-
-#player-list[hidden] {
-	display: none;
-}
-
-#player-list input {
-	box-sizing: border-box;
-	width: 156px;
-	height: 35px;
-	margin: 15px;
-	padding: 0 10px;
-	border: 1px solid #8886;
-	border-radius: 4px;
-	background: none;
-	color: var(--text);
-	font: inherit;
-	color-scheme: light dark;
-}
-
-#player-list ul {
-	flex: 1;
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	margin: 0;
-	padding: 0 15px 12px;
-	list-style: none;
-}
-
-#player-list li button {
-	display: flex;
-	align-items: center;
-	width: 100%;
-	padding: 8px;
-}
-
-#player-list li img {
-	width: 24px;
-	height: 24px;
-	margin-right: 10px;
-	image-rendering: pixelated;
-}
-
-#player-list p {
-	position: absolute;
-	top: 64px;
-	margin: 0;
-	padding: 11px 25px;
-	color: var(--text);
-}
-
+/* On a phone the panel stands at the bottom, where the thumb is: the buttons lowest, and what is open above them */
 @media (max-width: 600px) {
-	#players.open {
+	#panel {
+		top: auto;
+		bottom: max(12px, env(safe-area-inset-bottom), var(--keyboard, 0px) + 12px);
+		flex-direction: column-reverse;
+		max-height: min(50%, 100% - var(--keyboard, 0px) - 24px);
+	}
+
+	#panel.open {
 		width: auto;
-		left: 0;
+		right: max(12px, env(safe-area-inset-right));
 	}
 
-	#player-list input {
-		width: calc(100% - 114px);
-		font-size: 16px;
+	#camera:has(~ #panel.open) {
+		display: none;
 	}
 
-	#player-list li button {
-		padding: 10px 8px;
-	}
-}
-
-#layers {
-	position: fixed;
-	left: max(12px, env(safe-area-inset-left));
-	bottom: 12px;
-	flex-flow: column;
-	max-width: 240px;
-	max-height: 50vh;
-	overflow: auto;
-}
-
-#layers button {
-	flex: none;
-	text-align: left;
-}
-
-#layers button + button {
-	margin-top: 1px;
-}
-
-#card {
-	position: fixed;
-	left: 0;
-	top: 0;
-	display: grid;
-	grid-template-columns: 1fr auto;
-	box-sizing: border-box;
-	width: max-content;
-	max-width: min(320px, 100vw - 24px);
-	max-height: 50vh;
-	overflow: auto;
-	padding: 3px 3px 3px 14px;
-	border-radius: 6px;
-	background: var(--box);
-	color: var(--text);
-	box-shadow: 0 1px 4px #0004;
-	line-height: 1.45;
-	overflow-wrap: anywhere;
-	outline: none;
-}
-
-#card > strong {
-	padding: 8px 0;
-}
-
-#card > button {
-	align-self: start;
-	padding: 6px 12px;
-	font-size: 18px;
-	line-height: 24px;
-}
-
-#card p {
-	grid-column: 1 / -1;
-	margin: 0;
-	padding: 0 11px 11px 0;
-}
-
-#card a {
-	color: var(--on-text);
-}
-
-@media (max-width: 600px) {
-	#layers {
-		right: 12px;
-		bottom: calc(12px + env(safe-area-inset-bottom));
-		flex-flow: row;
-		width: fit-content;
-		max-width: none;
+	#panel > :not(#bar) {
+		margin: 0 0 3px;
+		padding: 0 0 3px;
+		border-top: 0;
+		border-bottom: 1px solid var(--line);
 	}
 
-	#layers button + button {
-		margin: 0 0 0 1px;
+	#panel > #players {
+		flex-direction: column-reverse;
+	}
+
+	#players input {
+		border-top: 1px solid var(--line);
+		border-bottom: 0;
+	}
+
+	#players ul {
+		padding: 0 0 3px;
+	}
+
+	#players p {
+		margin: 0 0 3px;
 	}
 }

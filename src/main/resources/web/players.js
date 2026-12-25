@@ -155,7 +155,10 @@ function listenForClicks(canvas) {
 	canvas.addEventListener('pointerup', event => {
 		if (!down || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > STILL) return;
 		const sign = signAt(event, event.pointerType === 'touch');
-		if (sign) follow.toggle(sign.player.id);
+		if (!sign) return;
+		follow.toggle(sign.player.id);
+		// Not a click on the map
+		event.preventDefault();
 	});
 	canvas.addEventListener('pointermove', event => {
 		if (!event.buttons) canvas.classList.toggle('on-name', signAt(event, false) !== undefined);
