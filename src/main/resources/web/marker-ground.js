@@ -19,8 +19,8 @@ const halfway = (a, b) => [(a[0] + b[0]) / 2, 0, (a[2] + b[2]) / 2];
 function cut(a, b, c, out) {
 	const ab = lengthOf(a, b), bc = lengthOf(b, c), ca = lengthOf(c, a), longest = Math.max(ab, bc, ca);
 	if (longest <= SPOT) return void out.push(a, b, c);
-	if (longest === bc) return cut(b, c, a, out);
-	if (longest === ca) return cut(c, a, b, out);
+	// The first side comes first: with two longest sides the triangle would be turned round forever
+	if (longest !== ab) return longest === bc ? cut(b, c, a, out) : cut(c, a, b, out);
 	const middle = halfway(a, b);
 	cut(a, middle, c, out);
 	cut(middle, b, c, out);

@@ -1,32 +1,29 @@
 package com.minecraftcitiesnetwork.livemap.realty;
 
-import java.util.Map;
 import java.util.Objects;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 class OfferTest {
 
-    private static String sale(String price, String auction) {
-        return Objects.requireNonNull(Offer.sale(Map.of("price", price, "has_auction", auction, "titleholder", "Somebody")))
-                .text();
+    private static String sale(Double price, boolean isAuction) {
+        return Objects.requireNonNull(Offer.sale(price, isAuction)).text();
     }
 
     @Test
     void aPlotWithAPriceIsForSale() {
-        Assertions.assertEquals("**For sale:** $12,000", sale("12,000.00", "false"));
-        Assertions.assertEquals("**For sale:** $99.50", sale("99.50", "false"));
+        Assertions.assertEquals("**For sale:** $12,000", sale(12_000.0, false));
+        Assertions.assertEquals("**For sale:** $99.50", sale(99.5, false));
     }
 
     @Test
     void anAuctionNeedsNoPrice() {
-        Assertions.assertEquals("**Up for auction**", sale("", "true"));
+        Assertions.assertEquals("**Up for auction**", sale(null, true));
     }
 
     @Test
     void aPlotWithoutAPriceIsNotForSale() {
-        Assertions.assertNull(Offer.sale(Map.of("price", "", "has_auction", "false")));
-        Assertions.assertNull(Offer.sale(Map.of()));
+        Assertions.assertNull(Offer.sale(null, false));
     }
 
     @Test
