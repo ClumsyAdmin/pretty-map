@@ -1,5 +1,7 @@
 // One picture with all icons, dots and labels that points need, for the graphics chip.
 const WIDE = 2048, LEAST_HIGH = 1024, MOST_HIGH = 4096;
+/** What was used in one of so many pictures before is likely to come back, and keeps its place if there is another. */
+const KEPT = 60;
 const UNIT = 2;
 const ICON = 24, DOT = 11, WIDEST_ICON = 96;
 const FONT = '600 %px Inter, system-ui, sans-serif', TEXT = 13, HALO = 3;
@@ -9,7 +11,7 @@ export class Sheet {
 	#gl;
 	#texture;
 	#high = LEAST_HIGH;
-	/** By name: { width, height } in points of the screen, `from`, its place in the sheet, and whether it `isGone`. */
+	/** By name: { width, height } in points of the screen, `from`, its place in the sheet in pixels, and whether it `isGone`. */
 	#entries = new Map();
 	#icons = new Map();
 	#sizes = new Map();
@@ -26,17 +28,31 @@ export class Sheet {
 	constructor(gl, onLoad) {
 		this.#gl = gl;
 		this.#onLoad = onLoad;
-		this.#texture = gl.createTexture();
 		this.#open();
 	}
 
+	/** An empty texture of the present height. */
 	#open() {
 		const gl = this.#gl;
+		this.#texture = gl.createTexture();
 		this.use();
-		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, WIDE, this.#high, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, WIDE, this.#high);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+	}
+
+	/** Twice as high, with everything still where it was. */
+	#grow() {
+		const gl = this.#gl, old = this.#texture, from = gl.createFramebuffer(), high = this.#high;
+		this.#high *= 2;
+		this.#open();
+		gl.bindFramebuffer(gl.FRAMEBUFFER, from);
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, old, 0);
+		gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, WIDE, high);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		gl.deleteFramebuffer(from);
+		gl.deleteTexture(old);
 	}
 
 	/** Begins the next picture. What is used in it stays in the sheet until it is drawn. */
@@ -67,7 +83,7 @@ export class Sheet {
 		this.version++;
 	}
 
-	/** The picture of a point: its icon, or a dot until that is there. Null when the sheet was full. */
+	/** The picture of a point: its icon, or a dot until that is there. Null when the sheet is full. */
 	picture({ icon, colour, size = 1 }) {
 		const image = icon && icon !== 'dot' && this.#icon(icon);
 		if (image) {
@@ -121,7 +137,7 @@ export class Sheet {
 		return found;
 	}
 
-	/** Null when the sheet was full. */
+	/** Null when the sheet is full. */
 	label(text, size = 1) {
 		const { width, height } = this.sizeOf(text, size);
 		return this.#entry(`text ${size} ${text}`, width, height, (brush, w, h) => {
@@ -137,7 +153,6 @@ export class Sheet {
 		});
 	}
 
-	/** Null when the sheet is full and cannot grow. It is empty then, and fills again with what is needed now. */
 	#entry(name, width, height, paint) {
 		const known = this.#entries.get(name);
 		if (known) return known;
@@ -156,33 +171,36 @@ export class Sheet {
 		gl.texSubImage2D(gl.TEXTURE_2D, 0, ...place, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
 		gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
 		const entry = { slot, width: w / this.density, height: h / this.density,
-			from: [place[0] / WIDE, place[1] / this.#high, w / WIDE, h / this.#high] };
+			from: [...place, w, h] };
 		this.#entries.set(name, entry);
 		return entry;
 	}
 
-	/** A place that is free, or was not used for the longest time. */
+	/** A place that is free, or was not used for the longest time. Null when all are needed for this very picture. */
 	#findSlot(w, h) {
 		// Few different sizes, so that what comes fits where something else went
-		const width = 2 ** Math.ceil(Math.log2(Math.max(w, 32))), height = Math.ceil(h / 4) * 4, size = `${width} ${height}`;
+		const width = Math.min(WIDE, Math.ceil(w / 32) * 32), height = Math.ceil(h / 4) * 4, size = `${width} ${height}`;
 		if (!this.#slots.has(size)) this.#slots.set(size, []);
 		const slots = this.#slots.get(size), oldest = slots.reduce((a, b) => a && a.usedIn <= b.usedIn ? a : b, null);
 		if (oldest?.name === null) return oldest;
+		if (oldest && oldest.usedIn < this.#frame - KEPT) return this.#empty(oldest);
+		if (this.#bottom + height > this.#high && this.#high < MOST_HIGH) this.#grow();
 		if (this.#bottom + height <= this.#high) {
 			for (let left = 0; left + width <= WIDE; left += width) slots.push({ left, top: this.#bottom, name: null, usedIn: -1 });
 			this.#bottom += height;
 			return slots.at(-1);
 		}
-		if (oldest && oldest.usedIn < this.#frame) {
-			this.#entries.get(oldest.name).isGone = true;
-			this.#entries.delete(oldest.name);
-			return oldest;
-		}
+		// What was in the last picture may still be needed for this one
+		if (oldest) return oldest.usedIn < this.#frame - 1 ? this.#empty(oldest) : null;
+		// Other sizes have taken everything
 		this.clear();
-		if (this.#high < MOST_HIGH) {
-			this.#high *= 2;
-			this.#open();
-		}
+		this.#onLoad();
 		return null;
+	}
+
+	#empty(slot) {
+		this.#entries.get(slot.name).isGone = true;
+		this.#entries.delete(slot.name);
+		return slot;
 	}
 }

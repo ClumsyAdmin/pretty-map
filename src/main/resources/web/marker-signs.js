@@ -8,8 +8,6 @@ const CELL = 8, FADE = 130;
 const AROUND = 2, BESIDE_LABEL = 6;
 /** Painting text takes time. What does not fit into this many milliseconds comes with the next picture. */
 const PAINTING = 3;
-/** The sheet can grow this often until everything has its place in there. */
-const TRIES = 5;
 const ZERO = 64;
 
 export class Signs {
@@ -42,11 +40,7 @@ export class Signs {
 
 	place(camera, middle, canvas, dt) {
 		this.sheet.setDensity(canvas.width / canvas.clientWidth);
-		for (let i = 0; i < TRIES && !this.#placeAll(camera, middle, canvas, dt); i++);
-	}
-
-	/** False when the sheet was full, and everything has to be put there again. */
-	#placeAll(camera, middle, { clientWidth, clientHeight }, dt) {
+		const { clientWidth, clientHeight } = canvas;
 		this.#clearGrid(clientWidth, clientHeight);
 		this.sheet.next();
 		this.#stop = performance.now() + PAINTING;
@@ -58,10 +52,9 @@ export class Signs {
 			// Those in the picture already keep their place, or they would jump to and fro while the map moves
 			const group = seen.slice(from, end), isOld = ({ sign }) => sign.picture > 0 || sign.label > 0;
 			for (const point of [...group.filter(isOld), ...group.filter(point => !isOld(point))]) {
-				if (!this.#placeOne(point, middle, step)) return false;
+				this.#placeOne(point, middle, step);
 			}
 		}
-		return true;
 	}
 
 	#clearGrid(width, height) {
@@ -71,20 +64,19 @@ export class Signs {
 		else this.#grid = new Uint8Array(this.#columns * this.#rows);
 	}
 
-	/** Picture and label of a point, looked up once. False when the sheet was full. */
+	/** Looks up the picture and the size of the label of a point, once. */
 	#prepare(point) {
 		const { sign, label, size } = point, { sheet } = this;
 		if (sign.text?.isGone) sign.text = null;
-		if (sign.version === sheet.version && !sign.entry?.isGone) return true;
+		if (sign.version === sheet.version && !sign.entry?.isGone) return;
 		sign.entry = point.icon === 'none' ? null : sheet.picture(point);
 		sign.size = label ? sheet.sizeOf(label, size) : null;
 		sign.text = null;
-		sign.version = sheet.version;
-		return sign.entry !== null || point.icon === 'none';
+		if (sign.entry || point.icon === 'none') sign.version = sheet.version;
 	}
 
 	#placeOne(point, middle, step) {
-		if (!this.#prepare(point)) return false;
+		this.#prepare(point);
 		const { sign } = point, { entry: picture, x } = sign;
 		// A dot lies on its place, and an icon stands on it
 		let bottom = sign.y;
@@ -98,15 +90,14 @@ export class Signs {
 		else if (hasRoom) this.#claim(sign.box);
 		fade(sign, 'picture', hasRoom, step);
 		fade(sign, 'label', hasLabel, step);
-		if (sign.picture) this.#write(point, middle, picture, sign.box, sign.picture);
+		if (sign.picture && picture) this.#write(point, middle, picture, sign.box, sign.picture);
 		if (sign.label) {
 			// What fades out goes along with its point
 			sign.labelBox = boxOver(x, bottom, sign.size);
-			sign.text ??= this.sheet.label(point.label, point.size);
-			if (!sign.text) return false;
-			this.#write(point, middle, sign.text, sign.labelBox, sign.label);
+			if (hasLabel) sign.text ??= this.sheet.label(point.label, point.size);
+			if (sign.text) this.#write(point, middle, sign.text, sign.labelBox, sign.label);
+			else sign.label = 0;
 		}
-		return true;
 	}
 
 	/** Whether there is room for its label, and it is painted or there is time to paint it. */
