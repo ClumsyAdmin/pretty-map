@@ -10,9 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Function;
-import java.util.function.ToIntFunction;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import org.jetbrains.annotations.NotNull;
 
 /** The shape, colour and other facts of every kind of block the map has met. Safe to use from several threads. */
@@ -39,6 +37,14 @@ public final class BlockShapes implements Looks {
     // Read from other threads without a lock, so they are swapped whole when they grow
     private volatile Facts facts = new Facts(new byte[0], new int[0], new float[0]);
 
+    private final NumberRows shadeRows = new NumberRows(Tints.SHADES.length);
+    private final NumberRows quadRows = new NumberRows(QUAD_NUMBERS);
+    private final NumberRows entryRows = new NumberRows(ENTRY_ROWS.size());
+    private int writtenQuads;
+    private int writtenEntries;
+    private int lastQuad;
+    private int textLength;
+
     private record Facts(byte @NotNull [] kinds, int @NotNull [] colours, float @NotNull [] fills) {
     }
 
@@ -51,6 +57,8 @@ public final class BlockShapes implements Looks {
     private static final int COVERS = 16;
     private static final int CLEAR = 32;
     private static final int QUAD_NUMBERS = 19;
+    /** One number for each kind of block in the first four, one for each of its faces in the others. */
+    private static final List<String> ENTRY_ROWS = List.of("faces", "solid", "joins", "fluid", "faceQuads", "facePlaces");
 
     private static final int SOLID = 1;
     private static final int GLASS = 2;
@@ -66,6 +74,11 @@ public final class BlockShapes implements Looks {
         this.defaults = defaults;
         this.table = new ShapeTable(assets);
         this.reader = new ModelReader(assets, this.table);
+        for (int i = 0; i < Tints.SHADES.length; i++) {
+            for (double part : Tints.SHADES[i]) {
+                this.shadeRows.add(i, part);
+            }
+        }
         numberOf("minecraft:air");
         numberOf("minecraft:water");
         known.forEach(this::numberOf);
@@ -252,60 +265,44 @@ public final class BlockShapes implements Looks {
 
     /** The shapes as the page reads them. */
     public synchronized @NotNull String json() {
-        StringBuilder out = new StringBuilder(1 << 20);
+        writeNew();
+        StringBuilder out = new StringBuilder(this.textLength + 1024);
         out.append("{\"water\":").append(this.numbers.get("minecraft:water")).append(",\"tints\":[");
-        for (double[] shade : Tints.SHADES) {
-            list(out, Arrays.stream(shade).boxed()).append(',');
+        for (int i = 0; i < Tints.SHADES.length; i++) {
+            this.shadeRows.write(i, i == 0 ? out : out.append(','));
         }
-        end(out).append(",\"quads\":[");
-        List<double[]> quads = this.table.quads();
+        out.append("],\"quads\":[");
         for (int i = 0; i < QUAD_NUMBERS; i++) {
-            int column = i;
-            list(out, quads.stream().map(quad -> quad[column])).append(',');
+            this.quadRows.write(i, i == 0 ? out : out.append(','));
         }
-        end(out);
-        entries(out, "faces", entry -> entry.faces.size());
-        entries(out, "solid", entry -> entry.solid ? 1 : 0);
-        entries(out, "joins", entry -> entry.merges ? 1 : 0);
-        entries(out, "fluid", entry -> entry.fluid ? 1 : 0);
-        List<Integer> steps = new ArrayList<>();
-        List<Integer> places = new ArrayList<>();
-        int last = 0;
-        for (Entry entry : this.entries) {
-            for (Face face : entry.faces) {
-                boolean clear = this.table.picture(face.texture()).clear() || entry.fluid && face.tint() == Tints.WATER;
-                steps.add(face.quad() - last);
-                places.add(face.side() | (face.flush() ? FLUSH : 0) | (face.cube() ? COVERS : 0) | (clear ? CLEAR : 0));
-                last = face.quad();
-            }
+        out.append(']');
+        for (int i = 0; i < ENTRY_ROWS.size(); i++) {
+            this.entryRows.write(i, out.append(",\"").append(ENTRY_ROWS.get(i)).append("\":"));
         }
-        list(out.append(",\"faceQuads\":"), steps.stream());
-        list(out.append(",\"facePlaces\":"), places.stream());
+        this.textLength = out.length();
         return out.append('}').toString();
     }
 
-    private void entries(@NotNull StringBuilder out, @NotNull String name, @NotNull ToIntFunction<Entry> number) {
-        list(out.append(",\"").append(name).append("\":"), this.entries.stream().mapToInt(number).boxed());
-    }
-
-    private static @NotNull StringBuilder list(@NotNull StringBuilder out,
-                                               @NotNull Stream<? extends Number> numbers) {
-        out.append('[');
-        numbers.forEach(number -> {
-            if (number.doubleValue() == Math.rint(number.doubleValue())) {
-                out.append(number.intValue());
-            } else {
-                out.append(number.doubleValue());
+    private void writeNew() {
+        List<double[]> quads = this.table.quads();
+        for (; this.writtenQuads < quads.size(); this.writtenQuads++) {
+            for (int i = 0; i < QUAD_NUMBERS; i++) {
+                this.quadRows.add(i, quads.get(this.writtenQuads)[i]);
             }
-            out.append(',');
-        });
-        return end(out);
-    }
-
-    private static @NotNull StringBuilder end(@NotNull StringBuilder out) {
-        if (out.charAt(out.length() - 1) == ',') {
-            out.setLength(out.length() - 1);
         }
-        return out.append(']');
+        for (; this.writtenEntries < this.entries.size(); this.writtenEntries++) {
+            Entry entry = this.entries.get(this.writtenEntries);
+            int[] facts = {entry.faces.size(), entry.solid ? 1 : 0, entry.merges ? 1 : 0, entry.fluid ? 1 : 0};
+            for (int i = 0; i < facts.length; i++) {
+                this.entryRows.add(i, facts[i]);
+            }
+            for (Face face : entry.faces) {
+                boolean clear = this.table.picture(face.texture()).clear() || entry.fluid && face.tint() == Tints.WATER;
+                this.entryRows.add(facts.length, face.quad() - this.lastQuad);
+                this.entryRows.add(facts.length + 1,
+                        face.side() | (face.flush() ? FLUSH : 0) | (face.cube() ? COVERS : 0) | (clear ? CLEAR : 0));
+                this.lastQuad = face.quad();
+            }
+        }
     }
 }
