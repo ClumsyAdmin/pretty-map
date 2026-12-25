@@ -3,6 +3,8 @@ package com.minecraftcitiesnetwork.livemap.realty;
 import com.minecraftcitiesnetwork.livemap.api.LiveMapApi;
 import com.sk89q.worldguard.WorldGuard;
 import io.github.md5sha256.realty.api.RealtyBackend;
+import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -19,13 +21,16 @@ public final class RealtyMap extends JavaPlugin {
 
     @Override
     public void onEnable() {
-        LiveMapApi map = getServer().getServicesManager().load(LiveMapApi.class);
-        RealtyBackend realty = getServer().getServicesManager().load(RealtyBackend.class);
-        if (map == null || realty == null) {
-            getLogger().severe((map == null ? "LiveMap" : "Realty") + " is not running, so there is nothing to show.");
-            getServer().getPluginManager().disablePlugin(this);
-            return;
+        // Realty stops itself when it has no database, and then its classes are gone as well
+        for (String needed : List.of("LiveMap", "Realty")) {
+            if (!getServer().getPluginManager().isPluginEnabled(needed)) {
+                getLogger().severe(needed + " is not running, so there is nothing to show.");
+                getServer().getPluginManager().disablePlugin(this);
+                return;
+            }
         }
+        LiveMapApi map = Objects.requireNonNull(getServer().getServicesManager().load(LiveMapApi.class));
+        RealtyBackend realty = Objects.requireNonNull(getServer().getServicesManager().load(RealtyBackend.class));
         // One thread, so that an older answer of the database never overwrites a newer one
         this.worker = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("LiveMapRealty").factory());
         Plots plots = new Plots(realty, WorldGuard.getInstance().getPlatform().getRegionContainer(), getServer(),

@@ -10,7 +10,10 @@ import java.util.TreeMap;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/** Takes the blocks out of a saved chunk and steps over everything else, which is most of it. */
+/**
+ * Takes the blocks out of saved chunks and steps over everything else, which is most of it. For one thread at a time, as
+ * it remembers names from chunk to chunk.
+ */
 final class ChunkNbt {
 
     private static final int BYTE_ARRAY = 7;
@@ -20,28 +23,27 @@ final class ChunkNbt {
     private static final int INT_ARRAY = 11;
     private static final int LONG_ARRAY = 12;
 
-    private final ByteBuffer in;
+    private final KnownTexts names = new KnownTexts();
+    private final KnownTexts states = new KnownTexts();
+    private ByteBuffer in = ByteBuffer.allocate(0);
 
-    private ChunkNbt(@NotNull ByteBuffer in) {
-        this.in = in;
-    }
-
-    static @NotNull List<ChunkSection> sections(byte @NotNull [] nbt) {
-        ChunkNbt reader = new ChunkNbt(ByteBuffer.wrap(nbt));
-        reader.in.get();
-        reader.string();
+    /** @param nbt starts with a chunk; what comes after it does not matter */
+    @NotNull List<ChunkSection> sections(@NotNull ByteBuffer nbt) {
+        this.in = nbt;
+        this.in.get();
+        string();
         List<ChunkSection> sections = new ArrayList<>();
-        for (int type = reader.in.get(); type != 0; type = reader.in.get()) {
-            if (reader.string().equals("sections") && type == LIST) {
-                int kind = reader.in.get();
-                for (int left = reader.in.getInt(); left > 0; left--) {
-                    ChunkSection section = kind == COMPOUND ? reader.section() : null;
+        for (int type = this.in.get(); type != 0; type = this.in.get()) {
+            if (string().equals("sections") && type == LIST) {
+                int kind = this.in.get();
+                for (int left = this.in.getInt(); left > 0; left--) {
+                    ChunkSection section = kind == COMPOUND ? section() : null;
                     if (section != null) {
                         sections.add(section);
                     }
                 }
             } else {
-                reader.skip(type);
+                skip(type);
             }
         }
         return sections;
@@ -49,21 +51,58 @@ final class ChunkNbt {
 
     private @Nullable ChunkSection section() {
         int y = 0;
-        Object blocks = null;
+        Blocks blocks = null;
         for (int type = this.in.get(); type != 0; type = this.in.get()) {
             switch (string()) {
                 case "Y" -> y = ((Number) value(type)).intValue();
-                case "block_states" -> blocks = value(type);
+                case "block_states" -> blocks = blocks(type);
                 default -> skip(type);
             }
         }
+        return blocks == null || blocks.kinds.length == 0 ? null : new ChunkSection(y, blocks.kinds, blocks.data);
+    }
+
+    private record Blocks(@NotNull String @NotNull [] kinds, long @Nullable [] data) {
+    }
+
+    private @Nullable Blocks blocks(int type) {
         // A section of one kind of block may be saved as the bare list of its kinds.
-        Object palette = blocks instanceof Map<?, ?> map ? map.get("palette") : blocks;
-        long[] data = blocks instanceof Map<?, ?> map ? (long[]) map.get("data") : null;
-        if (!(palette instanceof List<?> kinds) || kinds.isEmpty()) {
+        if (type == LIST) {
+            return new Blocks(kinds(), null);
+        }
+        if (type != COMPOUND) {
+            skip(type);
             return null;
         }
-        return new ChunkSection(y, kinds.stream().map(ChunkNbt::stateName).toArray(String[]::new), data);
+        String[] kinds = new String[0];
+        long[] data = null;
+        for (int kind = this.in.get(); kind != 0; kind = this.in.get()) {
+            String name = string();
+            if (name.equals("palette") && kind == LIST) {
+                kinds = kinds();
+            } else if (name.equals("data") && kind == LONG_ARRAY) {
+                data = (long[]) value(kind);
+            } else {
+                skip(kind);
+            }
+        }
+        return new Blocks(kinds, data);
+    }
+
+    private @NotNull String @NotNull [] kinds() {
+        int type = this.in.get();
+        String[] kinds = new String[Math.max(0, this.in.getInt())];
+        for (int i = 0; i < kinds.length; i++) {
+            int from = this.in.position();
+            skip(type);
+            kinds[i] = this.states.get(this.in.array(), from, this.in.position(), (start, end) -> {
+                this.in.position(start);
+                String name = stateName(value(type));
+                this.in.position(end);
+                return name;
+            });
+        }
+        return kinds;
     }
 
     /** The block's name with its properties in alphabetical order, as {@code name[a=1,b=2]}. */
@@ -162,8 +201,9 @@ final class ChunkNbt {
 
     private @NotNull String string() {
         int length = this.in.getShort() & 0xffff;
-        String text = new String(this.in.array(), this.in.position(), length, StandardCharsets.UTF_8);
+        int from = this.in.position();
         move(length);
-        return text;
+        return this.names.get(this.in.array(), from, from + length,
+                (start, end) -> new String(this.in.array(), start, end - start, StandardCharsets.UTF_8));
     }
 }
