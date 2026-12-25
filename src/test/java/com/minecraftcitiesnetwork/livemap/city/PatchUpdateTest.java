@@ -1,0 +1,76 @@
+package com.minecraftcitiesnetwork.livemap.city;
+
+import com.minecraftcitiesnetwork.livemap.anvil.ChunkPlace;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.TreeMap;
+import org.jetbrains.annotations.NotNull;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+/** After any change, drawing only what is different has to give the same as drawing everything again. */
+class PatchUpdateTest {
+
+    private static final int CHANGES = Integer.getInteger("livemap.changes", 40);
+    private static final int X = -1;
+    private static final int Z = 2;
+    private static final int CHUNKS = Patch.SIZE / 16;
+    private static final int MARGIN = PatchBuilder.MARGIN / 16;
+
+    private final Random random = new Random(Long.getLong("livemap.seed", 7));
+
+    @ParameterizedTest
+    @EnumSource(WorldKind.class)
+    void aChangeGivesTheSameAsDrawingAllAgain(WorldKind kind) {
+        RandomWorld world = new RandomWorld(this.random, new ChunkPlace(X * CHUNKS - MARGIN, Z * CHUNKS - MARGIN),
+                new ChunkPlace((X + 1) * CHUNKS + MARGIN - 1, (Z + 1) * CHUNKS + MARGIN - 1));
+        if (kind == WorldKind.ROOFED) {
+            world.fill(X * Patch.SIZE - 32, 150, Z * Patch.SIZE - 32, X * Patch.SIZE + 287, 180, Z * Patch.SIZE + 287, 1);
+        }
+        world.built();
+        PatchBuilder builder = new PatchBuilder(new RandomWorld.KnownLooks());
+        PatchView view = new PatchView(X, Z, kind);
+        Map<String, String> drawn = new TreeMap<>();
+        note(drawn, builder.build(view, world));
+        for (int i = 0; i < CHANGES; i++) {
+            List<String> changes = new ArrayList<>();
+            for (int left = this.random.nextInt(4) == 0 ? 6 : 1; left > 0; left--) {
+                int x = X * Patch.SIZE + place();
+                int z = Z * Patch.SIZE + place();
+                changes.add(x + ", " + z);
+                world.change(x, z);
+            }
+            note(drawn, builder.update(view, world.built(), world));
+            Map<String, String> whole = new TreeMap<>();
+            note(whole, builder.build(new PatchView(X, Z, kind), world));
+            for (Map.Entry<String, String> piece : whole.entrySet()) {
+                Assertions.assertEquals(piece.getValue(), drawn.get(piece.getKey()),
+                        () -> piece.getKey() + " after a change at " + changes);
+            }
+        }
+    }
+
+    /** Anywhere, but mostly at the edges of chunks, pieces, files and patches. */
+    private int place() {
+        int any = this.random.nextInt(-MARGIN * 16, Patch.SIZE + MARGIN * 16);
+        return this.random.nextBoolean() ? any
+                : Math.clamp(Math.round(any / 64f) * 64L + this.random.nextInt(-2, 2), -32, 287);
+    }
+
+    private static void note(@NotNull Map<String, String> drawn, @NotNull Patch patch) {
+        for (Piece piece : patch.pieces()) {
+            drawn.put(piece.level() + "/" + piece.x() + "_" + piece.z(), Arrays.hashCode(piece.content()) + " "
+                    + (piece.content() == null ? 0 : piece.content().length));
+        }
+        for (Patch.Ground ground : patch.ground()) {
+            for (int i = 0; i < ground.heights().length; i++) {
+                drawn.put("ground " + (ground.x() + i % ground.wide()) + ", " + (ground.z() + i / ground.wide()),
+                        ground.heights()[i] + " " + Integer.toHexString(ground.colours()[i]));
+            }
+        }
+    }
+}

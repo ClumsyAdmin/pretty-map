@@ -11,16 +11,16 @@ final class Spread {
     private int count;
 
     /**
-     * Cells lie column by column, each from the bottom up, in a box that is {@code size} wide and long.
+     * Cells lie column by column, each from the bottom up, in a box.
      *
      * @param from the lowest cell of each column that has the mark already, as all cells above it do. Right below it
      *             must be a cell that stops the mark
      * @param below all cells lower than this have the mark already as well
      */
-    void run(byte @NotNull [] cells, int size, int height, int @NotNull [] from, int @NotNull [] below, int mark,
+    void run(byte @NotNull [] cells, @NotNull Box box, int height, int @NotNull [] from, int @NotNull [] below, int mark,
              int stop, int steps) {
         this.count = 0;
-        start(cells, size, height, from, below, mark, mark | stop);
+        start(cells, box, height, from, below, mark, mark | stop);
         for (int step = 1; step < steps && this.count > 0; step++) {
             int left = this.count;
             int[] old = this.now;
@@ -28,15 +28,16 @@ final class Spread {
             this.next = old;
             this.count = 0;
             for (int i = 0; i < left; i++) {
-                around(cells, this.now[i], size, height, mark, mark | stop);
+                around(cells, this.now[i], box, height, mark, mark | stop);
             }
         }
     }
 
     /** Only cells beside a marked part of the next column can pass the mark on. */
-    private void start(byte @NotNull [] cells, int size, int height, int @NotNull [] from, int @NotNull [] below,
+    private void start(byte @NotNull [] cells, @NotNull Box box, int height, int @NotNull [] from, int @NotNull [] below,
                        int mark, int block) {
-        for (int z = 0; z < size; z++) {
+        int size = box.wide();
+        for (int z = 0; z < box.deep(); z++) {
             for (int x = 0; x < size; x++) {
                 int column = z * size + x;
                 if (x > 0) {
@@ -48,7 +49,7 @@ final class Spread {
                 if (z > 0) {
                     sideways(cells, height, from, below, column, column - size, mark, block);
                 }
-                if (z < size - 1) {
+                if (z < box.deep() - 1) {
                     sideways(cells, height, from, below, column, column + size, mark, block);
                 }
             }
@@ -65,7 +66,8 @@ final class Spread {
         }
     }
 
-    private void around(byte @NotNull [] cells, int i, int size, int height, int mark, int block) {
+    private void around(byte @NotNull [] cells, int i, @NotNull Box box, int height, int mark, int block) {
+        int size = box.wide();
         int column = i / height;
         int y = i - column * height;
         int x = column % size;
@@ -78,7 +80,7 @@ final class Spread {
         if (column >= size) {
             visit(cells, i - size * height, mark, block);
         }
-        if (column < size * (size - 1)) {
+        if (column < size * (box.deep() - 1)) {
             visit(cells, i + size * height, mark, block);
         }
         if (y > 0) {

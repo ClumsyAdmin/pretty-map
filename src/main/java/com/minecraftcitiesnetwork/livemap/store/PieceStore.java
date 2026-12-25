@@ -3,7 +3,6 @@ package com.minecraftcitiesnetwork.livemap.store;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.minecraftcitiesnetwork.livemap.city.Patch;
 import com.minecraftcitiesnetwork.livemap.city.Piece;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -13,8 +12,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -76,30 +77,20 @@ public final class PieceStore {
         }
     }
 
-    /** Puts a freshly drawn patch in place of the old one. Returns what is different now. */
-    public synchronized @NotNull List<Key> put(int patchX, int patchZ, @NotNull Patch patch) throws IOException {
-        Map<Key, byte[][]> files = new HashMap<>();
-        for (int z = 0; z < 2; z++) {
-            for (int x = 0; x < 2; x++) {
-                files.put(new Key(0, patchX * 2 + x, patchZ * 2 + z), new byte[4][]);
-            }
+    /** Puts freshly drawn pieces in place of the old ones. Returns which files are different now. */
+    public synchronized @NotNull List<Key> put(@NotNull Collection<Piece> pieces) throws IOException {
+        Map<Key, List<Piece>> files = new LinkedHashMap<>();
+        for (Piece piece : pieces) {
+            files.computeIfAbsent(new Key(piece.level(), piece.x() >> 1, piece.z() >> 1), key -> new ArrayList<>())
+                    .add(piece);
         }
-        files.put(new Key(1, patchX, patchZ), new byte[4][]);
-        for (Piece piece : patch.pieces()) {
-            if (piece.level() < 2) {
-                files.get(new Key(piece.level(), piece.x() >> 1, piece.z() >> 1))[quarter(piece.x(), piece.z())] =
-                        piece.content();
-            }
-        }
-        // At the third level four patches share a file
-        Key shared = new Key(2, patchX >> 1, patchZ >> 1);
-        byte[][] parts = parts(shared);
-        parts[quarter(patchX, patchZ)] = patch.pieces().stream().filter(piece -> piece.level() == 2)
-                .map(Piece::content).findFirst().orElse(null);
-        files.put(shared, parts);
         List<Key> changed = new ArrayList<>();
-        for (Map.Entry<Key, byte[][]> file : files.entrySet()) {
-            if (put(file.getKey(), file.getValue())) {
+        for (Map.Entry<Key, List<Piece>> file : files.entrySet()) {
+            byte[][] parts = file.getValue().size() == 4 ? new byte[4][] : parts(file.getKey());
+            for (Piece piece : file.getValue()) {
+                parts[quarter(piece.x(), piece.z())] = piece.content();
+            }
+            if (put(file.getKey(), parts)) {
                 changed.add(file.getKey());
             }
         }

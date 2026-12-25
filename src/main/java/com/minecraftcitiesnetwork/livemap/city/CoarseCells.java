@@ -1,20 +1,17 @@
 package com.minecraftcitiesnetwork.livemap.city;
 
 import java.util.Arrays;
-import java.util.List;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 /** The same place as seen from afar: in cells of 2 and of 4 blocks, each in its mean colour, and in ground of 8. */
 final class CoarseCells {
 
-    private static final int WIDE = Patch.SIZE + 2 * PatchBuilder.MARGIN;
-    private static final int WIDE_2 = WIDE / 2;
-    private static final int WIDE_4 = WIDE / 4;
     private static final float[] SHALLOW = {70, 140, 165};
     private static final float[] DEEP = {37, 104, 114};
     /** Beyond this many cells from open air, rooms cannot be seen from afar. */
     private static final int INTO_ROOMS = 10;
+    /** How many blocks away a block can make a difference here: into rooms, one cell more, and up to a multiple of 8. */
+    static final int REACH = 24;
 
     /**
      * A tile of 4 x 4 blocks has four columns of cells of 2, and each cell so many sums: red, green, blue, their weight,
@@ -31,11 +28,13 @@ final class CoarseCells {
 
     private final Looks looks;
     private final Spread spread;
-    private final PieceWriter writer;
     /** The lowest cell of 2 of each column that sees the sky. */
-    private final int[] openFrom = new int[WIDE_2 * WIDE_2];
+    private final int[] openFrom = new int[PatchBuilder.ALL.columns() / 4];
     /** Where the lowest cell of 2 of each column lies in a world that floats, and otherwise 0. */
-    private final int[] openBelow = new int[WIDE_2 * WIDE_2];
+    private final int[] openBelow = new int[PatchBuilder.ALL.columns() / 4];
+    private Box box = PatchBuilder.ALL;
+    /** How many blocks wide the box is. */
+    private int wide;
     private char[] cells2 = new char[0];
     private char[] cells4 = new char[0];
     private byte[] marks = new byte[0];
@@ -48,40 +47,37 @@ final class CoarseCells {
     private float[] fill = new float[0];
     private boolean[] hidden = new boolean[0];
 
-    CoarseCells(@NotNull Looks looks, @NotNull Spread spread, @NotNull PieceWriter writer) {
+    CoarseCells(@NotNull Looks looks, @NotNull Spread spread) {
         this.looks = looks;
         this.spread = spread;
-        this.writer = writer;
     }
 
-    @NotNull Patch.Ground build(char @NotNull [] blocks, int height, int patchX, int patchZ,
-                                @NotNull WorldKind kind, @NotNull List<Piece> pieces) {
-        int[] range = range(blocks, height);
-        GroundSums ground = new GroundSums();
-        if (range == null) {
-            return ground.finish();
-        }
-        int bottom = range[0];
-        int layers = range[1] - bottom;
+    /** The cells of the last place, of 2 and of 4 blocks. */
+    record Result(@NotNull Columns.Cells cells2, @NotNull Columns.Cells cells4) {
+    }
+
+    /**
+     * @param from   what can be seen in a box that lies on multiples of 8. All of it starts at layer 0
+     * @param bottom the lowest layer of the patch with something to see, on a multiple of 4
+     * @param high   from this layer on there is nothing to see in the box
+     */
+    @NotNull Result build(@NotNull Columns.Cells from, int bottom, int high, @NotNull WorldKind kind,
+                          @NotNull GroundSums ground) {
+        this.box = from.box();
+        this.wide = this.box.wide();
+        // On multiples of 4 and with room above
+        int layers = ((Math.max(high, bottom + 1) - 1) / 4 + 2) * 4 - bottom;
         int high2 = layers / 2;
         int high4 = layers / 4;
-        reserve(layers, high2 * WIDE_2 * WIDE_2, high4 * WIDE_4 * WIDE_4);
-        for (int z = 0; z < WIDE_4; z++) {
-            for (int x = 0; x < WIDE_4; x++) {
-                tile(blocks, height, x, z, bottom, layers, ground);
+        reserve(layers, high2 * this.box.columns() / 4, high4 * this.box.columns() / 16);
+        for (int z = 0; z < this.box.deep() / 4; z++) {
+            for (int x = 0; x < this.wide / 4; x++) {
+                tile(from.cells(), from.height(), x, z, bottom, layers, ground);
             }
         }
         leaveOutRooms(high2, high4, kind);
-        for (int z = 0; z < 2; z++) {
-            for (int x = 0; x < 2; x++) {
-                add(pieces, 1, patchX * 2 + x, patchZ * 2 + z, this.writer.write(this.cells2, WIDE_2, high2,
-                        PatchBuilder.MARGIN / 2 + x * Piece.CELLS - 1, PatchBuilder.MARGIN / 2 + z * Piece.CELLS - 1,
-                        bottom / 2));
-            }
-        }
-        add(pieces, 2, patchX, patchZ, this.writer.write(this.cells4, WIDE_4, high4,
-                PatchBuilder.MARGIN / 4 - 1, PatchBuilder.MARGIN / 4 - 1, bottom / 4));
-        return ground.finish();
+        return new Result(new Columns.Cells(this.cells2, this.box.dividedBy(2), high2, bottom / 2),
+                new Columns.Cells(this.cells4, this.box.dividedBy(4), high4, bottom / 4));
     }
 
     /** Fills in the cells above 4 x 4 blocks of ground. */
@@ -91,7 +87,7 @@ final class CoarseCells {
         int low = reach;
         int high = 0;
         for (int i = 0; i < 16; i++) {
-            int from = ((tileZ * 4 + (i >> 2)) * WIDE + tileX * 4 + (i & 3)) * height + bottom;
+            int from = ((tileZ * 4 + (i >> 2)) * this.wide + tileX * 4 + (i & 3)) * height + bottom;
             int y = 0;
             while (y < low && blocks[from + y] == Looks.HIDDEN) {
                 y++;
@@ -110,10 +106,10 @@ final class CoarseCells {
         for (int i = 0; i < 16; i++) {
             int x = tileX * 4 + (i & 3);
             int z = tileZ * 4 + (i >> 2);
-            int top = column(blocks, (z * WIDE + x) * height + bottom, low, Math.min(high, reach), layers);
+            int top = column(blocks, (z * this.wide + x) * height + bottom, low, Math.min(high, reach), layers);
             if (top >= 0) {
-                ground.add(x - PatchBuilder.MARGIN, z - PatchBuilder.MARGIN, bottom + top + 1, this.red[top],
-                        this.green[top], this.blue[top]);
+                ground.add(x + this.box.x() - PatchBuilder.MARGIN, z + this.box.z() - PatchBuilder.MARGIN,
+                        bottom + top + 1, this.red[top], this.green[top], this.blue[top]);
             }
             addUp((i >> 3) * 2 + (i >> 1 & 1), low, Math.min(high, reach));
         }
@@ -143,11 +139,11 @@ final class CoarseCells {
         int high2 = layers / 2;
         int[] columns = new int[QUARTERS];
         for (int quarter = 0; quarter < QUARTERS; quarter++) {
-            columns[quarter] = ((tileZ * 2 + (quarter >> 1)) * WIDE_2 + tileX * 2 + (quarter & 1)) * high2;
+            columns[quarter] = ((tileZ * 2 + (quarter >> 1)) * (this.wide / 2) + tileX * 2 + (quarter & 1)) * high2;
             Arrays.fill(this.cells2, columns[quarter], columns[quarter] + low / 2, (char) Looks.HIDDEN);
             Arrays.fill(this.cells2, columns[quarter] + high / 2, columns[quarter] + high2, (char) Looks.AIR);
         }
-        int column4 = (tileZ * WIDE_4 + tileX) * (layers / 4);
+        int column4 = (tileZ * (this.wide / 4) + tileX) * (layers / 4);
         Arrays.fill(this.cells4, column4, column4 + low / 4, (char) Looks.HIDDEN);
         Arrays.fill(this.cells4, column4 + high / 4, column4 + layers / 4, (char) Looks.AIR);
         for (int y4 = low / 4; y4 < high / 4; y4++) {
@@ -182,12 +178,6 @@ final class CoarseCells {
             }
             this.cells4[column4 + y4] = cell(unseen == 8, taken > ENOUGH, shown > 0, mean(r, shown), mean(g, shown),
                     mean(b, shown));
-        }
-    }
-
-    private static void add(@NotNull List<Piece> pieces, int level, int x, int z, byte @Nullable [] content) {
-        if (content != null) {
-            pieces.add(new Piece(level, x, z, content));
         }
     }
 
@@ -271,7 +261,9 @@ final class CoarseCells {
 
     /** Rooms behind walls and windows cannot be seen from afar: closes them, and leaves out what is in them. */
     private void leaveOutRooms(int high2, int high4, @NotNull WorldKind kind) {
-        for (int column = 0; column < this.openFrom.length; column++) {
+        int columns = this.box.columns() / 4;
+        int wide2 = this.wide / 2;
+        for (int column = 0; column < columns; column++) {
             int bottom = column * high2;
             int y = high2;
             while (y > 0 && this.cells2[bottom + y - 1] == 0) {
@@ -288,17 +280,17 @@ final class CoarseCells {
             }
             this.openBelow[column] = y;
         }
-        this.spread.run(this.marks, WIDE_2, high2, this.openFrom, this.openBelow, OPEN, FULL, INTO_ROOMS);
+        this.spread.run(this.marks, this.box.dividedBy(2), high2, this.openFrom, this.openBelow, OPEN, FULL, INTO_ROOMS);
         markEdges(high2);
-        for (int i = 0; i < this.openFrom.length * high2; i++) {
+        for (int i = 0; i < columns * high2; i++) {
             this.cells2[i] = shut(this.cells2[i], this.marks[i]);
         }
-        for (int i = 0; i < WIDE_4 * WIDE_4 * high4; i++) {
+        for (int i = 0; i < columns / 4 * high4; i++) {
             int column = i / high4;
-            int first = (column / WIDE_4 * 2 * WIDE_2 + column % WIDE_4 * 2) * high2 + i % high4 * 2;
+            int first = (column / (wide2 / 2) * 2 * wide2 + column % (wide2 / 2) * 2) * high2 + i % high4 * 2;
             int any = 0;
             for (int part = 0; part < 4; part++) {
-                int at = first + ((part >> 1) * WIDE_2 + (part & 1)) * high2;
+                int at = first + ((part >> 1) * wide2 + (part & 1)) * high2;
                 any |= this.marks[at] | this.marks[at + 1];
             }
             this.cells4[i] = shut(this.cells4[i], any);
@@ -307,12 +299,14 @@ final class CoarseCells {
 
     /** Marks what is open or next to something open. */
     private void markEdges(int high) {
-        for (int column = 0; column < WIDE_2 * WIDE_2; column++) {
-            int x = column % WIDE_2;
+        int wide2 = this.wide / 2;
+        int columns = this.box.columns() / 4;
+        for (int column = 0; column < columns; column++) {
+            int x = column % wide2;
             int west = x > 0 ? -high : 0;
-            int east = x < WIDE_2 - 1 ? high : 0;
-            int north = column >= WIDE_2 ? -WIDE_2 * high : 0;
-            int south = column < WIDE_2 * (WIDE_2 - 1) ? WIDE_2 * high : 0;
+            int east = x < wide2 - 1 ? high : 0;
+            int north = column >= wide2 ? -wide2 * high : 0;
+            int south = column < columns - wide2 ? wide2 * high : 0;
             for (int y = 0; y < high; y++) {
                 int i = column * high + y;
                 int around = this.marks[i] | this.marks[i + west] | this.marks[i + east] | this.marks[i + north]
@@ -331,26 +325,6 @@ final class CoarseCells {
         return cell == 0 && (marks & OPEN) == 0 ? 1 : cell;
     }
 
-    /** From which layer to which there is something, on multiples of 4 and with room above. */
-    private static int @Nullable [] range(char @NotNull [] blocks, int height) {
-        int low = height;
-        int high = -1;
-        for (int column = 0; column < WIDE * WIDE; column++) {
-            int from = column * height;
-            int y = 0;
-            while (y < low && visible(blocks[from + y]) == 0) {
-                y++;
-            }
-            low = y;
-            y = height - 1;
-            while (y > high && visible(blocks[from + y]) == 0) {
-                y--;
-            }
-            high = y;
-        }
-        return high < 0 ? null : new int[] {low / 4 * 4, (high / 4 + 2) * 4};
-    }
-
     private void reserve(int layers, int length2, int length4) {
         if (this.red.length < layers) {
             this.red = new float[layers];
@@ -363,6 +337,8 @@ final class CoarseCells {
         if (this.cells2.length < length2) {
             this.cells2 = new char[length2];
             this.marks = new byte[length2];
+        }
+        if (this.cells4.length < length4) {
             this.cells4 = new char[length4];
         }
     }

@@ -3,10 +3,12 @@ package com.minecraftcitiesnetwork.livemap.build;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.minecraftcitiesnetwork.livemap.anvil.ChunkPlace;
 import com.minecraftcitiesnetwork.livemap.anvil.ChunkSection;
 import com.minecraftcitiesnetwork.livemap.anvil.RegionFolder;
 import com.minecraftcitiesnetwork.livemap.city.Patch;
 import com.minecraftcitiesnetwork.livemap.city.PatchBuilder;
+import com.minecraftcitiesnetwork.livemap.city.PatchView;
 import com.minecraftcitiesnetwork.livemap.city.WorldKind;
 import com.minecraftcitiesnetwork.livemap.shape.Assets;
 import com.minecraftcitiesnetwork.livemap.shape.BlockShapes;
@@ -18,6 +20,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -46,7 +49,7 @@ class DrawingSpeed {
             StringBuilder out = new StringBuilder();
             for (int round = 0; round < 3; round++) {
                 PieceStore store = new PieceStore(this.folder.resolve("round" + round));
-                long[] spent = new long[3];
+                long[] spent = new long[5];
                 for (int i = 0; i < PATCHES.length; i += 2) {
                     long start = System.nanoTime();
                     Map<Long, List<ChunkSection>> chunks = new HashMap<>();
@@ -57,15 +60,31 @@ class DrawingSpeed {
                         }
                     }
                     long read = System.nanoTime();
-                    Patch patch = builder.build(PATCHES[i], PATCHES[i + 1], WorldKind.LAND, (x, z) -> chunks.get((long) x << 32 | z));
+                    PatchView view = new PatchView(PATCHES[i], PATCHES[i + 1], WorldKind.LAND);
+                    Patch patch = builder.build(view, (x, z) -> chunks.get((long) x << 32 | z));
                     long built = System.nanoTime();
-                    store.put(PATCHES[i], PATCHES[i + 1], patch);
+                    store.put(patch.pieces());
                     spent[0] += read - start;
                     spent[1] += built - read;
-                    spent[2] += System.nanoTime() - built;
+                    long stored = System.nanoTime();
+                    spent[2] += stored - built;
+                    // One block, high up in the middle of the patch
+                    chunks.compute((long) (PATCHES[i] * 16 + 7) << 32 | PATCHES[i + 1] * 16 + 7, (place, old) -> {
+                        long[] data = new long[256];
+                        data[0] = 1;
+                        return Stream.concat(old.stream().filter(section -> section.y() != 7), Stream.of(new ChunkSection(7,
+                                new String[] {"minecraft:air", "minecraft:gold_block"}, data))).toList();
+                    });
+                    Patch change = builder.update(view, List.of(new ChunkPlace(PATCHES[i] * 16 + 7,
+                            PATCHES[i + 1] * 16 + 7)), (x, z) -> chunks.get((long) x << 32 | z));
+                    long updated = System.nanoTime();
+                    store.put(change.pieces());
+                    spent[3] += updated - stored;
+                    spent[4] += System.nanoTime() - updated;
                 }
-                out.append(String.format("round %d, ms per patch: read %d, build %d, pack and write %d%n", round,
-                        spent[0] / 12_000_000, spent[1] / 12_000_000, spent[2] / 12_000_000));
+                out.append(String.format("round %d, ms per patch: read %d, build %d, pack and write %d; for one block: build %.1f,"
+                                + " pack and write %.1f%n", round, spent[0] / 12_000_000, spent[1] / 12_000_000,
+                        spent[2] / 12_000_000, spent[3] / 12e6, spent[4] / 12e6));
             }
             Files.writeString(Path.of("build/speed.txt"), out);
         }

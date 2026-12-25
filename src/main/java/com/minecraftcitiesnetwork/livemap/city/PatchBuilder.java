@@ -1,9 +1,13 @@
 package com.minecraftcitiesnetwork.livemap.city;
 
+import com.minecraftcitiesnetwork.livemap.anvil.ChunkPlace;
 import com.minecraftcitiesnetwork.livemap.anvil.ChunkSection;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.jetbrains.annotations.NotNull;
 
 /**
@@ -14,9 +18,11 @@ public final class PatchBuilder {
 
     /** How far around the patch it looks: daylight reaches less far than this. */
     public static final int MARGIN = 32;
-    private static final int WIDE = Patch.SIZE + 2 * MARGIN;
-    private static final int LAYER = WIDE * WIDE;
-    private static final int TALLEST = 384;
+    static final int WIDE = Patch.SIZE + 2 * MARGIN;
+    /** The patch and its surroundings. All boxes are counted from its first column. */
+    static final Box ALL = new Box(0, 0, WIDE, WIDE);
+    private static final Box INSIDE = new Box(MARGIN, MARGIN, Patch.SIZE, Patch.SIZE);
+    static final int TALLEST = 384;
     /** Heights are counted from here. */
     public static final int BOTTOM = -64;
 
@@ -28,6 +34,10 @@ public final class PatchBuilder {
     /** How many blocks daylight goes in under a roof. What it never reaches is left out. */
     private static final int DAYLIGHT = 24;
     private static final int THROUGH_DOORS = 14;
+    /** So many blocks away a block can make a difference: daylight, and what stands next to it. */
+    static final int REACH = DAYLIGHT + 1;
+    /** Beyond this share of a patch it is quicker to work it out as a whole. */
+    private static final float MOST = .6f;
 
     private static final int LIT = 1;
     private static final int SOLID = 2;
@@ -40,21 +50,22 @@ public final class PatchBuilder {
     private final PieceWriter writer = new PieceWriter();
     private final CoarseCells coarse;
     private final int[] kinds = new int[4096];
+    private Box box = ALL;
     // Column by column, each from the bottom up
     private char[] blocks = new char[0];
     private byte[] marks = new byte[0];
     private int height;
     /** The lowest block of each column that sees the sky, and the lowest that does so without glass between. */
-    private final int[] litFrom = new int[LAYER];
-    private final int[] outsideFrom = new int[LAYER];
+    private final int[] litFrom = new int[ALL.columns()];
+    private final int[] outsideFrom = new int[ALL.columns()];
     /** Where the lowest block of each column lies, with nothing but sky below it. 0 unless the world floats. */
-    private final int[] skyBelow = new int[LAYER];
+    private final int[] skyBelow = new int[ALL.columns()];
 
     public PatchBuilder(@NotNull Looks looks) {
         this.looks = looks;
         // Closes the way into caves, where daylight ends
         this.wall = looks.numberOf("minecraft:black_concrete");
-        this.coarse = new CoarseCells(looks, this.spread, this.writer);
+        this.coarse = new CoarseCells(looks, this.spread);
     }
 
     /** Where the chunks come from. */
@@ -65,55 +76,149 @@ public final class PatchBuilder {
         @NotNull List<ChunkSection> at(int chunkX, int chunkZ);
     }
 
-    public @NotNull Patch build(int patchX, int patchZ, @NotNull WorldKind kind, @NotNull Chunks chunks) {
-        int fromX = patchX * Patch.SIZE;
-        int fromZ = patchZ * Patch.SIZE;
-        fill(fromX - MARGIN >> 4, fromZ - MARGIN >> 4, chunks);
-        if (kind == WorldKind.ROOFED) {
-            liftRoof();
-        }
-        leaveOutTheUnseen(kind);
-        List<Piece> pieces = new ArrayList<>();
-        for (int z = 0; z < Patch.SIZE; z += Piece.CELLS) {
-            for (int x = 0; x < Patch.SIZE; x += Piece.CELLS) {
-                byte[] content = this.writer.write(this.blocks, WIDE, this.height, MARGIN + x - 1, MARGIN + z - 1, 0);
-                if (content != null) {
-                    pieces.add(new Piece(0, fromX + x >> 6, fromZ + z >> 6, content));
-                }
-            }
-        }
-        return new Patch(pieces, this.coarse.build(this.blocks, this.height, patchX, patchZ, kind, pieces));
+    /** Draws a whole patch. */
+    public @NotNull Patch build(@NotNull PatchView view, @NotNull Chunks chunks) {
+        return draw(view, List.of(ALL), chunks);
     }
 
-    private void fill(int chunkX, int chunkZ, @NotNull Chunks chunks) {
-        int across = WIDE / 16;
-        List<List<ChunkSection>> all = new ArrayList<>();
-        int top = 0;
-        for (int i = 0; i < across * across; i++) {
-            List<ChunkSection> sections = chunks.at(chunkX + i % across, chunkZ + i / across);
-            all.add(sections);
-            for (ChunkSection section : sections) {
-                if (section.kinds().length > 1 || this.looks.numberOf(section.kinds()[0]) != Looks.AIR) {
-                    top = Math.max(top, section.y() * 16 - BOTTOM + 16);
-                }
+    /**
+     * Draws only what is different after something was built in some chunks. The result is the same as if the whole
+     * patch were drawn again.
+     */
+    public @NotNull Patch update(@NotNull PatchView view, @NotNull Collection<ChunkPlace> built, @NotNull Chunks chunks) {
+        int fromX = view.patchX * Patch.SIZE - MARGIN;
+        int fromZ = view.patchZ * Patch.SIZE - MARGIN;
+        List<Box> places = Gather.together(built.stream()
+                .map(chunk -> new Box(chunk.x() * 16 - fromX, chunk.z() * 16 - fromZ, 16, 16))
+                .filter(ALL::meets).toList(), 2 * REACH, ALL);
+        int columns = places.stream().mapToInt(place -> place.grow(2 * REACH).in(ALL).columns()).sum();
+        return columns > MOST * ALL.columns() ? build(view, chunks) : draw(view, places, chunks);
+    }
+
+    private @NotNull Patch draw(@NotNull PatchView view, @NotNull List<Box> places, @NotNull Chunks chunks) {
+        boolean isAll = places.size() == 1 && places.getFirst().equals(ALL);
+        List<Box> changed = new ArrayList<>();
+        for (Box place : places) {
+            this.box = place.grow(2 * REACH).in(ALL);
+            fill(view, chunks);
+            if (view.kind == WorldKind.ROOFED) {
+                liftRoof();
+            }
+            leaveOutTheUnseen(view.kind);
+            Box different = view.blocks.take(cells(), place.grow(REACH).in(ALL));
+            if (different != null) {
+                changed.add(different);
             }
         }
-        this.height = Math.min(TALLEST, top + 8);
-        int length = this.height * LAYER;
+        List<Piece> pieces = new ArrayList<>();
+        List<Patch.Ground> ground = new ArrayList<>();
+        if (isAll || !changed.isEmpty()) {
+            write(view.blocks, 0, isAll ? places : changed, view, pieces);
+            fromAfar(view, isAll ? places : changed, isAll, pieces, ground);
+        }
+        return new Patch(pieces, ground);
+    }
+
+    private @NotNull Columns.Cells cells() {
+        return new Columns.Cells(this.blocks, this.box, this.height, 0);
+    }
+
+    /** @param areFilledIn whether all blocks of the patch are still in memory as they are seen */
+    private void fromAfar(@NotNull PatchView view, @NotNull List<Box> changed, boolean areFilledIn,
+                          @NotNull List<Piece> pieces, @NotNull List<Patch.Ground> ground) {
+        int lowest = view.blocks.lowest();
+        int bottom = lowest == Columns.NOTHING ? lowest : lowest / 4 * 4;
+        // Everything counts from the bottom of the patch, so when that moves all has to be worked out again
+        boolean isAll = areFilledIn || bottom != view.bottom;
+        view.bottom = bottom;
+        if (bottom == Columns.NOTHING) {
+            view.cells2 = new Columns(WIDE / 2);
+            view.cells4 = new Columns(WIDE / 4);
+            write(view.cells2, 1, List.of(ALL), view, pieces);
+            write(view.cells4, 2, List.of(ALL), view, pieces);
+            ground.add(new GroundSums(INSIDE).finish());
+            return;
+        }
+        List<Box> changed2 = new ArrayList<>();
+        List<Box> changed4 = new ArrayList<>();
+        List<Box> places = isAll ? List.of(ALL) : Gather.together(changed.stream().map(place -> place.onMultiplesOf(8))
+                .toList(), 2 * CoarseCells.REACH, ALL);
+        for (Box place : places) {
+            this.box = place.grow(2 * CoarseCells.REACH).in(ALL);
+            int high = view.blocks.height(this.box);
+            if (!areFilledIn) {
+                this.height = Math.max(high, bottom);
+                reserve(this.height * this.box.columns());
+                view.blocks.unpack(cells());
+            }
+            GroundSums sums = new GroundSums(place.in(INSIDE).columns() == 0 ? new Box(0, 0, 0, 0)
+                    : place.in(INSIDE).movedBy(-MARGIN));
+            CoarseCells.Result cells = this.coarse.build(cells(), bottom, high, view.kind, sums);
+            Box part = place.grow(CoarseCells.REACH).in(ALL);
+            Box different2 = view.cells2.take(cells.cells2(), part.dividedBy(2));
+            Box different4 = view.cells4.take(cells.cells4(), part.dividedBy(4));
+            if (different2 != null) {
+                changed2.add(different2);
+            }
+            if (different4 != null) {
+                changed4.add(different4);
+            }
+            if (place.meets(INSIDE)) {
+                ground.add(sums.finish());
+            }
+        }
+        write(view.cells2, 1, isAll ? places : changed2, view, pieces);
+        write(view.cells4, 2, isAll ? places : changed4, view, pieces);
+    }
+
+    /** Writes the pieces of a level that hold any of the places. */
+    private void write(@NotNull Columns columns, int level, @NotNull List<Box> places, @NotNull PatchView view,
+                       @NotNull List<Piece> pieces) {
+        int margin = MARGIN >> level;
+        int across = Patch.SIZE / Piece.CELLS >> level;
+        int bottom = level == 0 || view.bottom == Columns.NOTHING ? 0 : view.bottom >> level;
+        for (int i = 0; i < across * across; i++) {
+            // Each has one more column around it
+            Box box = new Box(margin + i % across * Piece.CELLS - 1, margin + i / across * Piece.CELLS - 1, Piece.WIDE,
+                    Piece.WIDE);
+            if (places.stream().anyMatch(box::meets)) {
+                pieces.add(new Piece(level, view.patchX * across + i % across, view.patchZ * across + i / across,
+                        this.writer.write(columns, box.x(), box.z(), bottom)));
+            }
+        }
+    }
+
+    private void reserve(int length) {
         if (this.blocks.length < length) {
             this.blocks = new char[length];
             this.marks = new byte[length];
         }
-        Arrays.fill(this.blocks, 0, length, (char) 0);
-        Arrays.fill(this.marks, 0, length, (byte) 0);
-        for (int i = 0; i < all.size(); i++) {
-            for (ChunkSection section : all.get(i)) {
-                place(section, i % across * 16, i / across * 16);
-            }
-        }
     }
 
-    private void place(@NotNull ChunkSection section, int x, int z) {
+    private void fill(@NotNull PatchView view, @NotNull Chunks chunks) {
+        Map<Box, List<ChunkSection>> all = new LinkedHashMap<>();
+        int top = 0;
+        for (int z = this.box.z() / 16; z * 16 < this.box.endZ(); z++) {
+            for (int x = this.box.x() / 16; x * 16 < this.box.endX(); x++) {
+                List<ChunkSection> sections = chunks.at(view.patchX * (Patch.SIZE / 16) - MARGIN / 16 + x,
+                        view.patchZ * (Patch.SIZE / 16) - MARGIN / 16 + z);
+                all.put(new Box(x * 16, z * 16, 16, 16), sections);
+                for (ChunkSection section : sections) {
+                    if (section.kinds().length > 1 || this.looks.numberOf(section.kinds()[0]) != Looks.AIR) {
+                        top = Math.max(top, section.y() * 16 - BOTTOM + 16);
+                    }
+                }
+            }
+        }
+        this.height = Math.min(TALLEST, top + 8);
+        int length = this.height * this.box.columns();
+        reserve(length);
+        Arrays.fill(this.blocks, 0, length, (char) 0);
+        Arrays.fill(this.marks, 0, length, (byte) 0);
+        all.forEach((chunk, sections) -> sections.forEach(section -> place(section, chunk)));
+    }
+
+    private void place(@NotNull ChunkSection section, @NotNull Box chunk) {
         int from = section.y() * 16 - BOTTOM;
         if (from < 0 || from + 16 > this.height) {
             return;
@@ -129,12 +234,16 @@ public final class PatchBuilder {
             return;
         }
         section.unpack(this.kinds);
-        for (int column = 0; column < 256; column++) {
-            int at = ((z + (column >> 4)) * WIDE + x + (column & 15)) * this.height + from;
-            for (int y = 0; y < 16; y++) {
-                int kind = this.kinds[y << 8 | column];
-                this.blocks[at + y] = numbers[kind];
-                this.marks[at + y] = marks[kind];
+        Box part = chunk.in(this.box);
+        for (int z = part.z(); z < part.endZ(); z++) {
+            for (int x = part.x(); x < part.endX(); x++) {
+                int column = (z & 15) << 4 | x & 15;
+                int at = ((z - this.box.z()) * this.box.wide() + x - this.box.x()) * this.height + from;
+                for (int y = 0; y < 16; y++) {
+                    int kind = this.kinds[y << 8 | column];
+                    this.blocks[at + y] = numbers[kind];
+                    this.marks[at + y] = marks[kind];
+                }
             }
         }
     }
@@ -144,7 +253,7 @@ public final class PatchBuilder {
         if (this.height <= ROOF) {
             return;
         }
-        for (int bottom = 0; bottom < LAYER * this.height; bottom += this.height) {
+        for (int bottom = 0; bottom < this.box.columns() * this.height; bottom += this.height) {
             int hall = ROOF;
             for (int y = ROOF, air = 0; y >= 0 && air < HALL; y--) {
                 air = this.blocks[bottom + y] == Looks.AIR ? air + 1 : 0;
@@ -156,7 +265,8 @@ public final class PatchBuilder {
     }
 
     private void leaveOutTheUnseen(@NotNull WorldKind kind) {
-        for (int column = 0; column < LAYER; column++) {
+        int columns = this.box.columns();
+        for (int column = 0; column < columns; column++) {
             int bottom = column * this.height;
             int y = this.height;
             while (y > 0 && (this.marks[bottom + y - 1] & SHUT) == 0) {
@@ -175,13 +285,14 @@ public final class PatchBuilder {
             }
             this.skyBelow[column] = below;
         }
-        this.spread.run(this.marks, WIDE, this.height, this.litFrom, this.skyBelow, LIT, SOLID, DAYLIGHT);
-        this.spread.run(this.marks, WIDE, this.height, this.outsideFrom, this.skyBelow, OUTSIDE, SHUT, THROUGH_DOORS);
-        for (int column = 0; column < LAYER; column++) {
-            int x = column % WIDE;
+        this.spread.run(this.marks, this.box, this.height, this.litFrom, this.skyBelow, LIT, SOLID, DAYLIGHT);
+        this.spread.run(this.marks, this.box, this.height, this.outsideFrom, this.skyBelow, OUTSIDE, SHUT, THROUGH_DOORS);
+        int wide = this.box.wide();
+        for (int column = 0; column < columns; column++) {
+            int x = column % wide;
             closeColumn(column * this.height, column * this.height + this.outsideFrom[column],
-                    x > 0 ? -this.height : 0, x < WIDE - 1 ? this.height : 0,
-                    column >= WIDE ? -WIDE * this.height : 0, column < LAYER - WIDE ? WIDE * this.height : 0);
+                    x > 0 ? -this.height : 0, x < wide - 1 ? this.height : 0,
+                    column >= wide ? -wide * this.height : 0, column < columns - wide ? wide * this.height : 0);
         }
     }
 

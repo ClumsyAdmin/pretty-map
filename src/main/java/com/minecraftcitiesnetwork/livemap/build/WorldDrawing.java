@@ -4,6 +4,7 @@ import com.minecraftcitiesnetwork.livemap.anvil.ChunkSection;
 import com.minecraftcitiesnetwork.livemap.anvil.RegionFolder;
 import com.minecraftcitiesnetwork.livemap.city.Patch;
 import com.minecraftcitiesnetwork.livemap.city.PatchBuilder;
+import com.minecraftcitiesnetwork.livemap.city.PatchView;
 import com.minecraftcitiesnetwork.livemap.store.GroundMap;
 import com.minecraftcitiesnetwork.livemap.store.PieceStore;
 import java.io.IOException;
@@ -234,11 +235,11 @@ final class WorldDrawing {
             this.logger.log(Level.WARNING, "Drawing the map without some chunks that cannot be read.", ex);
         }
         try {
-            Patch patch = builder.build(place.x(), place.z(), this.world.kind(), (x, z) -> chunks.getOrDefault(
+            Patch patch = builder.build(new PatchView(place.x(), place.z(), this.world.kind()), (x, z) -> chunks.getOrDefault(
                     new ChunkLedger.Place(x, z), List.of()));
             shapes.saveIfGrown();
-            this.unsent.addAll(this.store.put(place.x(), place.z(), patch));
-            this.ground.put(place.x(), place.z(), patch.ground());
+            this.unsent.addAll(this.store.put(patch.pieces()));
+            patch.ground().forEach(ground -> this.ground.put(place.x(), place.z(), ground));
             this.ledger.forget(others);
             this.ledger.drawn().add(place);
             this.failed.remove(place);

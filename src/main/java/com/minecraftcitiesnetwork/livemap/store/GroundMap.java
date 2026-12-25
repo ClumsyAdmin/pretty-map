@@ -56,11 +56,13 @@ public final class GroundMap {
     }
 
     public void put(int patchX, int patchZ, @NotNull Patch.Ground ground) {
-        int spots = Patch.Ground.SPOTS;
-        for (int z = 0; z < spots; z++) {
-            int to = (patchZ * spots - this.spotZ + z) * this.size + patchX * spots - this.spotX;
-            System.arraycopy(ground.heights(), z * spots, this.heights, to, spots);
-            System.arraycopy(ground.colours(), z * spots, this.colours, to, spots);
+        int wide = ground.wide();
+        int west = patchX * Patch.Ground.SPOTS + ground.x() - this.spotX;
+        int north = patchZ * Patch.Ground.SPOTS + ground.z() - this.spotZ;
+        for (int z = 0; z * wide < ground.heights().length; z++) {
+            int to = (north + z) * this.size + west;
+            System.arraycopy(ground.heights(), z * wide, this.heights, to, wide);
+            System.arraycopy(ground.colours(), z * wide, this.colours, to, wide);
         }
     }
 
