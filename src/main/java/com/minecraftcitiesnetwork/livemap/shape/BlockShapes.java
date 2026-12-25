@@ -38,7 +38,7 @@ public final class BlockShapes implements Looks {
     private volatile Facts facts = new Facts(new byte[0], new int[0], new float[0]);
 
     private final NumberRows shadeRows = new NumberRows(Tints.SHADES.length);
-    private final NumberRows quadRows = new NumberRows(QUAD_NUMBERS);
+    private final NumberRows quadRows = new NumberRows(ShapeTable.NUMBERS);
     private final NumberRows entryRows = new NumberRows(ENTRY_ROWS.size());
     private int writtenQuads;
     private int writtenEntries;
@@ -56,7 +56,6 @@ public final class BlockShapes implements Looks {
     private static final int FLUSH = 8;
     private static final int COVERS = 16;
     private static final int CLEAR = 32;
-    private static final int QUAD_NUMBERS = 19;
     /** One number for each kind of block in the first four, one for each of its faces in the others. */
     private static final List<String> ENTRY_ROWS = List.of("faces", "solid", "joins", "fluid", "faceQuads", "facePlaces");
 
@@ -272,7 +271,7 @@ public final class BlockShapes implements Looks {
             this.shadeRows.write(i, i == 0 ? out : out.append(','));
         }
         out.append("],\"quads\":[");
-        for (int i = 0; i < QUAD_NUMBERS; i++) {
+        for (int i = 0; i < ShapeTable.NUMBERS; i++) {
             this.quadRows.write(i, i == 0 ? out : out.append(','));
         }
         out.append(']');
@@ -286,7 +285,7 @@ public final class BlockShapes implements Looks {
     private void writeNew() {
         List<double[]> quads = this.table.quads();
         for (; this.writtenQuads < quads.size(); this.writtenQuads++) {
-            for (int i = 0; i < QUAD_NUMBERS; i++) {
+            for (int i = 0; i < ShapeTable.NUMBERS; i++) {
                 this.quadRows.add(i, quads.get(this.writtenQuads)[i]);
             }
         }

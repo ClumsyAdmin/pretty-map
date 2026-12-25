@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.livemap.shape;
 
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +13,7 @@ import org.jetbrains.annotations.Nullable;
 final class ShapeTable {
 
     private static final int MOST = 65535;
+    static final int NUMBERS = 19;
     private static final int TINT_AT = 16;
     private static final int OVER = 1;
     private static final int GLASS = 2;
@@ -19,9 +21,23 @@ final class ShapeTable {
 
     private final Assets assets;
     private final List<double[]> quads = new ArrayList<>();
-    private final Map<List<Double>, Integer> quadNumbers = new HashMap<>();
+    private final Map<Quad, Integer> quadNumbers = new HashMap<>();
     private final List<Texture> textures = new ArrayList<>();
     private final Map<String, Integer> textureNumbers = new HashMap<>();
+
+    /** So that equal numbers find each other in a map, without an object for every number. */
+    private record Quad(double @NotNull [] numbers) {
+
+        @Override
+        public boolean equals(@Nullable Object other) {
+            return other instanceof Quad quad && Arrays.equals(this.numbers, quad.numbers);
+        }
+
+        @Override
+        public int hashCode() {
+            return Arrays.hashCode(this.numbers);
+        }
+    }
 
     ShapeTable(@NotNull Assets assets) {
         this.assets = assets;
@@ -55,22 +71,23 @@ final class ShapeTable {
         boolean flush = Math.abs(corner[axis] - ((side & 1) == 1 ? 16 : 0)) < .01 && Math.abs(along[axis]) < .01
                 && Math.abs(up[axis]) < .01;
         boolean cube = flush;
-        List<Double> quad = new ArrayList<>();
+        double[] quad = new double[NUMBERS];
+        int at = 0;
         for (int i = 0; i < 3; i++) {
-            quad.add(round((corner[i] + normal[i] / length * lift) / 16));
+            quad[at++] = round((corner[i] + normal[i] / length * lift) / 16);
             cube &= isWhole(along[i]) && isWhole(up[i]);
         }
         for (double[] vector : new double[][] {along, up, places[1], places[2], places[0]}) {
             for (double value : vector) {
-                quad.add(round(value / 16));
+                quad[at++] = round(value / 16);
             }
         }
         Texture picture = this.textures.get(texture);
-        quad.add((double) texture);
-        quad.add((double) tint);
-        quad.add((double) side);
-        quad.add((double) ((lift > 0 ? OVER : 0) | (textureName.contains("glass") ? GLASS : 0)
-                | (picture.solid() ? SOLID : 0)));
+        quad[at++] = texture;
+        quad[at++] = tint;
+        quad[at++] = side;
+        quad[at] = (lift > 0 ? OVER : 0) | (textureName.contains("glass") ? GLASS : 0)
+                | (picture.solid() ? SOLID : 0);
         return new Face(number(quad), side, flush, cube, texture, tint);
     }
 
@@ -79,24 +96,21 @@ final class ShapeTable {
         if (face.tint() == tint) {
             return face;
         }
-        List<Double> quad = new ArrayList<>();
-        for (double value : this.quads.get(face.quad())) {
-            quad.add(value);
-        }
-        quad.set(TINT_AT, (double) tint);
+        double[] quad = this.quads.get(face.quad()).clone();
+        quad[TINT_AT] = tint;
         return new Face(number(quad), face.side(), face.flush(), face.cube(), face.texture(), tint);
     }
 
-    private int number(@NotNull List<Double> quad) {
-        Integer known = this.quadNumbers.get(quad);
+    private int number(double @NotNull [] quad) {
+        Integer known = this.quadNumbers.get(new Quad(quad));
         if (known != null) {
             return known;
         }
         if (this.quads.size() >= MOST) {
             throw new IllegalStateException("The resource packs have more than " + MOST + " different faces");
         }
-        this.quads.add(quad.stream().mapToDouble(Double::doubleValue).toArray());
-        this.quadNumbers.put(quad, this.quads.size() - 1);
+        this.quads.add(quad);
+        this.quadNumbers.put(new Quad(quad), this.quads.size() - 1);
         return this.quads.size() - 1;
     }
 
