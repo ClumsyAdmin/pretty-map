@@ -27,8 +27,9 @@ async function unzip(url) {
 const loadList = async ({ folder }) => (await unzip(`data/${folder}list.gz`) || new Response('{}')).json();
 const loadTops = async ({ folder, size }) =>
 	new Uint8Array(await (await unzip(`data/${folder}tops.gz`) || new Response(new Uint8Array(size * size * 2))).arrayBuffer());
+/** The shapes stay packed: only the workers read them. */
 const loadShapes = version => Promise.all([
-	unzip(`data/shapes.json.gz?v=${version}`).then(answer => answer.json()),
+	ask(`data/shapes.json.gz?v=${version}`).then(answer => answer.arrayBuffer()),
 	unzip(`data/textures.gz?v=${version}`).then(answer => answer.arrayBuffer()),
 ]);
 
@@ -41,9 +42,9 @@ function* filesIn(list) {
 
 /** Starts as soon as this file is here, while the rest of the page is still on its way. */
 const start = loadAbout().then(async ({ worlds, ...about }) => {
-	const { world } = readAddress(worlds);
-	const [[shapes, textures], list, tops] = await Promise.all([loadShapes(about.shapes), loadList(world), loadTops(world)]);
-	return { worlds, about, shapes, textures, world, list, tops };
+	const { world } = readAddress(worlds), [list, tops] = await Promise.all([loadList(world), loadTops(world)]);
+	// The shapes are large, and the first picture does without them
+	return { worlds, about, shapes: loadShapes(about.shapes), world, list, tops };
 });
 
 /** While the server is starting there is no world on the map yet. */
@@ -56,6 +57,8 @@ async function loadAbout() {
 }
 
 export class City {
+	/** Promises the packed shapes and the pictures of blocks. The first picture does without them. */
+	shapes;
 	#pieces;
 	#versions;
 
@@ -108,7 +111,8 @@ export class City {
 	async refresh(shapesVersion) {
 		const isOther = shapesVersion !== this.about.shapes;
 		if (isOther) {
-			[this.shapes, this.textures] = await loadShapes(shapesVersion);
+			this.shapes = loadShapes(shapesVersion);
+			await this.shapes;
 			this.about.shapes = shapesVersion;
 		}
 		return isOther;
@@ -125,6 +129,18 @@ export class City {
 		const files = [...filesIn(list)].filter(([level, x, z, , version]) =>
 			this.#versions.get(`${level}/${x}_${z}`) !== version);
 		return { shapes: about.shapes, files };
+	}
+
+	/** How high the roofs of a square reach, in blocks from the bottom of the world. Knows nothing of single masts. */
+	highestIn(x, z, width) {
+		const { size, west, north } = this.about, spot = v => Math.min(size - 1, Math.max(0, v >> SPOT_BITS));
+		let highest = 0;
+		for (let row = spot(z - north), last = spot(z - north + width - 1); row <= last; row++) {
+			for (let i = spot(x - west), end = spot(x - west + width - 1); i <= end; i++) {
+				highest = Math.max(highest, this.tops[row * size + i]);
+			}
+		}
+		return highest * 2;
 	}
 
 	/** How high the roofs or the ground are at a block. */

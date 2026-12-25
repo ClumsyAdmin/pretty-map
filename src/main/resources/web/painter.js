@@ -1,12 +1,11 @@
 // Draws the chosen pieces.
-import { loadTextures, makeProgram } from './graphics.js';
+import { drawFaces, FACES_UNIT, loadTextures, makeCorners, makeProgram } from './graphics.js';
+import { BLOCKS, LAST_CELLS, widthOf } from './levels.js';
 import { BLOCKS as BLOCK_SHADERS, CELLS, COLUMNS, SEA } from './shaders.js';
-import { BLOCKS, LAST_CELLS, widthOf } from './pieces.js';
 import { LOOKS } from './worlds.js';
 
 /** Rooms and small parts are left out beyond these distances, in blocks. */
 const ROOMS_UNTIL = 150, SMALL_UNTIL = 220;
-const BYTES_PER_FACE = 8;
 
 export class Painter {
 	#gl;
@@ -15,7 +14,9 @@ export class Painter {
 	#cells;
 	#columns;
 	#sea;
+	#corners;
 	#textures = [];
+	#tints;
 	/** Faces in the last picture. */
 	faces = 0;
 	/** For measuring: 'near' or 'far' draws only those pieces, and `all` also what lies outside the picture. */
@@ -29,12 +30,14 @@ export class Painter {
 		this.#cells = makeProgram(gl, CELLS);
 		this.#columns = makeProgram(gl, COLUMNS);
 		this.#sea = makeProgram(gl, SEA);
-		this.showShapes();
+		this.#corners = makeCorners(gl);
 	}
 
-	showShapes() {
+	/** Real blocks are drawn from here on. */
+	showShapes(table, tints, pictures) {
 		for (const texture of this.#textures) this.#gl.deleteTexture(texture);
-		this.#textures = loadTextures(this.#gl, this.#city.shapes, this.#city.textures);
+		this.#textures = loadTextures(this.#gl, table, pictures);
+		this.#tints = tints.flat();
 	}
 
 	draw(items, camera) {
@@ -47,6 +50,8 @@ export class Painter {
 		gl.enable(gl.DEPTH_TEST);
 		gl.enable(gl.CULL_FACE);
 		gl.depthFunc(gl.LEQUAL);
+		gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
+		gl.bindVertexArray(this.#corners);
 		this.faces = 0;
 		// Near ones first: what they cover need not be painted
 		const seen = items.filter(item => this.#isInPicture(item.piece, camera)).sort((a, b) => a.distance - b.distance);
@@ -78,20 +83,24 @@ export class Painter {
 		gl.uniform1f(at.fogFrom, Math.max(2600, camera.reach * 1.7));
 		gl.uniform3fv(at.skyColour, this.#look.sky);
 		gl.uniform3fv(at.daylight, this.#look.light);
+		const { width, height } = gl.canvas, lens = 1 / camera.zoom;
+		gl.uniform4f(at.lookAt, 2 / height * lens, 2 / height * lens, -width / height * lens, -lens);
+		if (at.faces) gl.uniform1i(at.faces, FACES_UNIT);
 		return at;
 	}
 
 	#drawBlocks(items, camera) {
+		if (!this.#tints) return; // the shapes are still on their way
 		const gl = this.#gl, at = this.#use(this.#blocks, camera);
 		gl.uniform1i(at.quads, 0);
 		gl.uniform1i(at.pictures, 1);
-		gl.uniform3fv(at['tints[0]'], this.#city.shapes.tints.flat());
+		gl.uniform3fv(at['tints[0]'], this.#tints);
 		gl.uniform1f(at.lens, camera.d / camera.reach);
 		gl.uniform1f(at.clear, 0);
 		gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-		for (const { piece, distance, fade } of items) {
+		for (const { piece, distance, amount } of items) {
 			if (!piece.solid) continue;
-			gl.uniform1f(at.fade, fade);
+			gl.uniform1f(at.amount, amount);
 			// The faces lie in groups: outside, small parts, rooms. Each has the six sides and the slanted ones
 			const groups = distance < ROOMS_UNTIL ? 3 : distance < SMALL_UNTIL ? 2 : 1;
 			this.#drawSides(piece, groups * 7, 7, at, camera);
@@ -101,21 +110,27 @@ export class Painter {
 
 	#drawCells(items, camera) {
 		const gl = this.#gl, at = this.#use(this.#cells, camera);
-		for (const { piece, skip, fade } of items) {
+		for (const { piece, amount, gone } of items) {
 			if (piece.level === BLOCKS || piece.level > LAST_CELLS || !piece.solid) continue;
-			gl.uniform1ui(at.skip, skip);
-			gl.uniform1f(at.fade, fade);
+			this.#leaveOut(gone, at);
+			gl.uniform1f(at.amount, amount);
 			gl.uniform1f(at.cell, 2 ** piece.level);
 			this.#drawSides(piece, 6, 6, at, camera);
 		}
 	}
 
+	/** `gone` says how much of each square of the piece finer ones show instead. */
+	#leaveOut(gone, at) {
+		this.#gl.uniform1i(at.hasGone, gone ? 1 : 0);
+		if (gone) this.#gl.uniform4fv(at['gone[0]'], gone);
+	}
+
 	#drawColumns(items, camera) {
 		const gl = this.#gl, at = this.#use(this.#columns, camera);
-		for (const { piece, skip, fade } of items) {
+		for (const { piece, amount, gone } of items) {
 			if (piece.level <= LAST_CELLS || !piece.solid) continue;
-			gl.uniform1ui(at.skip, skip);
-			gl.uniform1f(at.fade, fade);
+			this.#leaveOut(gone, at);
+			gl.uniform1f(at.amount, amount);
 			gl.uniform1f(at.cell, 2 ** piece.level);
 			this.#drawAll(piece, piece.solid, at, camera);
 		}
@@ -126,21 +141,21 @@ export class Painter {
 		gl.uniform3f(at.at, 0, sea + 61 - camera.eye[1], 0);
 		gl.uniform2f(at.middle, middle[0] - camera.eye[0], middle[1] - camera.eye[2]);
 		gl.uniform1f(at.land, radius - 20);
-		gl.bindVertexArray(null);
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 	}
 
 	/** Glass and water, from far to near. */
 	#drawClear(items, camera) {
+		if (!this.#tints) return;
 		const gl = this.#gl;
 		gl.enable(gl.BLEND);
 		gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 		gl.depthMask(false);
 		const at = this.#use(this.#blocks, camera);
 		gl.uniform1f(at.clear, 1);
-		for (const { piece, fade } of items) {
+		for (const { piece, amount } of items) {
 			if (!piece.clear) continue;
-			gl.uniform1f(at.fade, fade);
+			gl.uniform1f(at.amount, amount);
 			this.#drawAll(piece, piece.clear, at, camera);
 		}
 		gl.depthMask(true);
@@ -149,8 +164,8 @@ export class Painter {
 	#drawAll(piece, list, at, { eye }) {
 		const gl = this.#gl, width = widthOf(piece.level);
 		gl.uniform3f(at.at, piece.x * width - eye[0], -eye[1], piece.z * width - eye[2]);
-		gl.bindVertexArray(list.layout);
-		gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, list.count);
+		gl.bindTexture(gl.TEXTURE_2D, list.texture);
+		drawFaces(gl, at.first, 0, list.count);
 		this.faces += list.count;
 	}
 
@@ -160,15 +175,11 @@ export class Painter {
 		const x = piece.x * width - eye[0], z = piece.z * width - eye[2], bottom = piece.lowest * cell - eye[1];
 		const canBeSeen = [x + width > 0, x < 0, bottom + piece.height * cell > 0, bottom < 0, z + width > 0, z < 0, true];
 		gl.uniform3f(at.at, x, -eye[1], z);
-		gl.bindVertexArray(piece.solid.layout);
-		gl.bindBuffer(gl.ARRAY_BUFFER, piece.solid.buffer);
+		gl.bindTexture(gl.TEXTURE_2D, piece.solid.texture);
 		let from = 0, faces = 0, next = 0;
 		const flush = () => {
-			if (faces) {
-				gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 0, from * BYTES_PER_FACE);
-				gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, faces);
-				this.faces += faces;
-			}
+			if (faces) drawFaces(gl, at.first, from, faces);
+			this.faces += faces;
 			faces = 0;
 		};
 		for (let i = 0; i < count; i++) {

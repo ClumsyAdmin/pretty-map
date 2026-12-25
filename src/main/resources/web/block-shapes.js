@@ -21,9 +21,10 @@ export const COVERS = 16;
 /** Water and coloured glass, drawn after everything else. */
 export const CLEAR = 32;
 
-export class BlockShapes {
-	#bits;
-
+/**
+ * Works out the tables from shapes.json.gz. They hold only lists of numbers, so that one worker can do this for all.
+ */
+export class ShapeTables {
 	constructor({ quads, faces, faceQuads, facePlaces, solid, joins, fluid }) {
 		/** The faces of a kind of block are those from firstFace[kind] up to firstFace[kind + 1]. */
 		this.firstFace = new Uint32Array(faces.length + 1);
@@ -40,15 +41,17 @@ export class BlockShapes {
 		this.throwsShade = new Uint8Array(65536);
 		this.isOpaque[HIDDEN] = 1;
 		faces.forEach((count, kind) => {
-			const own = this.facePlaces.subarray(this.firstFace[kind], this.firstFace[kind + 1]);
 			this.isOpaque[kind] = solid[kind];
-			this.isFluid[kind] = fluid[kind] && own.some(place => place & CLEAR) ? 1 : 0;
+			if (fluid[kind]) {
+				const own = this.facePlaces.subarray(this.firstFace[kind], this.firstFace[kind + 1]);
+				this.isFluid[kind] = own.some(place => place & CLEAR) ? 1 : 0;
+			}
 			this.joinsItself[kind] = joins[kind];
 			this.throwsShade[kind] = solid[kind] || joins[kind] ? 1 : 0;
 		});
 
 		const count = quads[0].length;
-		this.#bits = quads[BITS];
+		this.bits = Uint8Array.from(quads[BITS]);
 		/** Along which axis both edges run, and which way. */
 		this.alongAxis = new Uint8Array(count);
 		this.alongWay = new Int8Array(count);
@@ -58,10 +61,13 @@ export class BlockShapes {
 		this.joins = new Uint8Array(count);
 		this.isSmall = new Uint8Array(count);
 		this.facing = new Uint8Array(count);
-		/** The rectangle it covers on its side; undefined when it is slanted. */
-		this.rectangles = new Array(count);
-		for (let i = 0; i < count; i++) this.#lookAt(quads.map(column => column[i]), i);
-		this.known = new PairCache();
+		/** The rectangle it covers on its side, four numbers each; not a number when it is slanted. */
+		this.rectangles = new Float32Array(count * 4).fill(NaN);
+		const one = new Float64Array(quads.length);
+		for (let i = 0; i < count; i++) {
+			for (let k = 0; k < quads.length; k++) one[k] = quads[k][i];
+			this.#lookAt(one, i);
+		}
 	}
 
 	#lookAt(quad, i) {
@@ -74,48 +80,66 @@ export class BlockShapes {
 		this.isSmall[i] = Math.min(along.length, up.length) <= .19 || along.length * up.length < .06 ? 1 : 0;
 		this.facing[i] = facing(quad);
 		if (this.facing[i] !== SLANTED && along.way && up.way) {
-			this.rectangles[i] = [0, 1, 2].filter(axis => axis !== this.facing[i] >> 1).flatMap(axis => {
+			let to = i * 4;
+			for (let axis = 0; axis < 3; axis++) {
+				if (axis === this.facing[i] >> 1) continue;
 				const start = quad[axis], end = start + quad[3 + axis] + quad[6 + axis];
-				return [Math.min(start, end), Math.max(start, end)];
-			});
+				this.rectangles[to++] = Math.min(start, end);
+				this.rectangles[to++] = Math.max(start, end);
+			}
 		}
+	}
+
+}
+
+/** What a worker knows about blocks: the tables, and what it finds out with them. */
+export class BlockShapes {
+	#known = new PairCache();
+
+	constructor(tables) {
+		Object.assign(this, tables);
+		/** For counting faces by quad. Zero before and after. */
+		this.counts = new Uint32Array(this.facing.length);
 	}
 
 	/** Whether a face that lies on the edge of its block is wholly behind a face of the next block. */
 	hides(quad, side, next) {
-		return this.known.get(quad, next, () => this.#hides(quad, side, next));
+		const known = this.#known.find(quad, next);
+		return known < 0 ? this.#known.note(this.#hides(quad, side, next)) : known === 1;
 	}
 
 	#hides(quad, side, next) {
-		const mine = this.rectangles[quad];
-		if (!mine) return false;
+		const all = this.rectangles, mine = quad * 4;
 		for (let i = this.firstFace[next]; i < this.firstFace[next + 1]; i++) {
-			const other = this.faceQuads[i], its = this.rectangles[other];
-			if (!its || !(this.facePlaces[i] & FLUSH) || (this.facePlaces[i] & SIDE) !== (side ^ 1)) continue;
-			const bits = this.#bits[other];
-			if (!(bits & NO_GAPS) && !(bits & GLASS && this.#bits[quad] & GLASS)) continue;
-			if (its[0] <= mine[0] + CLOSE && its[1] >= mine[1] - CLOSE
-				&& its[2] <= mine[2] + CLOSE && its[3] >= mine[3] - CLOSE) return true;
+			const other = this.faceQuads[i], its = other * 4;
+			if (!(this.facePlaces[i] & FLUSH) || (this.facePlaces[i] & SIDE) !== (side ^ 1)) continue;
+			const bits = this.bits[other];
+			if (!(bits & NO_GAPS) && !(bits & GLASS && this.bits[quad] & GLASS)) continue;
+			// Never so when one of them is slanted
+			if (all[its] <= all[mine] + CLOSE && all[its + 1] >= all[mine + 1] - CLOSE
+				&& all[its + 2] <= all[mine + 2] + CLOSE && all[its + 3] >= all[mine + 3] - CLOSE) return true;
 		}
 		return false;
 	}
 }
 
 function edge(quad, from, picture) {
-	const e = quad.slice(from, from + 3);
-	const axis = e.findIndex(c => Math.abs(c) > .01), length = Math.hypot(...e);
-	if (axis < 0 || Math.abs(Math.abs(e[axis]) - length) > .001) return { axis: 0, way: 0, isWhole: false, length };
+	const x = quad[from], y = quad[from + 1], z = quad[from + 2], length = Math.sqrt(x * x + y * y + z * z);
+	const axis = Math.abs(x) > .01 ? 0 : Math.abs(y) > .01 ? 1 : 2, own = quad[from + axis];
+	if (Math.abs(own) <= .01 || Math.abs(Math.abs(own) - length) > .001) return { axis: 0, way: 0, isWhole: false, length };
 	const du = Math.abs(quad[picture] - quad[9]), dv = Math.abs(quad[picture + 1] - quad[10]);
 	const isOne = d => Math.abs(d - 1) < CLOSE;
 	const showsWholePicture = isOne(du) && dv < CLOSE || isOne(dv) && du < CLOSE;
-	return { axis, way: Math.sign(e[axis]), isWhole: isOne(length) && showsWholePicture, length };
+	return { axis, way: Math.sign(own), isWhole: isOne(length) && showsWholePicture, length };
 }
 
 function facing(quad) {
-	const [ax, ay, az] = quad.slice(3, 6), [bx, by, bz] = quad.slice(6, 9);
-	const normal = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx], length = Math.hypot(...normal);
-	const axis = normal.findIndex(c => Math.abs(c) > .999 * length);
-	return axis < 0 ? SLANTED : axis * 2 + (normal[axis] > 0 ? 1 : 0);
+	const ax = quad[3], ay = quad[4], az = quad[5], bx = quad[6], by = quad[7], bz = quad[8];
+	const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx;
+	const least = .999 * Math.sqrt(x * x + y * y + z * z);
+	if (Math.abs(x) > least) return x > 0 ? 1 : 0;
+	if (Math.abs(y) > least) return y > 0 ? 3 : 2;
+	return Math.abs(z) > least ? z > 0 ? 5 : 4 : SLANTED;
 }
 
 /** Remembers yes or no for pairs of numbers, without making an object for each: this is asked for every face. */
@@ -125,22 +149,32 @@ class PairCache {
 	#second = new Int32Array(PairCache.#SIZE);
 	#answers = new Uint8Array(PairCache.#SIZE);
 	#count = 0;
+	#pair = [0, 0, 0];
 
-	get(first, second, find) {
+	/** Returns 0 or 1, or -1 when the pair is new. Then `note` takes its answer. */
+	find(first, second) {
 		let at = (Math.imul(first, 40503) ^ Math.imul(second, 30011)) & PairCache.#SIZE - 1;
 		while (this.#first[at] !== -1) {
 			if (this.#first[at] === first && this.#second[at] === second) return this.#answers[at];
 			at = at + 1 & PairCache.#SIZE - 1;
 		}
-		const answer = find() ? 1 : 0;
+		this.#pair[0] = first;
+		this.#pair[1] = second;
+		this.#pair[2] = at;
+		return -1;
+	}
+
+	/** Remembers the answer for the pair that was looked for last, and returns it. */
+	note(answer) {
 		if (this.#count > PairCache.#SIZE * .7) {
 			this.#first.fill(-1);
 			this.#count = 0;
 			return answer;
 		}
+		const [first, second, at] = this.#pair;
 		this.#first[at] = first;
 		this.#second[at] = second;
-		this.#answers[at] = answer;
+		this.#answers[at] = answer ? 1 : 0;
 		this.#count++;
 		return answer;
 	}

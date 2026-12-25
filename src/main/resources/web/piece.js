@@ -12,7 +12,10 @@ export const ROOM = 65534;
 /** Never seen from outside. */
 export const HIDDEN = 65535;
 
-/** Returns every cell of a piece of level 0 to 2, column by column, each from the bottom up. */
+/**
+ * Returns every cell of a piece of level 0 to 2, column by column, each from the bottom up. And the runs of equal cells:
+ * three numbers each, the first cell, the one after the last, and the kind. Most cells are air, which has none.
+ */
 export function readCells(bytes) {
 	let at = 6;
 	// First the low bytes of all numbers, then the high bytes
@@ -32,6 +35,8 @@ export function readCells(bytes) {
 	const places = numbers(all);
 
 	const cells = new Uint16Array(COLUMNS * height); // starts as air
+	const filled = new Uint32Array(all * 3);
+	let used = 0;
 	for (let column = 0, length = 0, place = 0; column < COLUMNS; column++) {
 		let from = column * height;
 		const end = from + height;
@@ -39,11 +44,16 @@ export function readCells(bytes) {
 			// The last run fills what is left of the column
 			const to = left === 1 ? end : from + lengths[length++];
 			const kind = kinds[places[place++]];
-			if (kind !== AIR) for (let i = from; i < to; i++) cells[i] = kind;
+			if (kind !== AIR) {
+				for (let i = from; i < to; i++) cells[i] = kind;
+				filled[used++] = from;
+				filled[used++] = to;
+				filled[used++] = kind;
+			}
 			from = to;
 		}
 	}
-	return { lowest, height, cells };
+	return { lowest, height, cells, filled: filled.subarray(0, used) };
 }
 
 /** Returns the heights and colours of a piece of level 3 to 6, west to east and then north to south. */

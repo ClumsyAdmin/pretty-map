@@ -1,5 +1,6 @@
 // Hears from the server what was built, where players are, and which markers there are.
 import { followMarkers } from './marker-book.js';
+import { wake } from './redraw.js';
 import { roster } from './roster.js';
 
 const LATER = 5000;
@@ -15,6 +16,7 @@ export function listen(city, onChange) {
 		news.addEventListener('players', event => roster.replace(JSON.parse(event.data)));
 		news.addEventListener('moved', event => roster.move(JSON.parse(event.data)));
 		news.addEventListener('markers', event => markers.hear(JSON.parse(event.data)));
+		for (const kind of ['players', 'moved']) news.addEventListener(kind, wake);
 		news.onopen = catchUp;
 		news.onerror = () => {
 			wasBroken = true;

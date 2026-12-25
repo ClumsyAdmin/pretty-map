@@ -1,25 +1,26 @@
 // Fetches the pieces of the city that the picture needs, and keeps them on the graphics chip.
+import { free } from './free.js';
 import { discard, upload } from './graphics.js';
-import { touch } from './redraw.js';
+import { BLOCKS, COARSEST, LAST_CELLS, nameOf, namesAbove, ROUGH, TALLEST, widthOf } from './levels.js';
+import { touch, wake } from './redraw.js';
 import { workers } from './workers.js';
 
-/** Levels up to this one are made of cells, coarser ones of columns. */
-export const LAST_CELLS = 2;
-/** The coarsest level. */
-export const COARSEST = 6;
-/** Real blocks. Their files are those of level 0, where cells would be as large as blocks. */
-export const BLOCKS = -1;
-
-const FILES_AT_ONCE = 20;
+/** Files on their way at the same time, and those among them that are only loaded ahead. */
+const FILES_AT_ONCE = 20, FILES_AHEAD = 6;
 /** Finished pieces go to the graphics chip a few per frame, so that no frame has to wait for a crowd of them. */
 const BYTES_PER_FRAME = 1.5e6, MS_PER_FRAME = 3;
-/** Keep this many pieces; beyond that, those that were not in the picture for so many frames go. */
-const KEPT = 700, FORGET_AFTER = 200;
+const BYTES_PER_FACE = 8;
+/** Faces kept on the graphics chip, in bytes. Beyond that, those go that were not in the picture for the longest time. */
+const KEPT = matchMedia('(pointer: coarse)').matches ? 64e6 : 256e6;
+/** But not those that were seen this many frames ago, and only a few at a time. */
+const FORGET_AFTER = 60, FORGET_AT_ONCE = 8;
+/** Things that stand on roofs. */
+const ABOVE_ROOFS = 16;
 
-/** How many blocks wide a piece is. */
-export const widthOf = level => 64 * 2 ** Math.max(level, 0);
 const fileLevel = level => Math.max(0, level);
 const kindOf = level => level === BLOCKS ? 'near' : level <= LAST_CELLS ? 'cells' : 'far';
+
+const sizeOf = ({ solid, clear }) => ((solid?.count ?? 0) + (clear?.count ?? 0)) * BYTES_PER_FACE;
 
 export class Pieces {
 	#gl;
@@ -27,106 +28,152 @@ export class Pieces {
 	#pieces = new Map();
 	#wanted = new Map();
 	#finished = [];
+	#tops = new Map();
+	#missing = 0;
+	#onTable;
 	#files = 0;
+	#bytes = 0;
+	/** Counts the worlds: what comes for an earlier one is thrown away. */
+	#world = 0;
 	#measured = { bytes: 0, files: 0, fetchMs: 0, unpackMs: 0, meshMs: 0, meshes: 0 };
 	/** Pieces that are on their way. */
 	coming = 0;
 	/** The number of the frame that is being drawn. */
 	frame = 0;
 
-	constructor(gl, city) {
+	/** `onTable` gets what the graphics chip has to know about the shapes of blocks, worked out by a worker. */
+	constructor(gl, city, onTable) {
 		this.#gl = gl;
 		this.#city = city;
+		this.#onTable = onTable;
 		for (const worker of workers) this.#hire(worker);
 	}
 
 	#hire(worker) {
 		worker.files = 0;
-		worker.postMessage({ shapes: this.#city.shapes });
 		worker.onmessage = ({ data }) => {
-			if (!data.done) {
+			if (data.tables) {
+				for (const other of workers) if (other !== worker) other.postMessage({ tables: data.tables });
+				this.#onTable(data);
+			} else if (data.done) {
+				this.#finishFile(worker, data);
+			} else {
 				this.#finished.push(data);
-				return;
+				wake();
 			}
-			worker.files--;
-			this.#files--;
-			this.#measured.files++;
-			this.#measured.bytes += data.size;
-			this.#measured.fetchMs += data.times[0];
-			this.#measured.unpackMs += data.times[1];
-			touch();
 		};
 	}
 
-	/** With the world, so that what is still on its way when another one opens cannot end up in there. */
-	#nameOf(level, x, z) {
-		return `${this.#city.about.id}:${level}/${x}_${z}`;
-	}
-
-	/** Lets go of everything, for another world. */
-	clear() {
-		for (const piece of this.#pieces.values()) this.#drop(piece);
-		this.#pieces.clear();
-		this.#wanted.clear();
+	#finishFile(worker, { size, times }) {
+		worker.files--;
+		this.#files--;
+		this.#measured.files++;
+		this.#measured.bytes += size;
+		this.#measured.fetchMs += times[0];
+		this.#measured.unpackMs += times[1];
+		this.ask();
+		// Something high may have come that nobody knew to be in the picture
+		if (!this.#files) touch();
 	}
 
 	get count() {
 		return this.#pieces.size;
 	}
 
-	get isAsking() {
-		return this.#wanted.size > 0;
+	/** Whether everything in the picture is as fine as it should be. */
+	get isComplete() {
+		return this.#missing === 0;
 	}
 
 	has(level, x, z) {
 		return this.#city.has(fileLevel(level), x, z);
 	}
 
+	/** Returns a piece that somebody asked for before. */
+	find(level, x, z) {
+		return this.#pieces.get(nameOf(level, x, z));
+	}
+
+	/** How high a place reaches, in blocks. Until its pieces were here this is a guess that misses high masts. */
+	topOf(level, x, z) {
+		if (level > LAST_CELLS) return TALLEST;
+		const name = nameOf(level, x, z), width = widthOf(level);
+		if (!this.#tops.has(name)) this.#tops.set(name, this.#city.highestIn(x * width, z * width, width) + ABOVE_ROOFS);
+		return this.#tops.get(name);
+	}
+
+	#noteTop({ level, x, z, lowest, height }) {
+		if (level > LAST_CELLS) return;
+		const top = (lowest + height) * widthOf(level) / 64, name = nameOf(level, x, z);
+		for (const above of [name, ...namesAbove(level, x, z)]) {
+			if (this.#tops.has(above)) this.#tops.set(above, Math.max(this.#tops.get(above), top));
+		}
+	}
+
+	/** Forgets what was wanted. Has to come before the pieces of a new picture are asked for. */
+	startPicture() {
+		this.#forget(false);
+		this.#missing = 0;
+	}
+
+	/** The same for what lies around the picture. That stays wanted while pictures come and go. */
+	startAhead() {
+		this.#forget(true);
+	}
+
+	#forget(isAhead) {
+		for (const piece of this.#wanted.keys()) {
+			if (piece.isAhead === isAhead) this.#wanted.delete(piece);
+		}
+	}
+
 	/** Returns a piece, and notes that it is wanted when it is not here yet. Null when there is nothing at that place. */
-	get(level, x, z, distance) {
-		const id = this.#nameOf(level, x, z);
-		let piece = this.#pieces.get(id);
+	get(level, x, z, distance, isAhead) {
+		let piece = this.find(level, x, z);
 		if (!piece) {
 			if (!this.has(level, x, z)) return null;
-			piece = this.#add(level, x, z);
+			piece = { id: nameOf(level, x, z), level, x, z, state: 'wanted' };
+			this.#pieces.set(piece.id, piece);
 		}
 		piece.used = this.frame;
-		if (piece.state === 'wanted') this.#wanted.set(piece, distance);
-		return piece;
-	}
-
-	#add(level, x, z) {
-		const piece = { id: this.#nameOf(level, x, z), level, x, z, state: 'wanted', used: this.frame };
-		this.#pieces.set(piece.id, piece);
-		return piece;
-	}
-
-	/** Sends for what is wanted: first the rough city, then what is near. */
-	ask() {
-		const worth = (piece, distance) => distance
-			+ (piece.level > LAST_CELLS ? -1e6 : piece.level === BLOCKS ? 60 : 0);
-		const sorted = [...this.#wanted].sort((a, b) => worth(...a) - worth(...b));
-		for (const [{ level, x, z, state }] of sorted) {
-			if (this.#files >= FILES_AT_ONCE) break;
-			if (state === 'wanted') this.#askFile(level, x >> 1, z >> 1);
+		if (piece.state === 'wanted') {
+			piece.isAhead = isAhead;
+			this.#wanted.set(piece, distance);
 		}
-		this.#wanted.clear();
+		if (!isAhead) {
+			piece.isAhead = false;
+			if (piece.state === 'wanted' || piece.state === 'coming') this.#missing++;
+		}
+		return piece;
 	}
 
-	/** Four neighbours always come in one file. */
-	#askFile(level, fileX, fileZ) {
+	/** Sends for what is wanted: first the whole city in a few big strokes, then the rough city, then what is near. */
+	ask() {
+		if (!this.#wanted.size) return;
+		const worth = (piece, distance) => distance
+			+ (piece.level === COARSEST ? -2e6 : piece.level >= ROUGH ? -1e6 : piece.level === BLOCKS ? 60 : 0);
+		const sorted = [...this.#wanted].sort((a, b) => worth(...a) - worth(...b));
+		for (const [piece] of sorted) {
+			if (piece.isAhead && this.#missing) continue;
+			if (this.#files >= (piece.isAhead ? FILES_AHEAD : FILES_AT_ONCE)) break;
+			if (piece.state === 'wanted') this.#askFile(piece);
+		}
+	}
+
+	/** Four neighbours lie in one file. Those that nobody wants now come out of the browser's store later on. */
+	#askFile({ level, x, z }) {
+		const fileX = x >> 1, fileZ = z >> 1;
 		const ids = [0, 1, 2, 3].map(i => {
-			const x = fileX * 2 + (i & 1), z = fileZ * 2 + (i >> 1);
-			if (!this.has(level, x, z)) return null;
-			const piece = this.#pieces.get(this.#nameOf(level, x, z)) ?? this.#add(level, x, z);
-			if (piece.state !== 'wanted') return null;
+			const piece = this.find(level, fileX * 2 + (i & 1), fileZ * 2 + (i >> 1));
+			if (!this.#wanted.delete(piece)) return null;
 			piece.state = 'coming';
 			return piece.id;
 		});
 		this.#send(level, fileX, fileZ, ids);
 	}
 
-	#send(level, fileX, fileZ, ids) {
+	#send(level, fileX, fileZ, names) {
+		const ids = names.map(name => name && `${this.#world} ${name}`);
 		const worker = workers.reduce((a, b) => a.files <= b.files ? a : b);
 		worker.files++;
 		this.#files++;
@@ -147,10 +194,11 @@ export class Pieces {
 
 	#take(mesh) {
 		this.coming--;
-		const piece = this.#pieces.get(mesh.id);
-		if (!piece) return;
+		const [world, name] = mesh.id.split(' '), piece = this.#pieces.get(name);
+		if (!piece || +world !== this.#world) return;
 		if (mesh.error) {
 			piece.state = 'none';
+			touch();
 			return;
 		}
 		this.#measured.meshMs += mesh.ms;
@@ -158,31 +206,46 @@ export class Pieces {
 		this.#drop(piece);
 		piece.solid = upload(this.#gl, mesh.solid);
 		piece.clear = upload(this.#gl, mesh.clear);
+		free(mesh.solid, mesh.clear);
+		this.#bytes += sizeOf(piece);
 		piece.parts = mesh.parts;
 		piece.lowest = mesh.lo;
 		piece.height = mesh.h;
 		piece.state = 'here';
-		touch();
+		this.#noteTop(piece);
+		if (!piece.isAhead) touch();
 	}
 
 	#drop(piece) {
+		this.#bytes -= sizeOf(piece);
 		discard(this.#gl, piece.solid);
 		discard(this.#gl, piece.clear);
 	}
 
 	/** Lets go of what was not seen for a while. */
 	tidy() {
-		if (this.#pieces.size <= KEPT) return;
-		for (const piece of this.#pieces.values()) {
-			if (piece.state === 'here' && piece.used < this.frame - FORGET_AFTER) {
-				this.#drop(piece);
-				this.#pieces.delete(piece.id);
-			}
+		if (this.#bytes <= KEPT || this.frame % FORGET_AT_ONCE) return;
+		const old = [...this.#pieces.values()].filter(piece => piece.state === 'here' && piece.used < this.frame - FORGET_AFTER);
+		for (const piece of old.sort((a, b) => a.used - b.used).slice(0, FORGET_AT_ONCE)) {
+			this.#drop(piece);
+			this.#pieces.delete(piece.id);
 		}
 	}
 
-	showShapes() {
-		for (const worker of workers) worker.postMessage({ shapes: this.#city.shapes });
+	/** Lets go of everything, for another world. */
+	clear() {
+		for (const piece of this.#pieces.values()) this.#drop(piece);
+		this.#pieces.clear();
+		this.#tops.clear();
+		this.#wanted.clear();
+		this.#missing = 0;
+		this.#world++;
+	}
+
+	/** Hands the packed shapes to one worker, who reads them for all. Until then, those who have to mesh real blocks wait. */
+	showShapes(packed) {
+		for (const worker of workers) worker.postMessage({ expectShapes: true });
+		workers[0].postMessage({ shapes: packed });
 	}
 
 	/** Somebody built something: fetches the changed files again. The old pieces stay until the new ones are here. */
@@ -191,7 +254,7 @@ export class Pieces {
 			this.#city.note(file);
 			const [fileLevel, fileX, fileZ] = file, level = fileLevel || BLOCKS;
 			const ids = [0, 1, 2, 3].map(i => {
-				const x = fileX * 2 + (i & 1), z = fileZ * 2 + (i >> 1), piece = this.#pieces.get(this.#nameOf(level, x, z));
+				const x = fileX * 2 + (i & 1), z = fileZ * 2 + (i >> 1), piece = this.#pieces.get(nameOf(level, x, z));
 				if (!piece) return null;
 				if (!this.has(level, x, z)) {
 					this.#drop(piece);
@@ -207,6 +270,6 @@ export class Pieces {
 	get measured() {
 		const { bytes, files, fetchMs, unpackMs, meshMs, meshes } = this.#measured;
 		return { bytes, files, fetchMs: Math.round(fetchMs / files), unpackMs: Math.round(unpackMs / files),
-			buildMs: Math.round(meshMs / meshes), pieces: meshes, coming: this.coming, open: this.#files };
+			buildMs: Math.round(meshMs / meshes), pieces: meshes, coming: this.coming, open: this.#files, onChip: this.#bytes };
 	}
 }

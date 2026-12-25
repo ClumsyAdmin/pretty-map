@@ -1,0 +1,26 @@
+// The levels of the map, from real blocks to the whole city. docs/map-format.md describes them.
+
+/** Real blocks. Their files are those of level 0, where cells would be as large as blocks. */
+export const BLOCKS = -1;
+/** Levels up to this one are made of cells, coarser ones of columns. */
+export const LAST_CELLS = 2;
+/** The rough city: loaded first everywhere, it stands in for finer levels until they are here. */
+export const ROUGH = 3;
+export const COARSEST = 6;
+/** Nothing in the world is higher than this many blocks. */
+export const TALLEST = 384;
+
+/** How many blocks wide a piece is. */
+export const widthOf = level => 64 * 2 ** Math.max(level, 0);
+/** The level of the four pieces that cover one of this level. */
+export const finerThan = level => level === 1 ? BLOCKS : level - 1;
+export const nameOf = (level, x, z) => `${level}/${x}_${z}`;
+
+/** The names of all coarser pieces that cover this one. */
+export function namesAbove(level, x, z) {
+	const names = [], finest = Math.max(level, 0);
+	for (let coarser = finest + 1; coarser <= COARSEST; coarser++) {
+		names.push(nameOf(coarser, x >> coarser - finest, z >> coarser - finest));
+	}
+	return names;
+}

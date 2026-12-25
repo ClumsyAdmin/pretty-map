@@ -1,14 +1,15 @@
 // The 3D view of the city. Puts the parts together and draws a picture whenever something changed.
 import { Camera } from './camera.js';
-import { Chooser, Fader } from './choose.js';
+import { Chooser } from './choose.js';
 import { City } from './city.js';
 import { Controls } from './controls.js';
+import { Fader } from './fade.js';
 import { follow } from './follow.js';
 import { openGraphics, reopenWhenLost } from './graphics.js';
 import { listen } from './news.js';
 import { Painter } from './painter.js';
 import { Pieces } from './pieces.js';
-import { redraw, touch } from './redraw.js';
+import { redraw, run, touch, wake } from './redraw.js';
 import { Sharpness } from './sharpness.js';
 import { addressOf, listWorlds, LOOKS, readAddress } from './worlds.js';
 
@@ -19,6 +20,8 @@ const gl = openGraphics(canvas);
 const PLACE = ['x', 'z', 'd', 'p', 'r'];
 /** Sharper than two pixels per point nobody can see. */
 const measuring = { density: 2 };
+/** While the picture moves: every so many frames. */
+const LOOK_AHEAD_EVERY = 8;
 
 let hasDrawn = false;
 reopenWhenLost(canvas, () => {
@@ -28,7 +31,7 @@ reopenWhenLost(canvas, () => {
 const city = await City.load();
 const camera = new Camera(city);
 const painter = new Painter(gl, city);
-const pieces = new Pieces(gl, city);
+const pieces = new Pieces(gl, city, showTable);
 const chooser = new Chooser(pieces, camera, city);
 const fader = new Fader(camera);
 const sharpness = new Sharpness();
@@ -105,9 +108,19 @@ function takeBack() {
 }
 
 async function takeShapes(version) {
-	if (!await city.refresh(version)) return;
-	painter.showShapes();
-	pieces.showShapes();
+	if (await city.refresh(version)) await sendShapes();
+}
+
+async function sendShapes() {
+	const [shapes] = await city.shapes;
+	pieces.showShapes(shapes);
+}
+
+/** A worker has read the shapes. */
+async function showTable({ table, tints }) {
+	const [, pictures] = await city.shapes;
+	painter.showShapes(table, tints, pictures);
+	touch();
 }
 
 async function renew({ shapes, files }) {
@@ -120,10 +133,10 @@ async function renew({ shapes, files }) {
 	touch();
 }
 
-let last = 0, scriptMs = 0, isHeld = false;
+let last = 0, scriptMs = 0, hasLookedAhead = false;
 
 function frame(now) {
-	if (!isHeld) requestAnimationFrame(frame);
+	if (app) wake();
 	app?.before(now);
 	const dt = Math.min(50, now - last);
 	last = now;
@@ -132,8 +145,9 @@ function frame(now) {
 	camera.stand(dt);
 	pieces.unpack();
 	fitCanvas();
-	if (!redraw.isNeeded && !pieces.coming) {
+	if (!redraw.isNeeded) {
 		sharpness.rest(now);
+		if (!hasLookedAhead) lookAhead();
 		return;
 	}
 	redraw.isNeeded = false;
@@ -144,10 +158,12 @@ function frame(now) {
 function draw(dt, now) {
 	pieces.frame++;
 	camera.aim(canvas.width, canvas.height);
-	const chosen = chooser.choose(sharpness.value);
+	pieces.startPicture();
+	const chosen = chooser.choose(sharpness.detail);
 	const items = fader.blend(chosen, dt, pieces.frame);
-	if (pieces.frame % 8 === 0 && !pieces.isAsking) chooser.lookAhead(sharpness.value);
 	pieces.ask();
+	hasLookedAhead = false;
+	if (pieces.frame % LOOK_AHEAD_EVERY === 0) lookAhead();
 	const near = painter.draw(items, camera);
 	window.view.overlay?.draw(camera, dt);
 	hasDrawn = true;
@@ -155,12 +171,21 @@ function draw(dt, now) {
 	sharpness.count(now, pieces.coming > 0);
 	app?.drawn(camera.matrix, camera.eye);
 	window.onframe?.(camera.matrix, camera.eye, now);
-	window.stats = { fps: sharpness.framesPerSecond, sharp: sharpness.value, faces: painter.faces, busy: pieces.coming,
+	window.stats = { fps: sharpness.framesPerSecond, sharp: sharpness.detail.blocks, faces: painter.faces, busy: pieces.coming,
 		near, tiles: pieces.count, bytes: pieces.measured.bytes };
 }
 
+/** Sends for what lies around the picture, once the picture itself is complete. */
+function lookAhead() {
+	if (!pieces.isComplete) return;
+	pieces.startAhead();
+	chooser.lookAhead(sharpness.detail);
+	pieces.ask();
+	hasLookedAhead = true;
+}
+
 function fitCanvas() {
-	const density = Math.min(devicePixelRatio, measuring.density);
+	const density = Math.min(devicePixelRatio, measuring.density, sharpness.detail.density);
 	const width = canvas.clientWidth * density | 0, height = canvas.clientHeight * density | 0;
 	if (canvas.width === width && canvas.height === height) return;
 	canvas.width = width;
@@ -171,7 +196,6 @@ function fitCanvas() {
 /** For measuring: draws frames as fast as it can, waiting for the graphics chip each time. Returns ms per frame. */
 function bench(count = 30) {
 	const pixel = new Uint8Array(4), times = [];
-	isHeld = true;
 	for (let i = 0; i < count + 3; i++) {
 		camera.r += .3;
 		touch();
@@ -181,7 +205,6 @@ function bench(count = 30) {
 		gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
 		if (i > 2) times.push([performance.now() - start, script]);
 	}
-	isHeld = false;
 	const [ms, script] = times.sort((a, b) => a[0] - b[0])[count >> 1];
 	return { ms: +ms.toFixed(1), script: +script.toFixed(1), faces: painter.faces };
 }
@@ -203,12 +226,14 @@ window.view = {
 	heightAt: (x, z, plane) => city.heightAt(x, z, plane),
 	eye: () => camera.eye,
 	busy: () => pieces.coming,
+	isComplete: () => pieces.isComplete,
 	faces: () => painter.faces,
 	script: () => scriptMs,
 	load: () => pieces.measured,
 	get matrix() { return camera.matrix; },
 	set sharp(value) { sharpness.fix(value); },
 };
+sendShapes();
 open();
 if (!app) {
 	addEventListener('hashchange', () => {
@@ -217,4 +242,4 @@ if (!app) {
 		enter(world.id, place);
 	});
 }
-requestAnimationFrame(frame);
+run(frame);
