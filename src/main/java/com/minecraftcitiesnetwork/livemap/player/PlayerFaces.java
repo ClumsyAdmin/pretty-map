@@ -15,8 +15,13 @@ public final class PlayerFaces {
     /** Plugins can change a skin while somebody plays, so profiles are read again after this many ticks. */
     private static final int LOOK_AGAIN = 1200;
 
+    /** So many profiles are read in one tick at most, as a full server would feel it when the first page opens. */
+    private static final int AT_ONCE = 10;
+
     private final FaceStore store;
     private final Map<Player, Look> looks = new WeakHashMap<>();
+    private int tick;
+    private int readInTick;
 
     /** What a player's profile said, and at which tick to read it again. */
     private record Look(@Nullable String texture, int until) {
@@ -30,12 +35,20 @@ public final class PlayerFaces {
     @NotNull String of(@NotNull Player player) {
         int now = Bukkit.getCurrentTick();
         Look look = this.looks.get(player);
-        if (look == null || now >= look.until) {
+        if ((look == null || now >= look.until) && mayRead(now)) {
             // The first round is shorter by a different time for everybody, so not all are read in the same tick
             int wait = look == null ? Math.floorMod(player.getUniqueId().hashCode(), LOOK_AGAIN) : LOOK_AGAIN;
             look = new Look(FaceStore.textureIn(player.getPlayerProfile().getTextures().getSkin()), now + wait);
             this.looks.put(player, look);
         }
-        return look.texture == null ? "" : Objects.requireNonNullElse(this.store.keyOf(look.texture), "");
+        return look == null || look.texture == null ? "" : Objects.requireNonNullElse(this.store.keyOf(look.texture), "");
+    }
+
+    private boolean mayRead(int now) {
+        if (now != this.tick) {
+            this.tick = now;
+            this.readInTick = 0;
+        }
+        return this.readInTick++ < AT_ONCE;
     }
 }

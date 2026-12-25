@@ -17,7 +17,8 @@ final class PlayerNews {
 
     void tell(@NotNull List<Spot> now) {
         List<Spot> before = this.last;
-        this.last = List.copyOf(now);
+        List<Spot> copy = List.copyOf(now);
+        this.last = copy;
         if (!isSameGroup(before, now)) {
             this.feed.sendPlayers(everybody(now));
             return;
@@ -31,7 +32,7 @@ final class PlayerNews {
             }
         }
         if (!moved.isEmpty()) {
-            this.feed.sendMoves(moved.toString(), everybody(now));
+            this.feed.sendMoves(moved.toString(), () -> everybody(copy));
         }
     }
 

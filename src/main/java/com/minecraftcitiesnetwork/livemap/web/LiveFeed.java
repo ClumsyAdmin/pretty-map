@@ -4,6 +4,7 @@ import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -11,22 +12,26 @@ import org.jetbrains.annotations.Nullable;
 public final class LiveFeed {
 
     static final String END = "";
-    private static final String NOBODY = "[]";
+    private static final Supplier<String> NOBODY = () -> "[]";
     private static final int WAITING = 64;
     private static final int MOST_PAGES = 2000;
 
     private final Set<BlockingQueue<String>> pages = ConcurrentHashMap.newKeySet();
-    /** The list as it is now. Guarded by this, so a new page misses no move after it. */
-    private String players = NOBODY;
+    /** Writes the list as it is now, for new pages. Guarded by this, so a new page misses no move after it. */
+    private Supplier<String> players = NOBODY;
 
     /** Who is on the map now, for every page. */
     public synchronized void sendPlayers(@NotNull String everybody) {
-        this.players = everybody;
+        this.players = () -> everybody;
         send("players", everybody);
     }
 
-    /** Only the players who moved, by their place in the list that pages already have. New pages get everybody. */
-    public synchronized void sendMoves(@NotNull String moved, @NotNull String everybody) {
+    /**
+     * Only the players who moved, by their place in the list that pages already have.
+     *
+     * @param everybody writes the whole list. It is only asked when a new page comes, on that page's thread
+     */
+    public synchronized void sendMoves(@NotNull String moved, @NotNull Supplier<String> everybody) {
         this.players = everybody;
         send("moved", moved);
     }
@@ -67,7 +72,7 @@ public final class LiveFeed {
         }
         BlockingQueue<String> page = new ArrayBlockingQueue<>(WAITING);
         // Also when nobody is there: a page that comes back may still show players from before
-        page.add(message("players", this.players));
+        page.add(message("players", this.players.get()));
         this.pages.add(page);
         return page;
     }

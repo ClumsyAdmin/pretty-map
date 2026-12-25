@@ -133,8 +133,8 @@ const wake = () => {
 	waiting ||= requestAnimationFrame(glide);
 };
 
-function signAt(event) {
-	const slack = event.pointerType === 'touch' ? NEAR_FINGER : NEAR_MOUSE;
+function signAt(event, isFinger) {
+	const slack = isFinger ? NEAR_FINGER : NEAR_MOUSE;
 	let nearest, least = slack;
 	for (const sign of signs) {
 		if (sign.shows === GONE) continue;
@@ -147,17 +147,19 @@ function signAt(event) {
 
 // The names lie over the map but let everything through, so that dragging and zooming work on top of them too
 function listenForClicks(canvas) {
-	let down = [0, 0];
+	// Safari does not say with a click whether it was a finger
+	let down = [0, 0], isFinger = false;
 	canvas.addEventListener('pointerdown', event => {
 		down = [event.clientX, event.clientY];
+		isFinger = event.pointerType === 'touch';
 	});
 	canvas.addEventListener('click', event => {
 		if (Math.hypot(event.clientX - down[0], event.clientY - down[1]) > STILL) return;
-		const sign = signAt(event);
+		const sign = signAt(event, isFinger);
 		if (sign) follow.toggle(sign.player.id);
 	});
 	canvas.addEventListener('pointermove', event => {
-		if (!event.buttons) canvas.classList.toggle('on-name', signAt(event) !== undefined);
+		if (!event.buttons) canvas.classList.toggle('on-name', signAt(event, false) !== undefined);
 	});
 }
 
