@@ -1,6 +1,6 @@
 // Finds what was clicked: first points, then lines, then areas, the smallest first.
 const ZERO = 64, NEAR = .3;
-const PLACES = { fill: 10, line: 14 };
+const LINE = 14;
 
 /** All markers under a point of the screen, the best first. `slack` is how far off a finger or mouse may be. */
 export function pick(x, y, slack, { signs, shapes, camera, middle, canvas }) {
@@ -10,13 +10,13 @@ export function pick(x, y, slack, { signs, shapes, camera, middle, canvas }) {
 	const ray = rayThrough(camera, x / width * 2 - 1, 1 - y / height * 2, width / height);
 	const lines = [], areas = [];
 	for (const marker of shapes) {
-		const { shape: { reach: [cx, cy, cz, r], lines: parts, fills }, line, nearest = 0, farthest = Infinity } = marker;
+		const { shape: { reach: [cx, cy, cz, r], lines: parts, corners, order }, line, nearest = 0, farthest = Infinity } = marker;
 		const far = Math.max(0, Math.hypot(cx + at[0], cy + at[1], cz + at[2]) - r) * lens;
 		if (far < nearest || far > farthest) continue;
 		if (line) {
 			const off = distanceToLine(parts, at, camera.matrix, x, y, width, height) - (marker.width ?? 0) / 2;
 			if (off <= slack) lines.push([marker, off]);
-		} else if (isHit(fills, at, ray)) {
+		} else if (isHit(corners, order, at, ray)) {
 			areas.push([marker, r]);
 		}
 	}
@@ -36,7 +36,7 @@ function distanceToLine(parts, at, m, x, y, width, height) {
 	const project = (i, axis) => m[axis] * (parts[i] + at[0]) + m[axis + 4] * (parts[i + 1] + at[1])
 		+ m[axis + 8] * (parts[i + 2] + at[2]) + m[axis + 12];
 	let least = Infinity;
-	for (let i = 0; i < parts.length; i += PLACES.line) {
+	for (let i = 0; i < parts.length; i += LINE) {
 		let a = [0, 1, 3].map(axis => project(i, axis)), b = [0, 1, 3].map(axis => project(i + 3, axis));
 		if (a[2] < NEAR && b[2] < NEAR) continue;
 		const cut = (from, to) => from.map((value, k) => value + (to[k] - value) * (NEAR - from[2]) / (to[2] - from[2]));
@@ -51,13 +51,12 @@ function distanceToLine(parts, at, m, x, y, width, height) {
 }
 
 /** Whether a ray from the eye goes through any of the triangles. */
-function isHit(fills, at, [rx, ry, rz]) {
-	const step = PLACES.fill;
-	for (let i = 0; i < fills.length; i += step * 3) {
-		const ax = fills[i] + at[0], ay = fills[i + 1] + at[1], az = fills[i + 2] + at[2];
-		const ux = fills[i + step] + at[0] - ax, uy = fills[i + step + 1] + at[1] - ay, uz = fills[i + step + 2] + at[2] - az;
-		const vx = fills[i + step * 2] + at[0] - ax, vy = fills[i + step * 2 + 1] + at[1] - ay;
-		const vz = fills[i + step * 2 + 2] + at[2] - az;
+function isHit(corners, order, at, [rx, ry, rz]) {
+	for (let i = 0; i < order.length; i += 3) {
+		const a = order[i] * 3, b = order[i + 1] * 3, c = order[i + 2] * 3;
+		const ax = corners[a] + at[0], ay = corners[a + 1] + at[1], az = corners[a + 2] + at[2];
+		const ux = corners[b] + at[0] - ax, uy = corners[b + 1] + at[1] - ay, uz = corners[b + 2] + at[2] - az;
+		const vx = corners[c] + at[0] - ax, vy = corners[c + 1] + at[1] - ay, vz = corners[c + 2] + at[2] - az;
 		const px = ry * vz - rz * vy, py = rz * vx - rx * vz, pz = rx * vy - ry * vx;
 		const size = ux * px + uy * py + uz * pz;
 		if (Math.abs(size) < 1e-9) continue;

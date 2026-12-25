@@ -2,8 +2,6 @@
 import { layOnGround } from './marker-ground.js';
 import { triangles } from './triangles.js';
 
-/** Numbers for each corner of a triangle: place 3, colour 1, reach 4, limits 2. */
-export const FILL = 10;
 /** Numbers for each piece of line: from 3, to 3, colour 1, width 1, reach 4, limits 2. */
 export const LINE = 14;
 const ANY_DISTANCE = 1e9;
@@ -33,6 +31,9 @@ function take() {
 }
 
 /**
+ * Returns `corners`, three numbers each, and the `order` in which they make triangles; `lines`; `reach`, the ball around
+ * it; and `about`, what every corner has to know as well: colour 1, reach 4, limits 2.
+ *
  * All places are counted from the middle of the world, as the graphics chip has few digits.
  *
  * @param groundAt tells how high the ground is at x and z, for areas that lie on it
@@ -40,18 +41,15 @@ function take() {
 export function buildShape(marker, middle, groundAt) {
 	const parts = partsOf(marker, middle, groundAt);
 	const reach = reachOf(parts.lines), end = [...reach, marker.nearest ?? 0, marker.farthest ?? ANY_DISTANCE];
-	for (const corner of parts.fills) {
-		write(...corner);
-		writeColour(marker.fill, marker.opacity);
-		write(...end);
-	}
-	const fills = take();
+	writeColour(marker.fill, marker.opacity);
+	write(...end);
+	const about = take();
 	for (const [from, to] of marker.width ? parts.lines : []) {
 		write(...from, ...to);
 		writeColour(marker.colour, 1);
 		write(marker.width, ...end);
 	}
-	return { fills, lines: take(), reach };
+	return { corners: Float32Array.from(parts.corners.flat()), order: Uint32Array.from(parts.order), about, lines: take(), reach };
 }
 
 function partsOf(marker, middle, groundAt) {
@@ -60,12 +58,23 @@ function partsOf(marker, middle, groundAt) {
 	return layOnGround(areaParts({ ...marker, heights: [0, 0] }, middle), (x, z) => groundAt(x + middle[0], z + middle[1]));
 }
 
+/** Notes every place once, however many triangles meet there. */
+function share(places) {
+	const corners = [], numbers = new Map();
+	const order = places.map(place => {
+		const key = place.join();
+		if (!numbers.has(key)) numbers.set(key, corners.push(place) - 1);
+		return numbers.get(key);
+	});
+	return { corners, order };
+}
+
 function lineParts(numbers, [middleX, middleZ]) {
 	const points = [];
 	for (let i = 0; i < numbers.length; i += 3) {
 		points.push([numbers[i] - middleX, numbers[i + 1], numbers[i + 2] - middleZ]);
 	}
-	return { fills: [], lines: points.slice(1).map((point, i) => [points[i], point]) };
+	return { corners: [], order: [], lines: points.slice(1).map((point, i) => [points[i], point]) };
 }
 
 function areaParts({ area, circle, heights: [from, to] }, [middleX, middleZ]) {
@@ -83,7 +92,7 @@ function areaParts({ area, circle, heights: [from, to] }, [middleX, middleZ]) {
 			if (!circle) lines.push([bottom(a), top(a)]);
 		});
 	}
-	return { fills, lines };
+	return { ...share(fills), lines };
 }
 
 const pairs = numbers => numbers.reduce((all, n, i) => {

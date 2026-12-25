@@ -19,6 +19,8 @@ const MOUSE = 4, FINGER = 12;
 const { canvas, gl } = view;
 const painter = new MarkerPainter(gl), signs = new Signs(gl);
 const card = new Card(), part = document.querySelector('#card');
+/** Ids of layers whose lines and areas have to be made before they can be seen. */
+const unmade = new Set();
 let shownLayers = [], camera, hand, lastClick;
 
 const middle = () => view.about.middle;
@@ -32,7 +34,7 @@ function take(changes) {
 	for (const [id, haveShapes] of changes ?? [...book.layers.keys()].map(id => [id, true])) {
 		const layer = book.layers.get(id);
 		if (!layer) painter.drop(id);
-		else if (haveShapes) painter.take(layer, middle(), groundAt);
+		else if (haveShapes) unmade.add(id);
 	}
 	listLayers(book.layers.values(), showLayers);
 	showLayers();
@@ -40,6 +42,7 @@ function take(changes) {
 
 function showLayers() {
 	shownLayers = [...book.layers.values()].filter(isShown).sort((a, b) => a.order - b.order);
+	for (const layer of shownLayers) if (unmade.delete(layer.id)) painter.take(layer, middle(), groundAt);
 	signs.take(shownLayers.flatMap(({ markers }) => [...markers.values()].filter(({ point }) => point)));
 	refreshCard();
 	touch();

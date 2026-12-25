@@ -5,25 +5,47 @@ const SPOT = 8;
 /** Above the ground, as heights are only known roughly. */
 const LIFT = 1.5;
 
-/** @param parts corners of triangles, and pieces of line, as marker-shapes.js makes them */
-export function layOnGround({ fills, lines }, groundAt) {
-	const lift = ([x, , z]) => [x, between(groundAt, x, z) + LIFT, z], small = [];
-	for (let i = 0; i < fills.length; i += 3) cut(fills[i], fills[i + 1], fills[i + 2], small);
-	return { fills: small.map(lift), lines: lines.flatMap(split).map(ends => ends.map(lift)) };
+/** @param parts corners, the order in which they make triangles, and pieces of line, as marker-shapes.js makes them */
+export function layOnGround({ corners, order, lines }, groundAt) {
+	const lift = ([x, , z]) => [x, between(groundAt, x, z) + LIFT, z], cutter = new Cutter(corners);
+	for (let i = 0; i < order.length; i += 3) cutter.cut(order[i], order[i + 1], order[i + 2]);
+	return { corners: cutter.corners.map(lift), order: cutter.order, lines: lines.flatMap(split).map(ends => ends.map(lift)) };
 }
 
 const lengthOf = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 const halfway = (a, b) => [(a[0] + b[0]) / 2, 0, (a[2] + b[2]) / 2];
 
-/** Halves the longest side until all are short. Triangles side by side halve the side they share at the same place. */
-function cut(a, b, c, out) {
-	const ab = lengthOf(a, b), bc = lengthOf(b, c), ca = lengthOf(c, a), longest = Math.max(ab, bc, ca);
-	if (longest <= SPOT) return void out.push(a, b, c);
-	// The first side comes first: with two longest sides the triangle would be turned round forever
-	if (longest !== ab) return longest === bc ? cut(b, c, a, out) : cut(c, a, b, out);
-	const middle = halfway(a, b);
-	cut(a, middle, c, out);
-	cut(middle, b, c, out);
+/** Halves the longest side of triangles until all are short. Those side by side share the corners between them. */
+class Cutter {
+	order = [];
+	/** The corner halfway between two others, by the numbers of both. */
+	#halves = new Map();
+
+	constructor(corners) {
+		this.corners = [...corners];
+	}
+
+	cut(a, b, c) {
+		const [placeA, placeB, placeC] = [a, b, c].map(i => this.corners[i]);
+		const ab = lengthOf(placeA, placeB), bc = lengthOf(placeB, placeC), ca = lengthOf(placeC, placeA);
+		const longest = Math.max(ab, bc, ca);
+		if (longest <= SPOT) return void this.order.push(a, b, c);
+		// The first side comes first: with two longest sides the triangle would be turned round forever
+		if (longest !== ab) return longest === bc ? this.cut(b, c, a) : this.cut(c, a, b);
+		const middle = this.#half(a, b);
+		this.cut(a, middle, c);
+		this.cut(middle, b, c);
+	}
+
+	#half(a, b) {
+		const key = Math.min(a, b) * 2 ** 26 + Math.max(a, b);
+		let half = this.#halves.get(key);
+		if (half === undefined) {
+			half = this.corners.push(halfway(this.corners[a], this.corners[b])) - 1;
+			this.#halves.set(key, half);
+		}
+		return half;
+	}
 }
 
 function split([a, b]) {

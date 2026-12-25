@@ -236,13 +236,13 @@ button[aria-expanded=true],
 	overflow-wrap: anywhere;
 }
 
-#card strong,
-#card p {
+#card > strong,
+#card > p {
 	margin: 0;
 	padding: 8px 14px;
 }
 
-#card strong + p:not([hidden]) {
+#card > strong + p:not([hidden]) {
 	padding-top: 0;
 }
 

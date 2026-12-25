@@ -1,7 +1,7 @@
 // Draws the markers into the picture of the city, so that buildings can stand before them.
 import { makeProgram } from './graphics.js';
 import { FILLS, LINES, SIGNS } from './marker-shaders.js';
-import { buildShape, FILL, LINE } from './marker-shapes.js';
+import { buildShape, LINE } from './marker-shapes.js';
 
 const BYTES = 4, HEIGHT_OF_ZERO = 64;
 /** Enough against flicker on walls, and from far away against the coarse shapes of buildings. */
@@ -13,10 +13,15 @@ const CHOSEN = 3;
 /** The numbers of a point: place 3, box 4, place in the sheet 4, how visible 1. */
 export const SIGN = 12;
 
+/** The numbers of a corner: place 3, and what marker-shapes.js tells about the shape 7. */
+const FILL = 10;
+
 /** Where the numbers go: [location, how many, offset, whether it is a colour]. */
 const FILL_PARTS = [[0, 3, 0], [1, 4, 3, true], [5, 4, 4], [6, 2, 8]];
 const LINE_PARTS = [[0, 3, 0], [1, 3, 3], [2, 4, 6, true], [3, 1, 7], [5, 4, 8], [6, 2, 12]];
 const SIGN_PARTS = [[0, 3, 0], [1, 4, 3], [2, 4, 7], [3, 1, 11]];
+
+const sum = (shapes, name) => shapes.reduce((all, shape) => all + shape[name].length, 0);
 
 export class MarkerPainter {
 	#gl;
@@ -51,10 +56,10 @@ export class MarkerPainter {
 		return { layout, buffer, size, count: 0 };
 	}
 
-	#fill(list, numbers, count, usage) {
+	#fill(list, numbers, count, usage, length = list.order ? numbers.length : count * list.size) {
 		const gl = this.#gl;
 		gl.bindBuffer(gl.ARRAY_BUFFER, list.buffer);
-		gl.bufferData(gl.ARRAY_BUFFER, numbers, usage, 0, count * list.size);
+		gl.bufferData(gl.ARRAY_BUFFER, numbers, usage, 0, length);
 		list.count = count;
 	}
 
@@ -68,25 +73,45 @@ export class MarkerPainter {
 		let lists = this.#layers.get(id);
 		if (!lists) {
 			lists = { fills: this.#list(FILL, FILL_PARTS, 0), lines: this.#list(LINE, LINE_PARTS, 1) };
+			lists.fills.order = this.#gl.createBuffer();
 			this.#layers.set(id, lists);
 		}
-		for (const name of ['fills', 'lines']) {
-			const all = new Float32Array(shapes.reduce((sum, shape) => sum + shape[name].length, 0));
-			let next = 0;
-			for (const shape of shapes) {
-				all.set(shape[name], next);
-				next += shape[name].length;
-			}
-			this.#fill(lists[name], all, all.length / lists[name].size, this.#gl.STATIC_DRAW);
+		this.#takeFills(lists.fills, shapes);
+		const lines = new Float32Array(sum(shapes, 'lines'));
+		let next = 0;
+		for (const shape of shapes) {
+			lines.set(shape.lines, next);
+			next += shape.lines.length;
 		}
+		this.#fill(lists.lines, lines, lines.length / LINE, this.#gl.STATIC_DRAW);
+	}
+
+	#takeFills(list, shapes) {
+		const gl = this.#gl, all = new Float32Array(sum(shapes, 'corners') / 3 * FILL), order = new Uint32Array(sum(shapes, 'order'));
+		let corner = 0, next = 0;
+		for (const shape of shapes) {
+			for (const number of shape.order) order[next++] = corner + number;
+			for (let i = 0; i < shape.corners.length; i += 3, corner++) {
+				all[corner * FILL] = shape.corners[i];
+				all[corner * FILL + 1] = shape.corners[i + 1];
+				all[corner * FILL + 2] = shape.corners[i + 2];
+				all.set(shape.about, corner * FILL + 3);
+			}
+		}
+		this.#fill(list, all, order.length, gl.STATIC_DRAW);
+		gl.bindVertexArray(list.layout);
+		gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, list.order);
+		gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, order, gl.STATIC_DRAW);
+		gl.bindVertexArray(null);
 	}
 
 	drop(id) {
 		const lists = this.#layers.get(id);
 		this.#layers.delete(id);
-		for (const { layout, buffer } of Object.values(lists ?? {})) {
+		for (const { layout, buffer, order } of Object.values(lists ?? {})) {
 			this.#gl.deleteVertexArray(layout);
 			this.#gl.deleteBuffer(buffer);
+			if (order) this.#gl.deleteBuffer(order);
 		}
 	}
 
@@ -112,7 +137,7 @@ export class MarkerPainter {
 		this.#use(this.#fills, common);
 		for (const { fills } of lists) {
 			gl.bindVertexArray(fills.layout);
-			gl.drawArrays(gl.TRIANGLES, 0, fills.count);
+			gl.drawElements(gl.TRIANGLES, fills.count, gl.UNSIGNED_INT, 0);
 		}
 		const lines = lists.map(list => list.lines);
 		this.#drawTwice(this.#lines, common, lines, LINES_BEHIND);
