@@ -41,19 +41,19 @@ final class Steps<K> {
     private Asked lastAsked;
     private byte[] lastAnswer;
 
-    /** Notes that a file went from one version to another. */
-    void add(@NotNull K key, long from, long to, byte @NotNull [] old, byte @NotNull [] now) {
+    /** Notes that a file went from one version to another. Both contents end at their limit. */
+    void add(@NotNull K key, long from, long to, @NotNull ByteBuffer old, @NotNull ByteBuffer now) {
         CRC32 sum = new CRC32();
-        sum.update(now);
+        sum.update(now.array(), 0, now.limit());
         byte[] difference = Difference.between(old, now);
         synchronized (this) {
             List<Step> steps = this.files.computeIfAbsent(key, name -> new ArrayList<>());
             if (!steps.isEmpty() && steps.getLast().to != from) {
                 forget(steps);
             }
-            steps.add(new Step(from, to, now.length, (int) sum.getValue(), difference));
+            steps.add(new Step(from, to, now.limit(), (int) sum.getValue(), difference));
             this.bytes += difference.length;
-            while (!steps.isEmpty() && steps.stream().mapToInt(step -> step.difference.length).sum() > now.length / WORTH) {
+            while (!steps.isEmpty() && steps.stream().mapToInt(step -> step.difference.length).sum() > now.limit() / WORTH) {
                 this.bytes -= steps.removeFirst().difference.length;
             }
             Iterator<List<Step>> oldest = this.files.values().iterator();

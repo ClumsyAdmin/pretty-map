@@ -171,7 +171,7 @@ public final class MapWorker implements Runnable {
         if (this.builder == null) {
             this.builder = new PatchBuilder(this.shapes);
         }
-        if (next.world().draw(next, this.builder, () -> this.shapeFiles.showIfGrown(this.shapes))) {
+        if (next.world().draw(next, this.builder, () -> this.shapeFiles.noteNames(this.shapes))) {
             this.done++;
         }
         show();

@@ -213,7 +213,7 @@ class MapUpdateTest {
 
     private static @NotNull String withoutVersions(@NotNull WorldDrawing map) throws IOException {
         return new String(Pack.unzip(map.store().list()), StandardCharsets.UTF_8)
-                .replaceAll("(-?\\d+,-?\\d+,\\d+),\\d+", "$1");
+                .replaceAll("(-?\\d+,-?\\d+,\\d+),\\d+", "$1").replaceAll("\"version\":\\d+", "");
     }
 
     private @NotNull List<String> files(@NotNull String map) throws IOException {

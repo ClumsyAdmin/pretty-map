@@ -26,10 +26,12 @@ final class Restless {
     }
 
     private final Map<ChunkPlace, Looks> chunks = new HashMap<>();
+    private long lastTidy;
 
     /** Notes how a chunk looks now, and returns how many milliseconds it should wait longer than others. */
     long delay(@NotNull ChunkPlace chunk, int fingerprint, long now) {
-        if (this.chunks.size() > 1000) {
+        if (now - this.lastTidy > FORGET_AFTER) {
+            this.lastTidy = now;
             this.chunks.values().removeIf(looks -> now - looks.last > FORGET_AFTER);
         }
         Looks looks = this.chunks.computeIfAbsent(chunk, key -> new Looks());

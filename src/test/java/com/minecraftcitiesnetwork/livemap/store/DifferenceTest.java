@@ -12,7 +12,7 @@ class DifferenceTest {
     private final Random random = new Random(3);
 
     private static void check(byte @NotNull [] old, byte @NotNull [] now) {
-        ByteBuffer steps = ByteBuffer.wrap(Difference.between(old, now));
+        ByteBuffer steps = ByteBuffer.wrap(Difference.between(ByteBuffer.wrap(old), ByteBuffer.wrap(now)));
         Assertions.assertArrayEquals(now, StepsReader.step(old, steps, now.length));
         Assertions.assertFalse(steps.hasRemaining());
     }
@@ -52,7 +52,7 @@ class DifferenceTest {
         byte[] now = Arrays.copyOf(old, old.length + 2);
         System.arraycopy(old, 90_000, now, 90_002, old.length - 90_000);
         now[20] ^= 1;
-        Assertions.assertTrue(Difference.between(old, now).length < 30);
+        Assertions.assertTrue(Difference.between(ByteBuffer.wrap(old), ByteBuffer.wrap(now)).length < 30);
         check(old, now);
     }
 }

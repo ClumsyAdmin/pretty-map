@@ -19,6 +19,7 @@ import com.minecraftcitiesnetwork.livemap.store.PieceStore;
 import com.minecraftcitiesnetwork.livemap.web.LiveFeed;
 import com.minecraftcitiesnetwork.livemap.web.MapServer;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -153,7 +154,15 @@ public final class LiveMap implements AutoCloseable {
     private void tell(@NotNull MapWorker.Change change) {
         LiveFeed feed = feedFor(change.world());
         if (feed != null) {
-            feed.sendChange(json(change), change.version());
+            feed.sendChange(() -> json(change), change.version());
+        }
+    }
+
+    private long shapesVersion() {
+        try {
+            return this.shapes.version();
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
         }
     }
 
@@ -162,7 +171,7 @@ public final class LiveMap implements AutoCloseable {
         JsonObject json = new JsonObject();
         json.addProperty("title", this.settings.get().title());
         json.addProperty("players", this.hasPlayers);
-        json.addProperty("shapes", this.shapes.version());
+        json.addProperty("shapes", shapesVersion());
         JsonArray list = new JsonArray();
         this.worlds.values().forEach(shown -> list.add(about(shown)));
         json.add("worlds", list);
@@ -193,7 +202,7 @@ public final class LiveMap implements AutoCloseable {
                     file.pieces(), file.version()}));
         }
         JsonObject json = new JsonObject();
-        json.addProperty("shapes", this.shapes.version());
+        json.addProperty("shapes", shapesVersion());
         json.add("files", files);
         json.addProperty("version", change.version());
         // Without them the page loads all heights again

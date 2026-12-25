@@ -12,7 +12,7 @@ final class Columns {
 
     /** Columns along each side of a tile, which is the part that is written anew when something in it changes. */
     static final int TILE = 16;
-    private static final int TILE_COLUMNS = TILE * TILE;
+    static final int TILE_COLUMNS = TILE * TILE;
     static final int NOTHING = Integer.MAX_VALUE;
 
     /**
@@ -32,8 +32,6 @@ final class Columns {
 
     private final int wide;
     private final Tile[] tiles;
-    private char[] scratch = new char[1 << 12];
-    private int used;
 
     /** @param wide how many columns wide and deep it is, a multiple of {@link #TILE} */
     Columns(int wide) {
@@ -54,95 +52,46 @@ final class Columns {
         }
     }
 
-    /** Takes over all columns in a part of the cells. Returns the box around those that are different now, or null. */
-    @Nullable Box take(@NotNull Cells from, @NotNull Box part) {
-        Box changed = null;
+    /**
+     * Takes over all columns in a part of the cells. Returns the box around those that are different now, or null.
+     *
+     * @param cutter memory to work in
+     */
+    @Nullable Box take(@NotNull Cells from, @NotNull Box part, @NotNull RunCutter cutter) {
+        Bounds changed = new Bounds();
         for (int z = part.z() / TILE; z * TILE < part.endZ(); z++) {
             for (int x = part.x() / TILE; x * TILE < part.endX(); x++) {
-                Box tile = new Box(x * TILE, z * TILE, TILE, TILE);
-                Box different = takeTile(from, tile, tile.in(part));
-                if (different != null) {
-                    changed = changed == null ? different : changed.with(different);
-                }
+                takeTile(from, x * TILE, z * TILE, part, cutter, changed);
             }
         }
-        return changed;
+        return changed.isEmpty() ? null : changed.box();
     }
 
-    private @Nullable Box takeTile(@NotNull Cells from, @NotNull Box place, @NotNull Box part) {
-        int number = place.z() / TILE * (this.wide / TILE) + place.x() / TILE;
+    private void takeTile(@NotNull Cells from, int tileX, int tileZ, @NotNull Box part, @NotNull RunCutter cutter,
+                          @NotNull Bounds changed) {
+        int number = tileZ / TILE * (this.wide / TILE) + tileX / TILE;
         Tile old = this.tiles[number];
-        int[] starts = new int[TILE_COLUMNS + 1];
-        this.used = 0;
+        cutter.start();
         int lowest = NOTHING;
-        Box changed = null;
+        boolean isOther = false;
         for (int i = 0; i < TILE_COLUMNS; i++) {
-            int x = place.x() + i % TILE;
-            int z = place.z() + i / TILE;
-            int start = this.used;
-            boolean isNew = x >= part.x() && x < part.endX() && z >= part.z() && z < part.endZ();
-            if (isNew) {
-                cut(from.cells, from.column(x, z), from.height, from.bottom);
-                if (!Arrays.equals(this.scratch, start, this.used, old.runs, old.starts[i], old.starts[i + 1])) {
-                    Box column = new Box(x, z, 1, 1);
-                    changed = changed == null ? column : changed.with(column);
+            int x = tileX + i % TILE;
+            int z = tileZ + i / TILE;
+            if (x >= part.x() && x < part.endX() && z >= part.z() && z < part.endZ()) {
+                cutter.cut(from.cells, from.column(x, z), from.height, from.bottom);
+                if (!cutter.isSame(old.runs, old.starts[i], old.starts[i + 1])) {
+                    isOther = true;
+                    changed.add(x, z);
                 }
             } else {
-                int length = old.starts[i + 1] - old.starts[i];
-                reserve(length);
-                System.arraycopy(old.runs, old.starts[i], this.scratch, start, length);
-                this.used += length;
+                cutter.copy(old.runs, old.starts[i], old.starts[i + 1]);
             }
-            starts[i + 1] = this.used;
-            lowest = Math.min(lowest, lowest(this.scratch, start, this.used));
+            lowest = Math.min(lowest, cutter.lowest());
+            cutter.endColumn();
         }
-        if (changed != null) {
-            this.tiles[number] = new Tile(starts, Arrays.copyOf(this.scratch, this.used), lowest);
+        if (isOther) {
+            this.tiles[number] = new Tile(cutter.starts(), cutter.runs(), lowest);
         }
-        return changed;
-    }
-
-    /** Writes the runs of a column down. */
-    private void cut(char @NotNull [] cells, int from, int height, int bottom) {
-        int end = from + height;
-        while (end > from && cells[end - 1] == Looks.AIR) {
-            end--;
-        }
-        if (bottom > 0 && end > from) {
-            // Nobody asks what lies below, but runs have to start at the bottom
-            add(Looks.HIDDEN, bottom);
-        }
-        int at = from;
-        while (at < end) {
-            char kind = cells[at++];
-            while (at < end && cells[at] == kind) {
-                at++;
-            }
-            add(kind, bottom + at - from);
-        }
-    }
-
-    private void add(int kind, int end) {
-        reserve(2);
-        this.scratch[this.used++] = (char) kind;
-        this.scratch[this.used++] = (char) end;
-    }
-
-    private void reserve(int more) {
-        if (this.used + more > this.scratch.length) {
-            this.scratch = Arrays.copyOf(this.scratch, this.scratch.length * 2 + more);
-        }
-    }
-
-    private static int lowest(char @NotNull [] runs, int from, int to) {
-        int bottom = 0;
-        for (int i = from; i < to; i += 2) {
-            if (isSomething(runs[i])) {
-                return bottom;
-            }
-            bottom = runs[i + 1];
-        }
-        return NOTHING;
     }
 
     /** Writes the cells of a box out again. Its lowest layer is 0. */

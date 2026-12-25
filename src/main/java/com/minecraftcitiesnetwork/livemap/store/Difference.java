@@ -1,6 +1,7 @@
 package com.minecraftcitiesnetwork.livemap.store;
 
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import org.jetbrains.annotations.NotNull;
 
@@ -17,35 +18,40 @@ final class Difference {
     private static final int MIX = 0x9e3779b1;
 
     private final byte[] old;
+    private final int oldLength;
     private final byte[] now;
+    private final int nowLength;
     private final ByteArrayOutputStream out = new ByteArrayOutputStream();
     /** One more than the last place in the old file where bytes with this sum start. */
     private final int[] places = new int[TABLE];
 
-    private Difference(byte @NotNull [] old, byte @NotNull [] now) {
-        this.old = old;
-        this.now = now;
+    private Difference(@NotNull ByteBuffer old, @NotNull ByteBuffer now) {
+        this.old = old.array();
+        this.oldLength = old.limit();
+        this.now = now.array();
+        this.nowLength = now.limit();
     }
 
-    static byte @NotNull [] between(byte @NotNull [] old, byte @NotNull [] now) {
+    /** Both from their start up to their limit. */
+    static byte @NotNull [] between(@NotNull ByteBuffer old, @NotNull ByteBuffer now) {
         return new Difference(old, now).find();
     }
 
     private byte @NotNull [] find() {
-        for (int i = 0; i + WORTH <= this.old.length; i += WORTH / 2) {
+        for (int i = 0; i + WORTH <= this.oldLength; i += WORTH / 2) {
             this.places[sum(this.old, i)] = i + 1;
         }
         int written = 0;
         int expected = 0;
         int at = 0;
-        while (at < this.now.length) {
+        while (at < this.nowLength) {
             int from = place(at, expected + at - written);
             if (from < 0) {
                 at++;
                 continue;
             }
-            int same = Arrays.mismatch(this.old, from, this.old.length, this.now, at, this.now.length);
-            int end = same < 0 ? this.now.length : at + same;
+            int same = Arrays.mismatch(this.old, from, this.oldLength, this.now, at, this.nowLength);
+            int end = same < 0 ? this.nowLength : at + same;
             while (at > written && from > 0 && this.old[from - 1] == this.now[at - 1]) {
                 at--;
                 from--;
@@ -57,8 +63,8 @@ final class Difference {
             at = end;
             written = end;
         }
-        if (written < this.now.length) {
-            literal(written, this.now.length);
+        if (written < this.nowLength) {
+            literal(written, this.nowLength);
             number(0);
         }
         return this.out.toByteArray();
@@ -69,12 +75,12 @@ final class Difference {
         if (isSame(likely, at)) {
             return likely;
         }
-        int place = at + WORTH <= this.now.length ? this.places[sum(this.now, at)] - 1 : -1;
+        int place = at + WORTH <= this.nowLength ? this.places[sum(this.now, at)] - 1 : -1;
         return isSame(place, at) ? place : -1;
     }
 
     private boolean isSame(int from, int at) {
-        return from >= 0 && from + WORTH <= this.old.length && at + WORTH <= this.now.length
+        return from >= 0 && from + WORTH <= this.oldLength && at + WORTH <= this.nowLength
                 && Arrays.equals(this.old, from, from + WORTH, this.now, at, at + WORTH);
     }
 

@@ -1,6 +1,7 @@
 package com.minecraftcitiesnetwork.livemap.store;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -23,7 +24,8 @@ public final class GrowingFile {
     public void show(long version, byte @NotNull [] content) throws IOException {
         Content old = this.now;
         if (old != null) {
-            this.steps.add("", old.version, version, Pack.unzip(old.packed), content);
+            this.steps.add("", old.version, version, ByteBuffer.wrap(Pack.unzip(old.packed)),
+                    ByteBuffer.wrap(content));
         }
         this.now = new Content(version, Pack.zip(content));
     }

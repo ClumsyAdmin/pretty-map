@@ -53,6 +53,19 @@ class PieceStoreTest {
     }
 
     @Test
+    void aVersionIsNeverUsedAgainWhenItsFileIsGone() throws IOException {
+        PieceStore store = new PieceStore(this.folder);
+        store.put(patch(0, 0, 1));
+        store.put(List.of(new Piece(0, 0, 0, null), new Piece(2, 0, 0, null)));
+        store.save();
+        int highest = store.version();
+        PieceStore again = new PieceStore(this.folder);
+        again.put(patch(0, 0, 3));
+        Assertions.assertTrue(again.stateOf(NEAR).version() > highest);
+        Assertions.assertTrue(again.stateOf(SHARED).version() > highest);
+    }
+
+    @Test
     void landThatIsGoneLosesItsFile() throws IOException {
         PieceStore store = new PieceStore(this.folder);
         store.put(patch(0, 0, 1));

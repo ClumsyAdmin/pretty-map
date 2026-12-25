@@ -12,7 +12,7 @@ import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
+import java.util.stream.DoubleStream;
 import org.jetbrains.annotations.NotNull;
 
 /** The shape, colour and other facts of every kind of block the map has met. Safe to use from several threads. */
@@ -255,47 +255,49 @@ public final class BlockShapes implements Looks {
         StringBuilder out = new StringBuilder(1 << 20);
         out.append("{\"water\":").append(this.numbers.get("minecraft:water")).append(",\"tints\":[");
         for (double[] shade : Tints.SHADES) {
-            list(out, Arrays.stream(shade).boxed()).append(',');
+            list(out, Arrays.stream(shade)).append(',');
         }
         end(out).append(",\"quads\":[");
         List<double[]> quads = this.table.quads();
         for (int i = 0; i < QUAD_NUMBERS; i++) {
             int column = i;
-            list(out, quads.stream().map(quad -> quad[column])).append(',');
+            list(out, quads.stream().mapToDouble(quad -> quad[column])).append(',');
         }
         end(out);
         entries(out, "faces", entry -> entry.faces.size());
         entries(out, "solid", entry -> entry.solid ? 1 : 0);
         entries(out, "joins", entry -> entry.merges ? 1 : 0);
         entries(out, "fluid", entry -> entry.fluid ? 1 : 0);
-        List<Integer> steps = new ArrayList<>();
-        List<Integer> places = new ArrayList<>();
+        int count = this.entries.stream().mapToInt(entry -> entry.faces.size()).sum();
+        double[] steps = new double[count];
+        double[] places = new double[count];
+        int at = 0;
         int last = 0;
         for (Entry entry : this.entries) {
             for (Face face : entry.faces) {
                 boolean clear = this.table.picture(face.texture()).clear() || entry.fluid && face.tint() == Tints.WATER;
-                steps.add(face.quad() - last);
-                places.add(face.side() | (face.flush() ? FLUSH : 0) | (face.cube() ? COVERS : 0) | (clear ? CLEAR : 0));
+                steps[at] = face.quad() - last;
+                places[at++] = face.side() | (face.flush() ? FLUSH : 0) | (face.cube() ? COVERS : 0)
+                        | (clear ? CLEAR : 0);
                 last = face.quad();
             }
         }
-        list(out.append(",\"faceQuads\":"), steps.stream());
-        list(out.append(",\"facePlaces\":"), places.stream());
+        list(out.append(",\"faceQuads\":"), Arrays.stream(steps));
+        list(out.append(",\"facePlaces\":"), Arrays.stream(places));
         return out.append('}').toString();
     }
 
     private void entries(@NotNull StringBuilder out, @NotNull String name, @NotNull ToIntFunction<Entry> number) {
-        list(out.append(",\"").append(name).append("\":"), this.entries.stream().mapToInt(number).boxed());
+        list(out.append(",\"").append(name).append("\":"), this.entries.stream().mapToInt(number).asDoubleStream());
     }
 
-    private static @NotNull StringBuilder list(@NotNull StringBuilder out,
-                                               @NotNull Stream<? extends Number> numbers) {
+    private static @NotNull StringBuilder list(@NotNull StringBuilder out, @NotNull DoubleStream numbers) {
         out.append('[');
         numbers.forEach(number -> {
-            if (number.doubleValue() == Math.rint(number.doubleValue())) {
-                out.append(number.intValue());
+            if (number == Math.rint(number)) {
+                out.append((int) number);
             } else {
-                out.append(number.doubleValue());
+                out.append(number);
             }
             out.append(',');
         });

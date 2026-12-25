@@ -48,6 +48,7 @@ public final class PatchBuilder {
     private final int wall;
     private final Spread spread = new Spread();
     private final PieceWriter writer = new PieceWriter();
+    private final RunCutter cutter = new RunCutter();
     private final CoarseCells coarse;
     private final int[] kinds = new int[4096];
     private Box box = ALL;
@@ -105,7 +106,7 @@ public final class PatchBuilder {
                 liftRoof();
             }
             leaveOutTheUnseen(view.kind);
-            Box different = view.blocks.take(cells(), place.grow(REACH).in(ALL));
+            Box different = view.blocks.take(cells(), place.grow(REACH).in(ALL), this.cutter);
             if (different != null) {
                 changed.add(different);
             }
@@ -155,8 +156,8 @@ public final class PatchBuilder {
                     : place.in(INSIDE).movedBy(-MARGIN));
             CoarseCells.Result cells = this.coarse.build(cells(), bottom, high, view.kind, sums);
             Box part = place.grow(CoarseCells.REACH).in(ALL);
-            Box different2 = view.cells2.take(cells.cells2(), part.dividedBy(2));
-            Box different4 = view.cells4.take(cells.cells4(), part.dividedBy(4));
+            Box different2 = view.cells2.take(cells.cells2(), part.dividedBy(2), this.cutter);
+            Box different4 = view.cells4.take(cells.cells4(), part.dividedBy(4), this.cutter);
             if (different2 != null) {
                 changed2.add(different2);
             }

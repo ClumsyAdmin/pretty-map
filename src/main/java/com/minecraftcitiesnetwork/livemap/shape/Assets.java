@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
@@ -20,8 +21,18 @@ import org.jetbrains.annotations.Nullable;
 /** Models and textures out of resource packs. What comes first in the list wins, as it does in the game. */
 public final class Assets implements AutoCloseable {
 
+    private static final int MOST_STATES = 100;
+
     private final List<Path> roots = new ArrayList<>();
     private final List<FileSystem> open = new ArrayList<>();
+    /** Those asked for last: a block has many states, and all of them are in the same file. */
+    private final Map<String, List<JsonObject>> lastStates = new LinkedHashMap<>(16, .75f, true) {
+
+        @Override
+        protected boolean removeEldestEntry(@NotNull Map.Entry<String, List<JsonObject>> eldest) {
+            return size() > MOST_STATES;
+        }
+    };
     private final Map<String, JsonObject> models = new HashMap<>();
     private final Logger logger;
 
@@ -41,6 +52,10 @@ public final class Assets implements AutoCloseable {
 
     /** All versions of a file, the winning one first. */
     @NotNull List<JsonObject> blockStates(@NotNull String block) {
+        return this.lastStates.computeIfAbsent(block, this::readBlockStates);
+    }
+
+    private @NotNull List<JsonObject> readBlockStates(@NotNull String block) {
         List<JsonObject> found = new ArrayList<>();
         for (Path root : this.roots) {
             JsonObject json = json(root.resolve(path("blockstates", block, ".json")));

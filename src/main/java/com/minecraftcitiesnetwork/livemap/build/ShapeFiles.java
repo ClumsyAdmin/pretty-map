@@ -14,16 +14,24 @@ import java.util.zip.CRC32;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/** Keeps the block shapes: for the page, and so that the kinds of block keep their numbers. */
+/**
+ * Keeps the block shapes: for the page, and so that the kinds of block keep their numbers. While a new map is drawn
+ * new kinds of block turn up all the time, so the files are only made when a page needs them, or when it is time to
+ * save.
+ */
 public final class ShapeFiles {
 
     private final Path folder;
     private final GrowingFile shapesFile;
     private final GrowingFile texturesFile;
-    /** How many kinds the names on disk and the page know. */
-    private int written;
+    /** How many kinds the names on disk know. Only the thread that draws uses it. */
+    private int noted;
+    /** Null until the start. */
+    private volatile BlockShapes shapes;
+    // Guarded by this
+    private int shown;
     private boolean isSaved;
-    private volatile long version;
+    private long version;
 
     public ShapeFiles(@NotNull Path folder) {
         this.folder = folder;
@@ -49,8 +57,9 @@ public final class ShapeFiles {
     boolean start(@NotNull BlockShapes shapes) throws IOException {
         List<String> was = Files.exists(looks()) ? Files.readAllLines(looks()) : List.of();
         Pack.write(names(this.folder), (String.join("\n", shapes.names()) + "\n").getBytes(StandardCharsets.UTF_8));
-        show(shapes);
-        saveAll(shapes);
+        this.noted = shapes.count();
+        this.shapes = shapes;
+        save(shapes);
         if (was.size() < 2) {
             return true;
         }
@@ -58,20 +67,23 @@ public final class ShapeFiles {
         return count > shapes.count() || Long.parseLong(was.get(1)) != shapes.fingerprint(count);
     }
 
-    /** Has to come before pieces with new kinds of block, or the page would not know them. */
-    boolean showIfGrown(@NotNull BlockShapes shapes) throws IOException {
-        if (shapes.count() == this.written) {
-            return false;
+    /** Has to come before pieces with new kinds of block: a number must never get lost once a piece uses it. */
+    void noteNames(@NotNull BlockShapes shapes) throws IOException {
+        if (shapes.count() == this.noted) {
+            return;
         }
-        // A number must never get lost once a piece uses it. The rest can be worked out again
         List<String> names = shapes.names();
-        Files.writeString(names(this.folder), String.join("\n", names.subList(this.written, names.size())) + "\n",
+        Files.writeString(names(this.folder), String.join("\n", names.subList(this.noted, names.size())) + "\n",
                 StandardOpenOption.APPEND);
-        show(shapes);
-        return true;
+        this.noted = names.size();
     }
 
-    private void show(@NotNull BlockShapes shapes) throws IOException {
+    /** Makes the files for the page again when there are new kinds of block. */
+    private synchronized void showIfGrown() throws IOException {
+        BlockShapes shapes = this.shapes;
+        if (shapes == null || shapes.count() == this.shown) {
+            return;
+        }
         int count = shapes.count();
         byte[] json = shapes.json().getBytes(StandardCharsets.UTF_8);
         byte[] textures = shapes.textures();
@@ -81,26 +93,24 @@ public final class ShapeFiles {
         this.shapesFile.show(sum.getValue(), json);
         this.texturesFile.show(sum.getValue(), textures);
         this.version = sum.getValue();
-        this.written = count;
+        this.shown = count;
         this.isSaved = false;
     }
 
     /** Writes everything to disk that is not there yet. */
-    void save(@NotNull BlockShapes shapes) throws IOException {
+    synchronized void save(@NotNull BlockShapes shapes) throws IOException {
+        showIfGrown();
         if (!this.isSaved) {
-            saveAll(shapes);
+            this.shapesFile.save();
+            this.texturesFile.save();
+            Pack.write(looks(), (this.shown + "\n" + shapes.fingerprint(this.shown)).getBytes(StandardCharsets.UTF_8));
+            this.isSaved = true;
         }
     }
 
-    private void saveAll(@NotNull BlockShapes shapes) throws IOException {
-        this.shapesFile.save();
-        this.texturesFile.save();
-        Pack.write(looks(), (this.written + "\n" + shapes.fingerprint(this.written)).getBytes(StandardCharsets.UTF_8));
-        this.isSaved = true;
-    }
-
-    /** Is another number when the shapes are others. */
-    public long version() {
+    /** Is another number when the shapes are others. Those that any piece needs so far are in the files then. */
+    public synchronized long version() throws IOException {
+        showIfGrown();
         return this.version;
     }
 

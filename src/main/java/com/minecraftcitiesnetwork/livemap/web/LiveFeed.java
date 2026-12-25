@@ -50,10 +50,15 @@ public final class LiveFeed {
         send("markers", change);
     }
 
-    /** @param version the highest version that any file of the map has now */
-    public synchronized void sendChange(@NotNull String json, int version) {
+    /**
+     * @param json    writes what is different, if any page is open
+     * @param version the highest version that any file of the map has now
+     */
+    public synchronized void sendChange(@NotNull Supplier<String> json, int version) {
         this.version = version;
-        send("change", json);
+        if (isWatched()) {
+            send("change", json.get());
+        }
     }
 
     /** Which version the map had before anything new was drawn. */

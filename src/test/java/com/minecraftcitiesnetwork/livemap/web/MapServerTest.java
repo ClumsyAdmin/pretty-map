@@ -154,7 +154,7 @@ class MapServerTest {
         try (BufferedReader lines = new BufferedReader(
                 new InputStreamReader(live.body(), StandardCharsets.UTF_8))) {
             Assertions.assertEquals("retry: 5000", lines.readLine());
-            this.feed.sendChange("{\"a\":1}", 7);
+            this.feed.sendChange(() -> "{\"a\":1}", 7);
             Assertions.assertEquals("", lines.readLine());
             // Who is there comes first, also when that is nobody
             Assertions.assertEquals("event: players", lines.readLine());

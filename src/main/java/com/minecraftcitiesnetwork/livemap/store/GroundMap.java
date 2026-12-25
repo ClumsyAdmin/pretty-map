@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.livemap.store;
 
+import com.minecraftcitiesnetwork.livemap.city.Bounds;
 import com.minecraftcitiesnetwork.livemap.city.Box;
 import com.minecraftcitiesnetwork.livemap.city.Patch;
 import com.minecraftcitiesnetwork.livemap.city.Piece;
@@ -94,7 +95,7 @@ public final class GroundMap {
         int wide = ground.wide();
         int west = patchX * Patch.Ground.SPOTS + ground.x() - this.spotX;
         int north = patchZ * Patch.Ground.SPOTS + ground.z() - this.spotZ;
-        Box different = null;
+        Bounds different = new Bounds();
         for (int i = 0; i < ground.heights().length; i++) {
             int x = west + i % wide;
             int z = north + i / wide;
@@ -102,12 +103,11 @@ public final class GroundMap {
             if (this.heights[0][to] != ground.heights()[i] || this.colours[0][to] != ground.colours()[i]) {
                 this.heights[0][to] = ground.heights()[i];
                 this.colours[0][to] = ground.colours()[i];
-                Box spot = new Box(x, z, 1, 1);
-                different = different == null ? spot : different.with(spot);
+                different.add(x, z);
             }
         }
-        if (different != null) {
-            this.changed.add(different);
+        if (!different.isEmpty()) {
+            this.changed.add(different.box());
             this.isSaved = false;
         }
     }

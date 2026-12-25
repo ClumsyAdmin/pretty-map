@@ -71,6 +71,8 @@ final class WorldDrawing {
     /** Cannot be drawn. Left alone until something in them changes. */
     private final Set<ChunkLedger.Place> broken = new HashSet<>();
     private final Set<PieceStore.Key> unsent = new HashSet<>();
+    /** All that are on the map. */
+    private final List<ChunkLedger.Place> patches;
     private int left;
     private long lastSave = System.currentTimeMillis();
     private long lastShown;
@@ -92,6 +94,7 @@ final class WorldDrawing {
         this.ledger = new ChunkLedger(folder.resolve("chunks.gz"));
         this.ahead = new Journal(folder.resolve("chunks.log"), 2);
         this.logger = logger;
+        this.patches = patches();
         if (!this.ledger.load()) {
             this.store.clear();
         }
@@ -136,7 +139,7 @@ final class WorldDrawing {
 
     /** What changed comes first, then what is nearest to the middle. Null when there is nothing to do yet. */
     @Nullable Task next(long now) {
-        List<ChunkLedger.Place> open = patches().stream()
+        List<ChunkLedger.Place> open = this.patches.stream()
                 .filter(patch -> !this.ledger.drawn().contains(patch) && !this.broken.contains(patch)).toList();
         this.left = open.size();
         ChunkLedger.Place built = this.waiting.first();
@@ -196,12 +199,12 @@ final class WorldDrawing {
 
     /** @param drawn a patch that is just being drawn with the new blocks, and need not wait for them */
     private void wait(@NotNull ChunkPlace chunk, @Nullable ChunkLedger.Place drawn, long now) {
-        long later = this.restless.delay(chunk, this.ledger.fingerprint(chunk.x(), chunk.z()), now);
-        for (ChunkLedger.Place patch : patchesAround(chunk.x(), chunk.z())) {
-            this.broken.remove(patch);
-            if (!patch.equals(drawn) && this.ledger.drawn().contains(patch)) {
-                this.waiting.add(patch, chunk, now, later);
-            }
+        Set<ChunkLedger.Place> around = patchesAround(chunk.x(), chunk.z());
+        this.broken.removeAll(around);
+        around.removeIf(patch -> patch.equals(drawn) || !this.ledger.drawn().contains(patch));
+        if (!around.isEmpty()) {
+            long later = this.restless.delay(chunk, this.ledger.fingerprint(chunk.x(), chunk.z()), now);
+            around.forEach(patch -> this.waiting.add(patch, chunk, now, later));
         }
     }
 
@@ -211,7 +214,7 @@ final class WorldDrawing {
      */
     void look(long now) {
         Set<ChunkPlace> places = new HashSet<>();
-        for (ChunkLedger.Place patch : patches()) {
+        for (ChunkLedger.Place patch : this.patches) {
             places.add(new ChunkPlace(patch.x() * CHUNKS >> 5, patch.z() * CHUNKS >> 5));
         }
         for (ChunkPlace region : places) {
@@ -322,7 +325,7 @@ final class WorldDrawing {
             this.logger.log(Level.WARNING, "Drawing the map without some chunks that cannot be read.", chunks.failure());
         }
         try {
-            shapes.showIfGrown();
+            shapes.noteNames();
             note(built);
             Collection<PieceStore.Key> changed = this.store.put(patch.pieces());
             this.unsent.addAll(changed);
@@ -354,7 +357,7 @@ final class WorldDrawing {
     @FunctionalInterface
     interface Shapes {
 
-        void showIfGrown() throws IOException;
+        void noteNames() throws IOException;
     }
 
     private long showDue() {
