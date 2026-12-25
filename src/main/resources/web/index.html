@@ -7,7 +7,9 @@
 <!-- Everything the first picture needs is sent for at once, not one file after the other -->
 <script>
 // No preload links for these: Safari would load them twice. city.js takes them from here.
-const early = Object.fromEntries(['map.json', 'data/list.gz', 'data/tops.gz'].map(url => [url, fetch(url)]));
+// The first world drawn lies in data/, and #name/... in the address asks for another
+const world = /^#([\w.-]+)\//.exec(location.hash), folder = world ? `data/worlds/${world[1]}/` : 'data/';
+const early = Object.fromEntries(['map.json', `${folder}list.gz`, `${folder}tops.gz`].map(url => [url, fetch(url)]));
 </script>
 <script type="module" src="city.js"></script>
 <script type="module" src="workers.js"></script>
@@ -23,14 +25,18 @@ const early = Object.fromEntries(['map.json', 'data/list.gz', 'data/tops.gz'].ma
 <link rel="modulepreload" href="roster.js">
 <link rel="modulepreload" href="shaders.js">
 <link rel="modulepreload" href="sharpness.js">
+<link rel="modulepreload" href="worlds.js">
 <link rel="stylesheet" href="map.css">
 
 <canvas id="c"></canvas>
-<nav>
-	<button type="button" data-p="0">Flat</button>
-	<button type="button" data-p="48">Angled</button>
-	<button type="button" data-p="72">3D</button>
-</nav>
+<header>
+	<nav>
+		<button type="button" data-p="0">Flat</button>
+		<button type="button" data-p="48">Angled</button>
+		<button type="button" data-p="72">3D</button>
+	</nav>
+	<nav id="worlds" aria-label="Worlds" hidden></nav>
+</header>
 <div id="names"></div>
 <script type="module" src="players.js"></script>
 </html>

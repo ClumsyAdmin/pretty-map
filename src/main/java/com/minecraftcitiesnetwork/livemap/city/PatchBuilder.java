@@ -20,6 +20,11 @@ public final class PatchBuilder {
     /** Heights are counted from here. */
     public static final int BOTTOM = -64;
 
+    /** Above this height nothing under a roof is drawn: about here the Nether's halls end and its solid roof begins. */
+    private static final int ROOF = 100 - BOTTOM;
+    /** So much air below the roof makes a hall. A smaller gap in the rock does not. */
+    private static final int HALL = 4;
+
     /** How many blocks daylight goes in under a roof. What it never reaches is left out. */
     private static final int DAYLIGHT = 24;
     private static final int THROUGH_DOORS = 14;
@@ -42,6 +47,8 @@ public final class PatchBuilder {
     /** The lowest block of each column that sees the sky, and the lowest that does so without glass between. */
     private final int[] litFrom = new int[LAYER];
     private final int[] outsideFrom = new int[LAYER];
+    /** Where the lowest block of each column lies, with nothing but sky below it. 0 unless the world floats. */
+    private final int[] skyBelow = new int[LAYER];
 
     public PatchBuilder(@NotNull Looks looks) {
         this.looks = looks;
@@ -58,11 +65,14 @@ public final class PatchBuilder {
         @NotNull List<ChunkSection> at(int chunkX, int chunkZ);
     }
 
-    public @NotNull Patch build(int patchX, int patchZ, @NotNull Chunks chunks) {
+    public @NotNull Patch build(int patchX, int patchZ, @NotNull WorldKind kind, @NotNull Chunks chunks) {
         int fromX = patchX * Patch.SIZE;
         int fromZ = patchZ * Patch.SIZE;
         fill(fromX - MARGIN >> 4, fromZ - MARGIN >> 4, chunks);
-        leaveOutTheUnseen();
+        if (kind == WorldKind.ROOFED) {
+            liftRoof();
+        }
+        leaveOutTheUnseen(kind);
         List<Piece> pieces = new ArrayList<>();
         for (int z = 0; z < Patch.SIZE; z += Piece.CELLS) {
             for (int x = 0; x < Patch.SIZE; x += Piece.CELLS) {
@@ -72,7 +82,7 @@ public final class PatchBuilder {
                 }
             }
         }
-        return new Patch(pieces, this.coarse.build(this.blocks, this.height, patchX, patchZ, pieces));
+        return new Patch(pieces, this.coarse.build(this.blocks, this.height, patchX, patchZ, kind, pieces));
     }
 
     private void fill(int chunkX, int chunkZ, @NotNull Chunks chunks) {
@@ -129,7 +139,23 @@ public final class PatchBuilder {
         }
     }
 
-    private void leaveOutTheUnseen() {
+    /** Takes away what hangs from the roof, down to the hall below it. Where there is no hall, the rock is cut flat. */
+    private void liftRoof() {
+        if (this.height <= ROOF) {
+            return;
+        }
+        for (int bottom = 0; bottom < LAYER * this.height; bottom += this.height) {
+            int hall = ROOF;
+            for (int y = ROOF, air = 0; y >= 0 && air < HALL; y--) {
+                air = this.blocks[bottom + y] == Looks.AIR ? air + 1 : 0;
+                hall = air == HALL ? y : hall;
+            }
+            Arrays.fill(this.blocks, bottom + hall, bottom + this.height, (char) Looks.AIR);
+            Arrays.fill(this.marks, bottom + hall, bottom + this.height, (byte) 0);
+        }
+    }
+
+    private void leaveOutTheUnseen(@NotNull WorldKind kind) {
         for (int column = 0; column < LAYER; column++) {
             int bottom = column * this.height;
             int y = this.height;
@@ -143,9 +169,14 @@ public final class PatchBuilder {
                 this.marks[bottom + y] |= LIT;
             }
             this.litFrom[column] = y;
+            int below = 0;
+            while (kind == WorldKind.FLOATING && below < y && (this.marks[bottom + below] & SHUT) == 0) {
+                this.marks[bottom + below++] |= LIT | OUTSIDE;
+            }
+            this.skyBelow[column] = below;
         }
-        this.spread.run(this.marks, WIDE, this.height, this.litFrom, LIT, SOLID, DAYLIGHT);
-        this.spread.run(this.marks, WIDE, this.height, this.outsideFrom, OUTSIDE, SHUT, THROUGH_DOORS);
+        this.spread.run(this.marks, WIDE, this.height, this.litFrom, this.skyBelow, LIT, SOLID, DAYLIGHT);
+        this.spread.run(this.marks, WIDE, this.height, this.outsideFrom, this.skyBelow, OUTSIDE, SHUT, THROUGH_DOORS);
         for (int column = 0; column < LAYER; column++) {
             int x = column % WIDE;
             closeColumn(column * this.height, column * this.height + this.outsideFrom[column],

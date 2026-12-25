@@ -3,6 +3,17 @@
 Everything the page loads lies in `plugins/LiveMap/map/` as plain files packed with gzip. A web server or a CDN can
 serve the folder as it is. All numbers are little endian.
 
+## Worlds
+
+`map/` itself holds the shapes that all worlds share, and the map of the first world that was ever drawn; `world.txt`
+says which one that is. Every other world has a folder of its own, `map/worlds/<name>/`, with the same files. A world
+is named after its key: `the_nether`, or `plugin.arena` for `plugin:arena`. `map.json` lists the worlds in the order of
+the settings, with the `folder` of each and its `kind`:
+
+- `land`: land and sea under an open sky
+- `roofed`: drawn as if the roof were lifted off
+- `floating`: islands with nothing below and no sea
+
 ## Levels
 
 | Level | One cell is | One file covers | What a cell holds |

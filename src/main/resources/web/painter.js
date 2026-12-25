@@ -2,8 +2,8 @@
 import { loadTextures, makeProgram } from './graphics.js';
 import { BLOCKS as BLOCK_SHADERS, CELLS, COLUMNS, SEA } from './shaders.js';
 import { BLOCKS, LAST_CELLS, widthOf } from './pieces.js';
+import { LOOKS } from './worlds.js';
 
-const SKY = [.663, .804, .918, 1];
 /** Rooms and small parts are left out beyond these distances, in blocks. */
 const ROOMS_UNTIL = 150, SMALL_UNTIL = 220;
 const BYTES_PER_FACE = 8;
@@ -40,7 +40,7 @@ export class Painter {
 	draw(items, camera) {
 		const gl = this.#gl;
 		gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
-		gl.clearColor(...SKY);
+		gl.clearColor(...this.#look.sky, 1);
 		gl.disable(gl.BLEND);
 		gl.depthMask(true);
 		gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -54,9 +54,13 @@ export class Painter {
 		if (this.only !== 'far') this.#drawBlocks(blocks, camera);
 		if (this.only !== 'near') this.#drawCells(seen, camera);
 		this.#drawColumns(seen, camera);
-		this.#drawSea(camera);
+		if (this.#city.about.kind === 'land') this.#drawSea(camera);
 		this.#drawClear(blocks.reverse(), camera);
 		return blocks.length;
+	}
+
+	get #look() {
+		return LOOKS[this.#city.about.kind];
 	}
 
 	/** A loaded piece knows how high it really is: leaves it out when that box is outside the picture. */
@@ -72,6 +76,8 @@ export class Painter {
 		gl.useProgram(program);
 		gl.uniformMatrix4fv(at.matrix, false, new Float32Array(camera.matrix));
 		gl.uniform1f(at.fogFrom, Math.max(2600, camera.reach * 1.7));
+		gl.uniform3fv(at.skyColour, this.#look.sky);
+		gl.uniform3fv(at.daylight, this.#look.light);
 		return at;
 	}
 

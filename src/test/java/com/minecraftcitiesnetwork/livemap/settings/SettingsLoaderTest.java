@@ -1,8 +1,12 @@
 package com.minecraftcitiesnetwork.livemap.settings;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 import java.util.logging.Logger;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -17,10 +21,23 @@ class SettingsLoaderTest {
     void theFileThatComesWithThePluginIsValidAndDownloadsNothing() throws IOException {
         LiveMapSettings settings = new SettingsLoader(this.folder, Logger.getLogger("test")).load();
         Assertions.assertFalse(settings.acceptMojangDownload());
-        Assertions.assertEquals(3000, settings.radius());
+        Assertions.assertEquals(3000, settings.worlds().getFirst().radius());
         Assertions.assertEquals(8110, settings.port());
         Assertions.assertEquals(1, settings.resourcePacks().size());
         Assertions.assertTrue(settings.showPlayers());
+    }
+
+    @Test
+    void aFileFromWhenThereWasOnlyOneWorldStillWorks() throws IOException {
+        try (InputStream old = SettingsLoaderTest.class.getResourceAsStream("/settings-one-world.yml")) {
+            Files.write(this.folder.resolve("settings.yml"), Objects.requireNonNull(old).readAllBytes());
+        }
+        List<String> warnings = new ArrayList<>();
+        Logger logger = Logger.getAnonymousLogger();
+        logger.setFilter(message -> warnings.add(message.getMessage()) && false);
+        LiveMapSettings settings = new SettingsLoader(this.folder, logger).load();
+        Assertions.assertEquals(List.of(new WorldSettings("world", null, 0, 0, 3000)), settings.worlds());
+        Assertions.assertEquals(List.of(), warnings);
     }
 
     @Test
@@ -30,7 +47,7 @@ class SettingsLoaderTest {
         Path file = this.folder.resolve("settings.yml");
         String own = Files.readString(file).replace("radius: 3000", "radius: 500 # mine").replace("title: Map\n", "title: City\n");
         Files.writeString(file, own);
-        Assertions.assertEquals(500, loader.load().radius());
+        Assertions.assertEquals(500, loader.load().worlds().getFirst().radius());
         Assertions.assertEquals(own, Files.readString(file));
     }
 }

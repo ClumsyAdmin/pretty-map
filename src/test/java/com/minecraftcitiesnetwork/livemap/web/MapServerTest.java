@@ -35,9 +35,12 @@ class MapServerTest {
         Files.createDirectories(this.folder.resolve("map/0"));
         Files.writeString(this.folder.resolve("map/0/-1_2.gz"), "piece");
         Files.writeString(this.folder.resolve("map/chunks.gz"), "private");
+        Files.createDirectories(this.folder.resolve("map/worlds/the_end/0"));
+        Files.writeString(this.folder.resolve("map/worlds/the_end/0/1_1.gz"), "end");
+        Files.writeString(this.folder.resolve("map/worlds/the_end/chunks.gz"), "private");
         Files.writeString(this.folder.resolve("secret.gz"), "private");
         this.server = new MapServer(new InetSocketAddress("127.0.0.1", 0), this.folder.resolve("map"), () -> "{}",
-                this.feed, Logger.getLogger("test"));
+                world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, Logger.getLogger("test"));
     }
 
     @AfterEach
@@ -64,6 +67,11 @@ class MapServerTest {
     }
 
     @Test
+    void everyWorldHasItsOwnFiles() throws IOException, InterruptedException {
+        Assertions.assertEquals("end", get("/data/worlds/the_end/0/1_1.gz?v=1").body());
+    }
+
+    @Test
     void thePageIsSentPackedToThoseWhoTakeIt() throws IOException, InterruptedException {
         HttpResponse<String> plain = get("/view.js");
         Assertions.assertTrue(plain.body().contains("import"));
@@ -75,7 +83,8 @@ class MapServerTest {
     @Test
     void nothingElseIsGivenOut() throws IOException, InterruptedException {
         for (String path : new String[] {"/data/chunks.gz", "/data/../secret.gz", "/data/%2e%2e/secret.gz",
-                "/../settings.yml", "/settings.yml", "/paper-plugin.yml", "/data/0/", "/web", "/data/0/9_9.gz"}) {
+                "/../settings.yml", "/settings.yml", "/paper-plugin.yml", "/data/0/", "/web", "/data/worlds/the_end/chunks.gz",
+                "/data/worlds/../worlds/the_end/0/1_1.gz", "/data/worlds/%2e%2e/0/-1_2.gz", "/live?world=other", "/data/0/9_9.gz"}) {
             Assertions.assertEquals(404, get(path).statusCode(), path);
         }
     }
@@ -91,7 +100,7 @@ class MapServerTest {
     @Test
     void openPagesHearTheNews() throws IOException, InterruptedException {
         HttpResponse<InputStream> live = this.client.send(HttpRequest.newBuilder(
-                        URI.create("http://127.0.0.1:" + this.server.port() + "/live")).build(),
+                        URI.create("http://127.0.0.1:" + this.server.port() + "/live?world=the_end")).build(),
                 HttpResponse.BodyHandlers.ofInputStream());
         try (BufferedReader lines = new BufferedReader(
                 new InputStreamReader(live.body(), StandardCharsets.UTF_8))) {

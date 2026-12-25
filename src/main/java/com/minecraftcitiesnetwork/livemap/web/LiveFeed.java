@@ -78,7 +78,7 @@ public final class LiveFeed {
         page.add(END);
     }
 
-    void closeAll() {
+    public void closeAll() {
         this.pages.forEach(this::close);
     }
 }

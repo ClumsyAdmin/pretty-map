@@ -2,11 +2,19 @@
 # Set this to true to agree that your server downloads its own copy from Mojang.
 accept-mojang-download: false
 
-# The world on the map, and the round piece of it that is shown.
-world: world
-middle-x: 0
-middle-z: 0
-radius: 3000
+# The worlds on the map, and the round piece of each that is shown. The page opens with the first one.
+# To show the Nether as well, take the # away. Any other world works the same way.
+worlds:
+  - world: world
+    title: Overworld
+    middle-x: 0
+    middle-z: 0
+    radius: 3000
+#  - world: world_nether
+#    title: Nether
+#    middle-x: 0
+#    middle-z: 0
+#    radius: 500
 
 # The name in the browser's tab.
 title: Map

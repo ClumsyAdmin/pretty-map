@@ -1,8 +1,9 @@
 // Hears from the server what was built and where players are.
 import { roster } from './roster.js';
 
+/** Returns a function that stops listening. */
 export function listen(city, onChange) {
-	const news = new EventSource('live');
+	const news = new EventSource(`live?world=${city.about.id}`);
 	let wasBroken = false;
 	news.addEventListener('change', event => onChange(JSON.parse(event.data)));
 	news.addEventListener('players', event => roster.replace(JSON.parse(event.data)));
@@ -15,6 +16,10 @@ export function listen(city, onChange) {
 		wasBroken = false;
 		// The page may have missed something in the meantime
 		const missed = await city.missed();
-		if (missed.files.length || missed.shapes !== city.about.shapes) onChange(missed);
+		if (news.readyState !== EventSource.CLOSED && (missed.files.length || missed.shapes !== city.about.shapes)) onChange(missed);
+	};
+	return () => {
+		news.close();
+		roster.replace([]);
 	};
 }

@@ -17,9 +17,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jetbrains.annotations.NotNull;
 
@@ -28,7 +30,9 @@ public final class MapServer implements AutoCloseable {
 
     private static final Pattern PAGE = Pattern.compile("/[a-z0-9-]+(\\.[a-z0-9-]+)*\\.(js|css|html|woff2|png|webp|svg)");
     private static final Pattern DATA =
-            Pattern.compile("/data/(list\\.gz|shapes\\.json\\.gz|textures\\.gz|tops\\.gz|[0-6]/-?\\d{1,7}_-?\\d{1,7}\\.gz)");
+            Pattern.compile("/data/(shapes\\.json\\.gz|textures\\.gz|(worlds/[a-z0-9_][a-z0-9_.-]*/)?"
+                    + "(list\\.gz|tops\\.gz|[0-6]/-?\\d{1,7}_-?\\d{1,7}\\.gz))");
+    private static final Pattern WORLD = Pattern.compile("world=([a-z0-9_.-]*)");
     private static final Map<String, String> TYPES = Map.of("js", "text/javascript", "css", "text/css", "html",
             "text/html; charset=utf-8", "woff2", "font/woff2", "png", "image/png", "webp", "image/webp", "svg",
             "image/svg+xml", "json", "application/json", "gz", "application/octet-stream");
@@ -42,7 +46,7 @@ public final class MapServer implements AutoCloseable {
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
     private final Path folder;
     private final Supplier<String> about;
-    private final LiveFeed feed;
+    private final Function<String, LiveFeed> feeds;
     private final Logger logger;
     /** The files of the page, packed once. */
     private final Map<String, byte[]> pageFiles = new ConcurrentHashMap<>();
@@ -50,12 +54,13 @@ public final class MapServer implements AutoCloseable {
     /**
      * @param folder  where the drawn map lies
      * @param about   what the page has to know before anything else, as JSON
+     * @param feeds   finds the news of a world by its name, which is empty when the page did not name one
      */
     public MapServer(@NotNull InetSocketAddress address, @NotNull Path folder, @NotNull Supplier<String> about,
-                     @NotNull LiveFeed feed, @NotNull Logger logger) throws IOException {
+                     @NotNull Function<String, LiveFeed> feeds, @NotNull Logger logger) throws IOException {
         this.folder = folder;
         this.about = about;
-        this.feed = feed;
+        this.feeds = feeds;
         this.logger = logger;
         this.server = HttpServer.create(address, 256);
         this.server.setExecutor(this.threads);
@@ -144,7 +149,14 @@ public final class MapServer implements AutoCloseable {
     }
 
     private void live(@NotNull HttpExchange exchange) throws IOException {
-        BlockingQueue<String> news = this.feed.open();
+        String query = exchange.getRequestURI().getQuery();
+        Matcher named = WORLD.matcher(query == null ? "" : query);
+        LiveFeed feed = this.feeds.apply(named.matches() ? named.group(1) : "");
+        if (feed == null) {
+            empty(exchange, 404);
+            return;
+        }
+        BlockingQueue<String> news = feed.open();
         if (news == null) {
             empty(exchange, 503);
             return;
@@ -165,7 +177,7 @@ public final class MapServer implements AutoCloseable {
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
         } finally {
-            this.feed.close(news);
+            feed.close(news);
         }
     }
 
@@ -187,7 +199,6 @@ public final class MapServer implements AutoCloseable {
 
     @Override
     public void close() {
-        this.feed.closeAll();
         this.server.stop(0);
         this.threads.shutdownNow();
     }

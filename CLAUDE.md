@@ -5,7 +5,8 @@ Paper plugin, Java 25, Minecraft 26.3, one Gradle project. Package `com.minecraf
 - `./gradlew build` builds, tests and checks the style. The jar is `build/libs/livemap-<version>.jar`.
 - `anvil` reads region files, `city` finds out what can be seen, `shape` reads models and textures, `store` writes the
   files, `build` is the thread that keeps them up to date, `web` serves them. The page is in `src/main/resources/web`.
-- Only `LiveMapPlugin`, `player` and `command` may use Bukkit. Everything else runs and tests without a server.
+- `MapWorker` is the one thread that draws all worlds; `WorldDrawing` is the state of one of them.
+- Only `LiveMapPlugin`, `Worlds`, `player` and `command` may use Bukkit. Everything else runs and tests without a server.
 - `KnownCityTest` and `KnownShapesTest` compare with a map made by other means. They run only when `LIVEMAP_KNOWN` and
   `LIVEMAP_WORLD` name its folders.
 - Kinds of block keep their numbers for good (`blocks.txt`): pieces on disk use them. Raise `ChunkLedger.FORMAT` when

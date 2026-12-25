@@ -36,28 +36,45 @@ canvas:active {
 	cursor: grabbing;
 }
 
-nav {
+[hidden] {
+	display: none !important;
+}
+
+header {
 	position: fixed;
 	left: 12px;
+	right: 12px;
 	top: 12px;
 	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	pointer-events: none;
+}
+
+nav {
+	display: flex;
+	flex-wrap: wrap;
+	pointer-events: auto;
 	padding: 3px;
 	border-radius: 6px;
 	background: var(--box);
 	box-shadow: 0 1px 4px #0004;
 }
 
-button {
+button,
+nav a {
 	padding: 9px 14px;
 	border: 0;
 	border-radius: 4px;
 	background: none;
 	color: var(--text);
 	font: inherit;
+	text-decoration: none;
 	cursor: pointer;
 }
 
-button[aria-pressed=true] {
+button[aria-pressed=true],
+nav a[aria-current] {
 	background: var(--on);
 	color: var(--on-text);
 }

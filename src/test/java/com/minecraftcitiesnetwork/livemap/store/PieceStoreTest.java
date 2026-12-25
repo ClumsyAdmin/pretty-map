@@ -31,9 +31,9 @@ class PieceStoreTest {
         PieceStore store = new PieceStore(this.folder);
         Assertions.assertEquals(Set.of(NEAR, SHARED), Set.copyOf(store.put(0, 0, patch(0, 0, 1))));
         Assertions.assertTrue(store.put(0, 0, patch(0, 0, 1)).isEmpty());
-        int version = store.versionOf(NEAR);
+        int version = store.stateOf(NEAR).version();
         Assertions.assertEquals(2, store.put(0, 0, patch(0, 0, 2)).size());
-        Assertions.assertTrue(store.versionOf(NEAR) > version);
+        Assertions.assertTrue(store.stateOf(NEAR).version() > version);
     }
 
     @Test
@@ -41,7 +41,7 @@ class PieceStoreTest {
         PieceStore store = new PieceStore(this.folder);
         store.put(0, 0, patch(0, 0, 1));
         store.put(1, 1, patch(1, 1, 2));
-        Assertions.assertEquals(0b1001, store.piecesIn(SHARED));
+        Assertions.assertEquals(0b1001, store.stateOf(SHARED).pieces());
     }
 
     @Test
@@ -50,7 +50,7 @@ class PieceStoreTest {
         store.put(0, 0, patch(0, 0, 1));
         store.save();
         PieceStore again = new PieceStore(this.folder);
-        Assertions.assertEquals(store.versionOf(NEAR), again.versionOf(NEAR));
+        Assertions.assertEquals(store.stateOf(NEAR).version(), again.stateOf(NEAR).version());
         Assertions.assertTrue(again.put(0, 0, patch(0, 0, 1)).isEmpty());
     }
 
@@ -59,7 +59,7 @@ class PieceStoreTest {
         PieceStore store = new PieceStore(this.folder);
         store.put(0, 0, patch(0, 0, 1));
         store.put(0, 0, new Patch(List.of(), new Patch.Ground(new short[1024], new int[1024])));
-        Assertions.assertEquals(0, store.piecesIn(NEAR));
+        Assertions.assertEquals(0, store.stateOf(NEAR).pieces());
         Assertions.assertTrue(Files.notExists(this.folder.resolve("0/0_0.gz")));
     }
 }

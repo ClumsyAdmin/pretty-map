@@ -30,6 +30,10 @@ public final class PieceStore {
     public record Key(int level, int x, int z) {
     }
 
+    /** How a file is now. @param pieces which of the four there are, one bit each; 0 when the file is gone */
+    public record State(@NotNull Key key, int pieces, int version) {
+    }
+
     /** @param pieces which of the four there are, one bit each */
     private record Entry(int pieces, int version) {
     }
@@ -157,15 +161,9 @@ public final class PieceStore {
         return this.folder.resolve(key.level + "/" + key.x + "_" + key.z + ".gz");
     }
 
-    public synchronized int versionOf(@NotNull Key key) {
+    public synchronized @NotNull State stateOf(@NotNull Key key) {
         Entry entry = this.entries.get(key);
-        return entry == null ? 0 : entry.version;
-    }
-
-    /** Which pieces a file holds, one bit each. */
-    public synchronized int piecesIn(@NotNull Key key) {
-        Entry entry = this.entries.get(key);
-        return entry == null ? 0 : entry.pieces;
+        return entry == null ? new State(key, 0, 0) : new State(key, entry.pieces, entry.version);
     }
 
     /** Writes the list of all files, which the page loads first. */
