@@ -15,6 +15,8 @@ final class Difference {
 
     /** So many equal bytes are worth copying. */
     private static final int WORTH = 8;
+    /** So far beside the likely place it looks as well. */
+    private static final int BESIDE = 4;
     private static final int TABLE = 1 << 16;
     private static final int MIX = 0x9e3779b1;
 
@@ -73,18 +75,32 @@ final class Difference {
         return this.out.toByteArray();
     }
 
-    /** Where in the old file the same bytes are, or -1. Most likely right where the last copy would go on. */
+    /**
+     * Where in the old file the most of the same bytes are, or -1. That is most likely where the last copy would go on,
+     * or a little beside it when some bytes came or went.
+     */
     private int place(int at, int likely) {
-        if (isSame(likely, at)) {
-            return likely;
+        int best = -1;
+        int most = WORTH - 1;
+        for (int beside = -BESIDE; beside <= BESIDE; beside++) {
+            int same = same(likely + beside, at);
+            if (same > most) {
+                best = likely + beside;
+                most = same;
+            }
         }
-        int place = at + WORTH <= this.nowLength ? this.places[sum(this.now, at)] - 1 : -1;
-        return isSame(place, at) ? place : -1;
+        int known = at + WORTH <= this.nowLength ? this.places[sum(this.now, at)] - 1 : -1;
+        return same(known, at) > most ? known : best;
     }
 
-    private boolean isSame(int from, int at) {
-        return from >= 0 && from + WORTH <= this.oldLength && at + WORTH <= this.nowLength
-                && Arrays.equals(this.old, from, from + WORTH, this.now, at, at + WORTH);
+    /** How many bytes are the same from here on; 0 when it is not worth looking. */
+    private int same(int from, int at) {
+        if (from < 0 || from + WORTH > this.oldLength || at + WORTH > this.nowLength
+                || this.old[from] != this.now[at] || this.old[from + 1] != this.now[at + 1]) {
+            return 0;
+        }
+        int same = Arrays.mismatch(this.old, from, this.oldLength, this.now, at, this.nowLength);
+        return same < 0 ? this.nowLength - at : same;
     }
 
     private static int sum(byte @NotNull [] bytes, int at) {
