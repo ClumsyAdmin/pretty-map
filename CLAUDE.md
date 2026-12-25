@@ -20,5 +20,8 @@ Paper plugin, Java 25, Minecraft 26.3, one Gradle project. Package `com.minecraf
 - `mesher.js` runs in workers and turns pieces into faces with `mesh-blocks.js`, `mesh-cells.js` and `mesh-ground.js`.
 - `roster.js` holds who is on the map. `players.js` draws the names, `player-list.js` the list, and `follow.js` moves the
   camera with a player. Changes that need no new picture must not call `touch()`.
+- `panel.js` opens and closes the one panel of the page: players, worlds, layers, or the marker that was clicked. A new
+  part is a button and an element in `index.html`; nothing opens anywhere else. Whoever takes a click on the map calls
+  `preventDefault()` on its `pointerup`, or the panel closes.
 - `DrawingSpeed` times each step of drawing. It runs only when `LIVEMAP_SPEED` is set as well.
 - Never commit textures, models or worlds.

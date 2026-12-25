@@ -1,4 +1,6 @@
 // The list of layers, to switch each on and off. The browser remembers what was chosen.
+import { panel } from './panel.js';
+
 const KEY = 'layers';
 const list = document.querySelector('#layers');
 
@@ -34,5 +36,5 @@ export function listLayers(layers, onSwitch) {
 	if (wanted.length !== list.children.length || wanted.some((button, i) => list.children[i] !== button)) {
 		list.replaceChildren(...wanted);
 	}
-	list.hidden = !wanted.length;
+	panel.offer(list, wanted.length > 0);
 }

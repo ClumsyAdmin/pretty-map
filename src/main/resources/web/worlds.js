@@ -20,7 +20,7 @@ export function readAddress(worlds, hash = location.hash) {
 /** The other way round. The first world needs no name, so that addresses stay short, and those from before still work. */
 export const addressOf = (worlds, id, numbers) => `#${id === worlds[0].id ? '' : `${id}/`}${numbers.map(Math.round)}`;
 
-/** Fills the list of worlds, when there is more than one. Returns a function that marks the open one. */
+/** Fills the list of worlds. Returns a function that marks the open one. */
 export function listWorlds(worlds, onChoose) {
 	const list = document.querySelector('#worlds');
 	const links = worlds.map(({ id, name }) => {
@@ -36,7 +36,7 @@ export function listWorlds(worlds, onChoose) {
 		return link;
 	});
 	list.replaceChildren(...links);
-	list.hidden = worlds.length < 2;
+	document.querySelector('[aria-controls=worlds]').hidden = worlds.length < 2;
 	return id => links.forEach((link, i) => {
 		if (worlds[i].id === id) link.setAttribute('aria-current', 'true');
 		else link.removeAttribute('aria-current');

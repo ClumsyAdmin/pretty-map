@@ -6,6 +6,7 @@ import { isShown, listLayers } from './marker-layers.js';
 import { MarkerPainter } from './marker-painter.js';
 import { pick } from './marker-pick.js';
 import { Signs } from './marker-signs.js';
+import { panel } from './panel.js';
 import { hasNameAt } from './players.js';
 import { touch } from './redraw.js';
 import './view.js';
@@ -17,7 +18,7 @@ const MOUSE = 4, FINGER = 12;
 
 const { canvas, gl } = view;
 const painter = new MarkerPainter(gl), signs = new Signs(gl);
-const card = new Card(close);
+const card = new Card(), part = document.querySelector('#card');
 let shownLayers = [], camera, hand, lastClick;
 
 const middle = () => view.about.middle;
@@ -48,18 +49,14 @@ function refreshCard() {
 	const { marker } = card;
 	if (!marker) return;
 	const now = shownLayers.find(({ id }) => id === card.layer)?.markers.get(marker.id);
-	if (!now) close();
+	if (!now) card.hide();
 	else if (now !== marker) card.show(now, now.point ?? card.place);
 }
 
 function open(marker, place) {
 	card.layer = shownLayers.find(({ markers }) => markers.get(marker.id) === marker).id;
 	card.show(marker, marker.point ?? place);
-	touch();
-}
-
-function close() {
-	card.hide();
+	card.uncover(camera);
 	touch();
 }
 
@@ -67,15 +64,17 @@ function close() {
 const findAt = (x, y, slack) => pick(x, y, slack, { signs: signs.shown, shapes: shapesShown(), camera, middle: middle(), canvas })
 	.filter(hasSomethingToSay);
 
+/** Returns whether there was anything. */
 function click(x, y, slack) {
 	const found = findAt(x, y, slack);
-	if (!found.length) return close();
+	if (!found.length) return false;
 	// Another click on the same place shows the next one there
 	const isAgain = lastClick && Math.hypot(lastClick[0] - x, lastClick[1] - y) < STILL;
 	const next = isAgain ? found[(found.indexOf(card.marker) + 1) % found.length] : found[0];
 	lastClick = [x, y];
 	const ground = view.ground(x, y) ?? [camera.x, camera.z];
 	open(next, [ground[0], camera.y, ground[1]]);
+	return true;
 }
 
 canvas.addEventListener('pointerdown', event => {
@@ -87,7 +86,9 @@ canvas.addEventListener('pointerup', event => {
 	hand = null;
 	const moved = Math.hypot(event.clientX - x, event.clientY - y);
 	if (hasNameAt(event, isTouch)) return;
-	if (moved < (isTouch ? STILL * 2 : STILL) && event.timeStamp - since < BRIEF) click(x, y, isTouch ? FINGER : MOUSE);
+	const isClick = moved < (isTouch ? STILL * 2 : STILL) && event.timeStamp - since < BRIEF;
+	// The panel closes with any click that was for nobody
+	if (isClick && click(x, y, isTouch ? FINGER : MOUSE)) event.preventDefault();
 });
 canvas.addEventListener('pointermove', event => {
 	if (event.buttons || event.pointerType === 'touch' || !camera) return;
@@ -96,7 +97,6 @@ canvas.addEventListener('pointermove', event => {
 	canvas.style.cursor = isOverPoint ? 'pointer' : '';
 });
 addEventListener('keydown', event => {
-	if (event.key === 'Escape') close();
 	if (event.key !== 'Enter' || event.target.closest('button, a, input, textarea')) return;
 	const x = innerWidth / 2, y = innerHeight / 2;
 	const away = ({ sign: { box, labelBox } }) => {
@@ -105,7 +105,7 @@ addEventListener('keydown', event => {
 	};
 	const [nearest] = signs.shown.filter(hasSomethingToSay).sort((a, b) => away(a) - away(b));
 	if (nearest) open(nearest);
-	else click(x, y, MOUSE);
+	else if (!click(x, y, MOUSE)) return;
 	card.focus();
 });
 
@@ -114,8 +114,15 @@ view.overlay = {
 		camera = now;
 		signs.place(camera, middle(), canvas, dt);
 		painter.draw(camera, middle(), shownLayers.map(({ id }) => id), signs, card.marker);
-		card.follow(camera);
+		card.mark();
+		if (card.move(camera, dt)) touch();
 	},
 };
+// The marker that is open has a line around it
+let wasOpen = false;
+panel.listeners.push(open => {
+	if (wasOpen || open === part) touch();
+	wasOpen = open === part;
+});
 book.onChange = take;
 take(null);
