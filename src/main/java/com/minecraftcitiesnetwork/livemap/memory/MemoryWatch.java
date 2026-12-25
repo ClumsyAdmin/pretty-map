@@ -30,7 +30,7 @@ final class MemoryWatch implements LiveChunks, Listener {
     /** The server saves a chunk only after it is gone. Until then only its memory knows the last changes. */
     private static final long KEEP_AFTER_UNLOAD = 15_000;
     /** A chunk where nothing happened for a while is looked at in only one of so many rounds. */
-    private static final int ROUNDS = 4;
+    private static final int ROUNDS = 2;
     private static final long QUIET = 20_000;
     /** Packed blocks are kept this long after somebody needed them. */
     private static final long KEEP_PACKED = 30_000;

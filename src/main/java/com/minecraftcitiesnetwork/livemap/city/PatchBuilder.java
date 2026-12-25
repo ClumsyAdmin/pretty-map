@@ -42,6 +42,9 @@ public final class PatchBuilder {
     /** Beyond this share of a patch it is quicker to work it out as a whole. */
     private static final float MOST = .6f;
 
+    /** A whole patch needs over a hundred megabytes, and a change little of that. */
+    private static final long KEEP_LARGE = 10_000_000_000L;
+
     private static final int LIT = 1;
     private static final int SOLID = 2;
     private static final int OUTSIDE = 4;
@@ -61,6 +64,8 @@ public final class PatchBuilder {
     // Column by column, each from the bottom up
     private char[] blocks = new char[0];
     private byte[] marks = new byte[0];
+    /** When these had to be about as large as they are, in nanoseconds. */
+    private long neededAt;
     private int height;
     /** The lowest block of each column that sees the sky, and the lowest that does so without glass between. */
     private final int[] litFrom = new int[ALL.columns()];
@@ -198,7 +203,12 @@ public final class PatchBuilder {
     }
 
     private void reserve(int length) {
-        if (this.blocks.length < length) {
+        long now = System.nanoTime();
+        if (length > this.blocks.length / 4) {
+            this.neededAt = now;
+        }
+        if (this.blocks.length < length || now - this.neededAt > KEEP_LARGE) {
+            this.neededAt = now;
             // With room for somewhat higher ones, and the old ones may go first: these are the largest arrays there are
             this.blocks = new char[0];
             this.marks = new byte[0];
