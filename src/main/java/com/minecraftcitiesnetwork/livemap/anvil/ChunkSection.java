@@ -39,6 +39,7 @@ public record ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nulla
                 sum ^= sum >>> 32;
             }
         }
-        return (int) (sum ^ sum >>> 32);
+        // The upper half, which every bit has a say in. The lower one would miss changes at the very end
+        return (int) (sum * MIX >>> 32);
     }
 }

@@ -19,6 +19,8 @@ final class Waiting {
     private static final long REST = 400;
     /** Drawing one place takes at most about a tenth of the time. */
     private static final int REST_PER_COST = 8;
+    /** Also after a drawing that took long because the whole machine was busy. */
+    private static final long LONGEST_REST = 4_000;
 
     /** @param dueAt in milliseconds */
     private record Entry(@NotNull Set<ChunkPlace> chunks, long dueAt) {
@@ -56,7 +58,7 @@ final class Waiting {
 
     void rest(@NotNull ChunkLedger.Place patch, long now, long cost) {
         this.restUntil.values().removeIf(until -> until < now);
-        this.restUntil.put(patch, now + Math.max(REST, cost * REST_PER_COST));
+        this.restUntil.put(patch, now + Math.clamp(cost * REST_PER_COST, REST, LONGEST_REST));
     }
 
     @NotNull Set<ChunkLedger.Place> patches() {
