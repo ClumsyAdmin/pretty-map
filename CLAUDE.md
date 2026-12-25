@@ -1,6 +1,6 @@
 # LiveMap
 
-Paper plugin, Java 25, Minecraft 26.3, one Gradle project. Package `com.minecraftcitiesnetwork.livemap`.
+Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.livemap`.
 
 - `./gradlew build` builds, tests and checks the style. The jar is `build/libs/livemap-<version>.jar`.
 - `anvil` reads region files, `city` finds out what can be seen, `shape` reads models and textures, `store` writes the
@@ -23,5 +23,9 @@ Paper plugin, Java 25, Minecraft 26.3, one Gradle project. Package `com.minecraf
 - `panel.js` opens and closes the one panel of the page: players, worlds, layers, or the marker that was clicked. A new
   part is a button and an element in `index.html`; nothing opens anywhere else. Whoever takes a click on the map calls
   `preventDefault()` on its `pointerup`, or the panel closes.
+- `modules/*` are jars of their own that show things of other plugins. They use `api` and nothing else of LiveMap, and
+  LiveMap knows nothing of them. Ask other plugins only for what is shown: Realty's lists look up the names of all owners.
+- `marker-shapes.js` makes areas only once their layer is shown, as a layer can hold thousands.
+- `RegionFolder` and `ChunkNbt` use their buffers again for the next chunk, so nothing may keep a part of them.
 - `DrawingSpeed` times each step of drawing. It runs only when `LIVEMAP_SPEED` is set as well.
 - Never commit textures, models or worlds.

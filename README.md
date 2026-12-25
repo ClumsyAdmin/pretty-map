@@ -21,6 +21,17 @@ A file from before there was a list still works, and its map stays as it is. Whe
 
 Plugins can put points, lines and areas on the map, and `markers.yml` takes your own without a plugin. See [docs/markers.md](docs/markers.md).
 
+## Add-ons for other plugins
+
+Each is a small jar of its own that goes into `plugins/` next to LiveMap. LiveMap does not need them. They have no settings, and each layer has its switch under Layers on the page.
+
+| Jar | Needs | Layers |
+| --- | --- | --- |
+| `livemap-realty` | Realty, WorldGuard | Plots for sale and plots for rent, both off at first. They say the price, never whose the plot is |
+| `livemap-directions` | Directions, WorldGuard | Stations, bus stops, and train lines, which are off at first and go straight from station to station |
+
+A plot's new price or tenant shows within about a second. Every hour all plots are read again.
+
 ## Commands
 
 | Command | What it does | Permission |
