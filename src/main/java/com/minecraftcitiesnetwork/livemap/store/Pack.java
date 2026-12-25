@@ -3,6 +3,7 @@ package com.minecraftcitiesnetwork.livemap.store;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,17 +16,28 @@ import org.jetbrains.annotations.NotNull;
 /** Writes small files in one go, so that nobody ever reads half of one. */
 public final class Pack {
 
+    /** Something that is written piece by piece, so that it never has to be in memory as a whole. */
+    @FunctionalInterface
+    interface Content {
+
+        void writeTo(@NotNull OutputStream out) throws IOException;
+    }
+
     private Pack() {
     }
 
     public static byte @NotNull [] zip(byte @NotNull [] content) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(content.length / 8 + 64);
+        return zip(out -> out.write(content));
+    }
+
+    static byte @NotNull [] zip(@NotNull Content content) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(8192);
         try (GZIPOutputStream zip = new GZIPOutputStream(out, 8192) {
             {
                 this.def.setLevel(Deflater.DEFAULT_COMPRESSION);
             }
         }) {
-            zip.write(content);
+            content.writeTo(zip);
         }
         return out.toByteArray();
     }
