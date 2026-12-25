@@ -29,6 +29,9 @@ final class MemoryWatch implements LiveChunks, Listener {
 
     /** The server saves a chunk only after it is gone. Until then only its memory knows the last changes. */
     private static final long KEEP_AFTER_UNLOAD = 15_000;
+    /** A chunk where nothing happened for a while is looked at in only one of so many rounds. */
+    private static final int ROUNDS = 4;
+    private static final long QUIET = 20_000;
     /** Packed blocks are kept this long after somebody needed them. */
     private static final long KEEP_PACKED = 30_000;
 
@@ -40,6 +43,7 @@ final class MemoryWatch implements LiveChunks, Listener {
         private ChunkSection[] packed;
         private long[] packedSums;
         private long lastAsked;
+        private long lastChange;
         private volatile long unloadedAt;
 
         private Loaded(@NotNull Object chunk) {
@@ -53,6 +57,7 @@ final class MemoryWatch implements LiveChunks, Listener {
     private final BlockNames names;
     private final Map<ChunkPlace, Loaded> chunks = new ConcurrentHashMap<>();
     private final Map<Object, String> nameOf = new IdentityHashMap<>();
+    private int round;
 
     MemoryWatch(@NotNull World world, @NotNull MapArea area, @NotNull ServerSections server, @NotNull BlockNames names) {
         this.world = world;
@@ -93,6 +98,7 @@ final class MemoryWatch implements LiveChunks, Listener {
     public @NotNull Collection<ChunkPlace> changed() {
         long now = System.currentTimeMillis();
         List<ChunkPlace> changed = new ArrayList<>();
+        this.round++;
         this.chunks.forEach((place, loaded) -> {
             if (loaded.unloadedAt != 0 && now - loaded.unloadedAt > KEEP_AFTER_UNLOAD) {
                 this.chunks.remove(place, loaded);
@@ -102,7 +108,9 @@ final class MemoryWatch implements LiveChunks, Listener {
                 loaded.packed = null;
             }
             // When it is as in the file, the look at the files is enough
-            if (this.server.isUnsaved(loaded.chunk) && isOther(loaded)) {
+            boolean isItsTurn = now - loaded.lastChange < QUIET || (place.x() + 2 * place.z() + this.round) % ROUNDS == 0;
+            if (isItsTurn && this.server.isUnsaved(loaded.chunk) && isOther(loaded)) {
+                loaded.lastChange = now;
                 changed.add(place);
             }
         });

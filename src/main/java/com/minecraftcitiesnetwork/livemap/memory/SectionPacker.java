@@ -6,7 +6,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.jetbrains.annotations.NotNull;
 
-/** Puts single blocks together as Minecraft does when it saves a section, so that both can be compared. */
+/**
+ * Puts single blocks together as Minecraft does when it saves a section, so that both can be compared. Minecraft may name
+ * the kinds in another order when some came later: such a chunk counts as changed, and is drawn once more for nothing.
+ */
 final class SectionPacker {
 
     private static final int BLOCKS = 4096;

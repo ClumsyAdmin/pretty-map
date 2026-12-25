@@ -2,6 +2,9 @@ package com.minecraftcitiesnetwork.livemap.city;
 
 import com.minecraftcitiesnetwork.livemap.anvil.ChunkPlace;
 import com.minecraftcitiesnetwork.livemap.anvil.ChunkSection;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -43,6 +46,9 @@ public final class PatchBuilder {
     private static final int SOLID = 2;
     private static final int OUTSIDE = 4;
     private static final int SHUT = 8;
+    /** Reads the marks of eight blocks at once. */
+    private static final VarHandle EIGHT = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
+    private static final long LIT_IN_EIGHT = 0x0101010101010101L * LIT;
 
     private final Looks looks;
     private final int wall;
@@ -59,6 +65,7 @@ public final class PatchBuilder {
     /** The lowest block of each column that sees the sky, and the lowest that does so without glass between. */
     private final int[] litFrom = new int[ALL.columns()];
     private final int[] outsideFrom = new int[ALL.columns()];
+    private final int[] lowestLit = new int[ALL.columns()];
     /** Where the lowest block of each column lies, with nothing but sky below it. 0 unless the world floats. */
     private final int[] skyBelow = new int[ALL.columns()];
 
@@ -293,18 +300,47 @@ public final class PatchBuilder {
         }
         this.spread.run(this.marks, this.box, this.height, this.litFrom, this.skyBelow, LIT, SOLID, DAYLIGHT);
         this.spread.run(this.marks, this.box, this.height, this.outsideFrom, this.skyBelow, OUTSIDE, SHUT, THROUGH_DOORS);
+        for (int column = 0; column < columns; column++) {
+            this.lowestLit[column] = lowestLit(column * this.height);
+        }
         int wide = this.box.wide();
         for (int column = 0; column < columns; column++) {
             int x = column % wide;
-            closeColumn(column * this.height, column * this.height + this.outsideFrom[column],
-                    x > 0 ? -this.height : 0, x < wide - 1 ? this.height : 0,
-                    column >= wide ? -wide * this.height : 0, column < columns - wide ? wide * this.height : 0);
+            int west = x > 0 ? -1 : 0;
+            int east = x < wide - 1 ? 1 : 0;
+            int north = column >= wide ? -wide : 0;
+            int south = column < columns - wide ? wide : 0;
+            int from = column * this.height;
+            // Most of the ground lies below everything that is lit
+            int dark = Math.max(0, Math.min(this.lowestLit[column] - 1, Math.min(
+                    Math.min(this.lowestLit[column + west], this.lowestLit[column + east]),
+                    Math.min(this.lowestLit[column + north], this.lowestLit[column + south]))));
+            Arrays.fill(this.blocks, from, from + dark, (char) Looks.HIDDEN);
+            closeColumn(column, dark, west * this.height, east * this.height, north * this.height, south * this.height);
         }
     }
 
-    /** Hides what no light reaches. The last four numbers lead to the columns around; 0 where there is none. */
-    private void closeColumn(int from, int to, int west, int east, int north, int south) {
-        for (int i = from; i < to; i++) {
+    /** The lowest lit layer of a column. Its top is always lit. */
+    private int lowestLit(int from) {
+        int y = 0;
+        while (y + 8 <= this.height && ((long) EIGHT.get(this.marks, from + y) & LIT_IN_EIGHT) == 0) {
+            y += 8;
+        }
+        while (y < this.height && (this.marks[from + y] & LIT) == 0) {
+            y++;
+        }
+        return y;
+    }
+
+    /**
+     * Hides what no light reaches.
+     *
+     * @param dark so many layers at the bottom are done already
+     * @param west leads to the column there, as the next three do; 0 where there is none
+     */
+    private void closeColumn(int column, int dark, int west, int east, int north, int south) {
+        int bottom = column * this.height;
+        for (int i = bottom + dark; i < bottom + this.outsideFrom[column]; i++) {
             int mark = this.marks[i];
             if ((mark & LIT) != 0) {
                 if (this.blocks[i] == Looks.AIR && (mark & OUTSIDE) == 0) {
@@ -313,10 +349,10 @@ public final class PatchBuilder {
                 continue;
             }
             int around = this.marks[i + west] | this.marks[i + east] | this.marks[i + north] | this.marks[i + south];
-            if (i > from) {
+            if (i > bottom + dark) {
                 around |= this.marks[i - 1];
             }
-            if (i + 1 < from + this.height) {
+            if (i + 1 < bottom + this.height) {
                 around |= this.marks[i + 1];
             }
             if ((around & LIT) == 0) {
