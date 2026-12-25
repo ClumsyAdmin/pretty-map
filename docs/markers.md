@@ -83,3 +83,6 @@ Other maps, such as BlueMap, dynmap, squaremap and Pl3xMap, let plugins send HTM
 forgets to clean a player's text would let that player run scripts in the browser of everybody who opens the map. If
 you come from one of them, turn your HTML into the marks above. Pictures and tables inside the details are not
 possible.
+
+This is also missing: text that shows while the mouse is over a marker, dashed lines, and one marker with several
+separate areas. Use one marker for each area, with the same label.

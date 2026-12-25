@@ -70,11 +70,11 @@ final class NotedLayer implements MarkerLayer {
         return MapWorld.idOf(key.namespace(), key.value());
     }
 
-    private static @NotNull Place place(@NotNull Keyed world, @NotNull String id) {
+    private static @NotNull Place place(@NotNull String world, @NotNull String id) {
         if (id.length() > LONGEST_ID) {
             throw new IllegalArgumentException("The id of a marker is longer than " + LONGEST_ID + " characters: " + id);
         }
-        return new Place(worldId(world), id);
+        return new Place(world, id);
     }
 
     @Override
@@ -97,15 +97,15 @@ final class NotedLayer implements MarkerLayer {
 
     @Override
     public synchronized void put(@NotNull Keyed world, @NotNull String id, @NotNull Marker marker) {
-        this.touched.put(place(world, id), Objects.requireNonNull(marker));
+        this.touched.put(place(worldId(world), id), Objects.requireNonNull(marker));
         this.book.touch();
     }
 
     @Override
     public synchronized void replaceAll(@NotNull Keyed world, @NotNull Map<String, Marker> markers) {
-        Map<Place, Marker> all = new HashMap<>();
-        markers.forEach((id, marker) -> all.put(place(world, id), Objects.requireNonNull(marker)));
+        Map<Place, Marker> all = HashMap.newHashMap(markers.size());
         String name = worldId(world);
+        markers.forEach((id, marker) -> all.put(place(name, id), Objects.requireNonNull(marker)));
         this.touched.keySet().removeIf(place -> place.world.equals(name));
         this.emptied.add(name);
         this.touched.putAll(all);
@@ -122,7 +122,7 @@ final class NotedLayer implements MarkerLayer {
 
     @Override
     public synchronized void remove(@NotNull Keyed world, @NotNull String id) {
-        this.touched.put(place(world, id), null);
+        this.touched.put(place(worldId(world), id), null);
         this.book.touch();
     }
 

@@ -1,6 +1,8 @@
 // The markers of the open world, as the server tells them. Drawing them is loaded only once there are any.
 
 const LATER = 5000;
+/** What markers.js is made of. Sent for at once, not one after the other. */
+const PARTS = ['card', 'layers', 'painter', 'pick', 'shaders', 'shapes', 'sheet', 'signs', 'text'].map(name => `marker-${name}`);
 
 export const book = {
 	/** By id: { id, name, order, shown, markers }, with the markers by their id. */
@@ -36,7 +38,7 @@ export function followMarkers(world) {
 	function take(news, isAll) {
 		const changes = apply(news);
 		version = news.to;
-		if (book.layers.size) import('./markers.js');
+		if (book.layers.size) loadDrawing();
 		book.onChange(isAll ? null : changes);
 	}
 
@@ -48,6 +50,10 @@ export function followMarkers(world) {
 			book.onChange(null);
 		},
 	};
+}
+
+function loadDrawing() {
+	for (const name of [...PARTS, 'triangles', 'markers']) import(`./${name}.js`);
 }
 
 async function fetchAll(world) {

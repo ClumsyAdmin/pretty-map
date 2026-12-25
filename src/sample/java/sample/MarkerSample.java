@@ -26,7 +26,7 @@ import org.jetbrains.annotations.NotNull;
 /**
  * Tries out LiveMap's API with made-up markers. It is for testing only and not part of LiveMap.
  *
- * <p>/markersample crowd points areas, city, awkward, move times, off, clear, or world name
+ * <p>/markersample crowd points areas, time, worlds, city, awkward, move times, off, clear, or world name
  */
 public final class MarkerSample extends JavaPlugin {
 
@@ -43,10 +43,12 @@ public final class MarkerSample extends JavaPlugin {
         switch (args.length == 0 ? "" : args[0]) {
             case "crowd" -> crowd(map, world, Integer.parseInt(args[1]), Integer.parseInt(args[2]));
             case "city" -> city(map, world);
+            case "time" -> time(map, world);
+            case "worlds" -> getServer().getWorlds().forEach(each -> shapes(map, each));
             case "awkward" -> awkward(map, world);
             case "move" -> move(map, world, Integer.parseInt(args[1]));
             case "off" -> getServer().getPluginManager().disablePlugin(this);
-            case "clear" -> List.of("points", "areas", "places", "plots", "towns", "trains", "awkward", "moving")
+            case "clear" -> List.of("points", "areas", "places", "plots", "towns", "trains", "awkward", "moving", "timed", "shapes")
                     .forEach(id -> map.layer(this, id, id).delete());
             case "world" -> new WorldCreator(args[1]).createWorld();
             default -> {
@@ -120,6 +122,33 @@ public final class MarkerSample extends JavaPlugin {
             trains.put(world, "stop" + i, Marker.point(stop.x(), stop.y(), stop.z()).label("Station " + (i + 1))
                     .colour(0xE03131).size(1.3).importance(20).build());
         }
+    }
+
+    /** How long LiveMap itself takes to accept 15,000 markers that are ready. */
+    private void time(@NotNull LiveMapApi map, @NotNull World world) {
+        Map<String, Marker> all = new HashMap<>();
+        for (int i = 0; i < 15_000; i++) {
+            all.put("t" + i, Marker.point(around(3000, 2800), 70, around(3000, 2800)).label("Timed " + i).build());
+        }
+        MarkerLayer timed = map.layer(this, "timed", "Timed");
+        for (int i = 0; i < 5; i++) {
+            long start = System.nanoTime();
+            timed.replaceAll(world, all);
+            long replaced = System.nanoTime();
+            all.forEach((id, marker) -> timed.put(world, id, marker));
+            getLogger().info("replaceAll of 15000: " + (replaced - start) / 1_000 + " microseconds, one put: "
+                    + (System.nanoTime() - replaced) / all.size() + " nanoseconds");
+        }
+    }
+
+    /** One of each kind in the middle of a world. */
+    private void shapes(@NotNull LiveMapApi map, @NotNull World world) {
+        MarkerLayer shapes = map.layer(this, "shapes", "Shapes");
+        shapes.put(world, "point", Marker.point(0, 80, 0).label("Point in " + world.getName()).size(1.5).build());
+        shapes.put(world, "line", Marker.line(List.of(new Shape.Point(-60, 75, -40), new Shape.Point(0, 80, 0),
+                new Shape.Point(60, 75, -40))).label("Line").colour(0xE8590C).width(4).build());
+        shapes.put(world, "box", Marker.box(-60, 50, 10, -20, 85, 50).label("Box").colour(0x2B8A3E).build());
+        shapes.put(world, "circle", Marker.circle(50, 30, 25, 70).label("Circle").colour(0xD6336C).build());
     }
 
     /** Text that would do harm if a page took it for HTML. */
