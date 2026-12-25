@@ -57,7 +57,8 @@ button {
 	cursor: pointer;
 }
 
-button[aria-pressed=true] {
+button[aria-pressed=true],
+button[aria-expanded=true] {
 	background: var(--on);
 	color: var(--on-text);
 }
@@ -73,10 +74,135 @@ button[aria-pressed=true] {
 	position: absolute;
 	left: 0;
 	top: 0;
-	padding: 2px 7px;
+	height: 20px;
+	padding: 0 6px;
 	border-radius: 4px;
 	background: #000a;
 	color: #fff;
 	font-size: 13px;
+	line-height: 20px;
 	white-space: nowrap;
+}
+
+#names img {
+	float: left;
+	width: 16px;
+	height: 16px;
+	margin: 2px 6px 2px -4px;
+	image-rendering: pixelated;
+}
+
+/* Only the face, where there is no room for the name */
+#names .small {
+	width: 20px;
+	padding: 0;
+	overflow: hidden;
+	color: transparent;
+}
+
+#names .small img {
+	margin: 2px;
+}
+
+#names .followed {
+	background: #0063c0;
+}
+
+.on-name:not(:active) {
+	cursor: pointer;
+}
+
+#players {
+	position: fixed;
+	right: 12px;
+	top: 12px;
+	padding: 3px;
+	border-radius: 6px;
+	background: var(--box);
+	box-shadow: 0 1px 4px #0004;
+}
+
+/* The list is the right edge of the window, and the button stays where it was */
+#players.open {
+	inset: 0 0 0 auto;
+	width: 270px;
+	padding: 0;
+	border-radius: 0;
+}
+
+.open > button {
+	position: absolute;
+	right: 15px;
+	top: 15px;
+}
+
+#player-list {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+#player-list[hidden] {
+	display: none;
+}
+
+#player-list input {
+	box-sizing: border-box;
+	width: 156px;
+	height: 35px;
+	margin: 15px;
+	padding: 0 10px;
+	border: 1px solid #8886;
+	border-radius: 4px;
+	background: none;
+	color: var(--text);
+	font: inherit;
+	color-scheme: light dark;
+}
+
+#player-list ul {
+	flex: 1;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	margin: 0;
+	padding: 0 15px 12px;
+	list-style: none;
+}
+
+#player-list li button {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	padding: 8px;
+}
+
+#player-list li img {
+	width: 24px;
+	height: 24px;
+	margin-right: 10px;
+	image-rendering: pixelated;
+}
+
+#player-list p {
+	position: absolute;
+	top: 64px;
+	margin: 0;
+	padding: 11px 25px;
+	color: var(--text);
+}
+
+@media (max-width: 600px) {
+	#players.open {
+		width: auto;
+		left: 0;
+	}
+
+	#player-list input {
+		width: calc(100% - 114px);
+		font-size: 16px;
+	}
+
+	#player-list li button {
+		padding: 10px 8px;
+	}
 }

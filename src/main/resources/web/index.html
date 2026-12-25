@@ -15,6 +15,8 @@ const early = Object.fromEntries(['map.json', 'data/list.gz', 'data/tops.gz'].ma
 <link rel="modulepreload" href="camera.js">
 <link rel="modulepreload" href="choose.js">
 <link rel="modulepreload" href="controls.js">
+<link rel="modulepreload" href="faces.js">
+<link rel="modulepreload" href="follow.js">
 <link rel="modulepreload" href="graphics.js">
 <link rel="modulepreload" href="news.js">
 <link rel="modulepreload" href="painter.js">
@@ -31,6 +33,15 @@ const early = Object.fromEntries(['map.json', 'data/list.gz', 'data/tops.gz'].ma
 	<button type="button" data-p="48">Angled</button>
 	<button type="button" data-p="72">3D</button>
 </nav>
-<div id="names"></div>
+<div id="names" aria-hidden="true"></div>
+<div id="players" hidden>
+	<button type="button" aria-expanded="false" aria-controls="player-list">Players</button>
+	<div id="player-list" hidden>
+		<input type="search" placeholder="Search" aria-label="Search players" autocomplete="off" spellcheck="false">
+		<ul></ul>
+		<p hidden>No players</p>
+	</div>
+</div>
 <script type="module" src="players.js"></script>
+<script type="module" src="player-list.js"></script>
 </html>

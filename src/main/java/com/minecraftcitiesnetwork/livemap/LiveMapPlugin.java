@@ -1,6 +1,8 @@
 package com.minecraftcitiesnetwork.livemap;
 
 import com.minecraftcitiesnetwork.livemap.command.LiveMapCommand;
+import com.minecraftcitiesnetwork.livemap.player.HiddenPlayers;
+import com.minecraftcitiesnetwork.livemap.player.PlayerFaces;
 import com.minecraftcitiesnetwork.livemap.player.PlayerWatch;
 import com.minecraftcitiesnetwork.livemap.settings.LiveMapSettings;
 import com.minecraftcitiesnetwork.livemap.settings.SettingsLoader;
@@ -42,7 +44,7 @@ public final class LiveMapPlugin extends JavaPlugin {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
-        LiveMapCommand command = new LiveMapCommand(() -> this.map, this::reload);
+        LiveMapCommand command = new LiveMapCommand(() -> this.map, this::reload, new HiddenPlayers(this));
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS,
                 event -> event.registrar().register(command.node(), "Looks after the web map"));
         LiveMapSettings now = this.settings.get();
@@ -89,7 +91,9 @@ public final class LiveMapPlugin extends JavaPlugin {
             }
             getLogger().info("The map is open on port " + started.port() + ".");
             if (this.settings.get().showPlayers()) {
-                getServer().getScheduler().runTaskTimer(this, new PlayerWatch(world, started.feed()), SECOND, SECOND);
+                PlayerFaces faces = this.settings.get().playerFaces() ? new PlayerFaces(started.faces()) : null;
+                getServer().getScheduler().runTaskTimer(this,
+                        new PlayerWatch(world, started.feed(), new HiddenPlayers(this), faces), SECOND, SECOND);
             }
         } catch (IOException | RuntimeException ex) {
             getLogger().log(Level.SEVERE, "The map could not start.", ex);

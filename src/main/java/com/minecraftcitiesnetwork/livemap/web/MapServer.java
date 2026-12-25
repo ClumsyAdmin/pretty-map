@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.livemap.web;
 
+import com.minecraftcitiesnetwork.livemap.skin.FaceStore;
 import com.minecraftcitiesnetwork.livemap.store.Pack;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -20,6 +21,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jetbrains.annotations.NotNull;
 
@@ -29,6 +31,7 @@ public final class MapServer implements AutoCloseable {
     private static final Pattern PAGE = Pattern.compile("/[a-z0-9-]+(\\.[a-z0-9-]+)*\\.(js|css|html|woff2|png|webp|svg)");
     private static final Pattern DATA =
             Pattern.compile("/data/(list\\.gz|shapes\\.json\\.gz|textures\\.gz|tops\\.gz|[0-6]/-?\\d{1,7}_-?\\d{1,7}\\.gz)");
+    private static final Pattern FACE = Pattern.compile("/faces/([0-9a-f]+)\\.png");
     private static final Map<String, String> TYPES = Map.of("js", "text/javascript", "css", "text/css", "html",
             "text/html; charset=utf-8", "woff2", "font/woff2", "png", "image/png", "webp", "image/webp", "svg",
             "image/svg+xml", "json", "application/json", "gz", "application/octet-stream");
@@ -43,6 +46,7 @@ public final class MapServer implements AutoCloseable {
     private final Path folder;
     private final Supplier<String> about;
     private final LiveFeed feed;
+    private final FaceStore faces;
     private final Logger logger;
     /** The files of the page, packed once. */
     private final Map<String, byte[]> pageFiles = new ConcurrentHashMap<>();
@@ -52,10 +56,11 @@ public final class MapServer implements AutoCloseable {
      * @param about   what the page has to know before anything else, as JSON
      */
     public MapServer(@NotNull InetSocketAddress address, @NotNull Path folder, @NotNull Supplier<String> about,
-                     @NotNull LiveFeed feed, @NotNull Logger logger) throws IOException {
+                     @NotNull LiveFeed feed, @NotNull FaceStore faces, @NotNull Logger logger) throws IOException {
         this.folder = folder;
         this.about = about;
         this.feed = feed;
+        this.faces = faces;
         this.logger = logger;
         this.server = HttpServer.create(address, 256);
         this.server.setExecutor(this.threads);
@@ -79,6 +84,8 @@ public final class MapServer implements AutoCloseable {
                 send(exchange, this.about.get().getBytes(StandardCharsets.UTF_8), "json", ASK);
             } else if (DATA.matcher(path).matches()) {
                 data(exchange, this.folder.resolve(path.substring("/data/".length())));
+            } else if (path.startsWith("/faces/")) {
+                face(exchange, FACE.matcher(path));
             } else {
                 page(exchange, path.equals("/") ? "/index.html" : path);
             }
@@ -131,6 +138,16 @@ public final class MapServer implements AutoCloseable {
             return;
         }
         send(exchange, Files.readAllBytes(file), "gz", isNamed ? KEEP : ASK);
+    }
+
+    private void face(@NotNull HttpExchange exchange, @NotNull Matcher path) throws IOException {
+        byte[] face = path.matches() ? this.faces.read(path.group(1)) : null;
+        if (face == null) {
+            empty(exchange, 404);
+        } else {
+            // Another skin has another address
+            send(exchange, face, "png", KEEP);
+        }
     }
 
     private static boolean isKnown(@NotNull HttpExchange exchange, @NotNull String tag) throws IOException {

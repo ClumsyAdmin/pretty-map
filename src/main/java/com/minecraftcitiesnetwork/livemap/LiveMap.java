@@ -9,6 +9,7 @@ import com.minecraftcitiesnetwork.livemap.build.ShapeFiles;
 import com.minecraftcitiesnetwork.livemap.settings.LiveMapSettings;
 import com.minecraftcitiesnetwork.livemap.shape.Assets;
 import com.minecraftcitiesnetwork.livemap.shape.BlockShapes;
+import com.minecraftcitiesnetwork.livemap.skin.FaceStore;
 import com.minecraftcitiesnetwork.livemap.store.PieceStore;
 import com.minecraftcitiesnetwork.livemap.web.LiveFeed;
 import com.minecraftcitiesnetwork.livemap.web.MapServer;
@@ -16,6 +17,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -28,12 +30,14 @@ import org.jetbrains.annotations.NotNull;
 public final class LiveMap implements AutoCloseable {
 
     private static final long STOP_WITHIN = 20_000;
+    private static final Duration SKIN_WITHIN = Duration.ofSeconds(10);
 
     private final Assets assets;
     private final MapWorker worker;
     private final Thread thread;
     private final MapServer server;
     private final LiveFeed feed = new LiveFeed();
+    private final FaceStore faces;
     private final Logger logger;
 
     /**
@@ -61,16 +65,19 @@ public final class LiveMap implements AutoCloseable {
         this.worker = new MapWorker(area, around.regions(), folder, shapes, shapeFiles, store, around.isServerBusy(),
                 () -> settings.get().corePercent(),
                 change -> this.feed.sendChange(json(change, store, shapeFiles)), logger);
+        this.faces = new FaceStore(folder.resolveSibling("faces"), FaceStore.MOJANG, SKIN_WITHIN, logger);
         this.server = new MapServer(new InetSocketAddress(now.address(), now.port()), folder,
-                () -> about(settings.get().title(), area, shapeFiles), this.feed, logger);
+                () -> about(settings.get().title(), now.showPlayers(), area, shapeFiles), this.feed, this.faces, logger);
         this.thread = Thread.ofPlatform().name("LiveMap").priority(Thread.MIN_PRIORITY).daemon()
                 .unstarted(this.worker);
         this.thread.start();
     }
 
-    private static @NotNull String about(@NotNull String title, @NotNull MapArea area, @NotNull ShapeFiles shapes) {
+    private static @NotNull String about(@NotNull String title, boolean hasPlayers, @NotNull MapArea area,
+                                         @NotNull ShapeFiles shapes) {
         JsonObject json = new JsonObject();
         json.addProperty("title", title);
+        json.addProperty("players", hasPlayers);
         json.add("middle", new Gson().toJsonTree(new int[] {area.middleX(), area.middleZ()}));
         json.addProperty("radius", area.radius());
         json.addProperty("sea", area.seaLevel());
@@ -102,6 +109,10 @@ public final class LiveMap implements AutoCloseable {
         return this.feed;
     }
 
+    public @NotNull FaceStore faces() {
+        return this.faces;
+    }
+
     public int port() {
         return this.server.port();
     }
@@ -109,6 +120,7 @@ public final class LiveMap implements AutoCloseable {
     @Override
     public void close() {
         this.server.close();
+        this.faces.close();
         this.thread.interrupt();
         try {
             this.thread.join(STOP_WITHIN);

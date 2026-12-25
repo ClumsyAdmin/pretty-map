@@ -3,6 +3,7 @@ import { Camera } from './camera.js';
 import { Chooser, Fader } from './choose.js';
 import { City } from './city.js';
 import { Controls } from './controls.js';
+import { follow } from './follow.js';
 import { openGraphics, reopenWhenLost } from './graphics.js';
 import { listen } from './news.js';
 import { Painter } from './painter.js';
@@ -47,12 +48,20 @@ function writeAddress() {
 
 if (!app) {
 	readAddress();
-	addEventListener('hashchange', readAddress);
+	addEventListener('hashchange', () => {
+		follow.stop();
+		readAddress();
+	});
 }
 
 const back = takeBack();
 Object.assign(camera, back);
-const controls = new Controls(canvas, camera, writeAddress);
+const controls = new Controls(canvas, camera, writeAddress, () => follow.stop());
+follow.listeners.push(() => {
+	controls.stop();
+	controls.keepsMiddle = follow.id !== null;
+	if (follow.id === null) writeAddress();
+});
 
 /** The place from before the graphics were lost. */
 function takeBack() {
@@ -84,6 +93,7 @@ function frame(now) {
 	const dt = Math.min(50, now - last);
 	last = now;
 	controls.move(dt);
+	follow.move(camera, dt, now);
 	camera.stand(dt);
 	pieces.unpack();
 	fitCanvas();
@@ -108,7 +118,7 @@ function draw(dt, now) {
 	pieces.tidy();
 	sharpness.count(now, pieces.coming > 0);
 	app?.drawn(camera.matrix, camera.eye);
-	window.onframe?.(camera.matrix, camera.eye);
+	window.onframe?.(camera.matrix, camera.eye, now);
 	window.stats = { fps: sharpness.framesPerSecond, sharp: sharpness.value, faces: painter.faces, busy: pieces.coming,
 		near, tiles: pieces.count, bytes: pieces.measured.bytes };
 }

@@ -60,6 +60,9 @@ final class PlayerNews {
             one.add(spot.id().toString());
             one.add(spot.name());
             addPlace(one, spot);
+            if (spot.face() != null) {
+                one.add(spot.face());
+            }
             all.add(one);
         }
         return all.toString();

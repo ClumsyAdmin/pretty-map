@@ -6,9 +6,10 @@ const GLIDE = 1100;
 const TELEPORT = 80;
 
 class Player {
-	constructor([id, name, ...place]) {
-		Object.assign(this, { id, name });
-		this.#stand(place);
+	/** `face` is the key of a picture, empty when there is none, and undefined when the map shows no faces. */
+	constructor([id, name, x, y, z, turn, face]) {
+		Object.assign(this, { id, name, face });
+		this.#stand([x, y, z, turn]);
 	}
 
 	#stand(place) {
@@ -24,7 +25,9 @@ class Player {
 	}
 
 	at(now) {
-		const share = Math.min(1, (now - this.since) / GLIDE);
+		if (!this.isGliding(now)) return this.to;
+		// The time of a frame may lie a little before the message that came just ahead of it
+		const share = Math.max(0, now - this.since) / GLIDE;
 		return this.to.map((v, i) => this.from[i] + (v - this.from[i]) * share);
 	}
 
@@ -36,26 +39,32 @@ class Player {
 const blocks = ([x, y, z]) => [x / TENTHS, y / TENTHS, z / TENTHS];
 
 export const roster = {
+	/** In the order of the server, whose messages count on it. */
 	players: [],
-	/** Called after every message. */
-	onChange: () => {},
+	/** Called after every message, with whether others than before are here, or look different. */
+	listeners: [],
 
-	/** Takes everybody as [id, name, x, y, z, turn]. */
+	find(id) {
+		return this.players.find(player => player.id === id);
+	},
+
+	/** Takes everybody as [id, name, x, y, z, turn, face]. */
 	replace(list) {
 		const now = performance.now(), known = new Map(this.players.map(player => [player.id, player]));
 		this.players = list.map(entry => {
 			const player = known.get(entry[0]);
 			if (player?.name !== entry[1]) return new Player(entry);
-			player.goTo(entry.slice(2), now);
+			player.goTo(entry.slice(2, 6), now);
+			player.face = entry[6];
 			return player;
 		});
-		this.onChange();
+		this.listeners.forEach(tell => tell(true));
 	},
 
 	/** Takes those who moved, one after the other: place in the list, x, y, z, turn. */
 	move(numbers) {
 		const now = performance.now();
 		for (let i = 0; i < numbers.length; i += 5) this.players[numbers[i]]?.goTo(numbers.slice(i + 1, i + 5), now);
-		this.onChange();
+		this.listeners.forEach(tell => tell(false));
 	},
 };

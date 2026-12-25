@@ -24,3 +24,7 @@ resource-packs:
 
 # Whether players are on the map. Hidden players and spectators never are.
 show-players: true
+
+# Whether names have the player's face beside them. Your server gets the skins from Mojang and passes the faces on, so
+# visitors never ask Mojang themselves.
+player-faces: true

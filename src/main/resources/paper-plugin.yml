@@ -9,3 +9,6 @@ permissions:
   livemap.admin:
     description: Allows looking after the web map with /livemap
     default: op
+  livemap.hide:
+    description: Allows players to take themselves off the web map with /livemap hide, and to come back
+    default: true

@@ -13,13 +13,21 @@ A 3D web map of a Minecraft world, for Paper. One jar, no database and no other 
 
 ## Commands
 
-All need the permission `livemap.admin`, which operators have.
+| Command | What it does | Permission |
+| --- | --- | --- |
+| `/livemap status` | Says how much is left to draw and how many pages are open | `livemap.admin` |
+| `/livemap redraw` | Draws everything again; the old map stays on show | `livemap.admin` |
+| `/livemap reload` | Reads the title and the drawing speed again; everything else needs a restart | `livemap.admin` |
+| `/livemap hide` | Takes you off the map, also after a restart | `livemap.hide` |
+| `/livemap show` | Brings you back | `livemap.hide` |
 
-| Command | What it does |
-| --- | --- |
-| `/livemap status` | Says how much is left to draw and how many pages are open |
-| `/livemap redraw` | Draws everything again; the old map stays on show |
-| `/livemap reload` | Reads the title and the drawing speed again; everything else needs a restart |
+Operators have `livemap.admin`, everybody has `livemap.hide`.
+
+## Players
+
+Players in the world of the map are on it, with their name and face. Spectators, invisible players, players hidden by a vanish plugin and those who used `/livemap hide` are not. `show-players: false` leaves everybody out.
+
+For the faces your server gets the skins of players on the map from `textures.minecraft.net`, once for each skin, and keeps the 8 x 8 dots of the face in `plugins/LiveMap/faces/`. The browsers of visitors only ever ask your server. `player-faces: false` turns this off.
 
 ## How it works
 

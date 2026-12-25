@@ -19,7 +19,8 @@ public record LiveMapSettings(
         @Setting("port") int port,
         @Setting("core-percent") int corePercent,
         @Setting("resource-packs") @Required @NotNull List<String> resourcePacks,
-        @Setting("show-players") boolean showPlayers
+        @Setting("show-players") boolean showPlayers,
+        @Setting("player-faces") boolean playerFaces
 ) {
 
     private static final int DEFAULT_RADIUS = 3000;

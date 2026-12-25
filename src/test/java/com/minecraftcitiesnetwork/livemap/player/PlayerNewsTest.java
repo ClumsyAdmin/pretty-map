@@ -19,11 +19,11 @@ class PlayerNewsTest {
     private final FeedPage page = new FeedPage(this.feed);
 
     private static @NotNull Spot spot(@NotNull UUID id, double x) {
-        return Spot.of(id, id.equals(A) ? "Ann" : "Ben", x, 64, -3.25, -90);
+        return Spot.of(id, id.equals(A) ? "Ann" : "Ben", "", x, 64, -3.25, -90);
     }
 
     private static @NotNull String entry(@NotNull UUID id, int x) {
-        return "[\"" + id + "\",\"" + (id.equals(A) ? "Ann" : "Ben") + "\"," + x + ",640,-32,270]";
+        return "[\"" + id + "\",\"" + (id.equals(A) ? "Ann" : "Ben") + "\"," + x + ",640,-32,270,\"\"]";
     }
 
     @BeforeEach
@@ -39,6 +39,22 @@ class PlayerNewsTest {
         Assertions.assertEquals(List.of("moved [1,25,640,-32,270]"), this.page.heard());
         this.news.tell(List.of(spot(A, 1), spot(B, 2.5)));
         Assertions.assertEquals(List.of(), this.page.heard());
+    }
+
+    @Test
+    void aFaceIsToldWhenItIsThere() {
+        this.news.tell(List.of(Spot.of(A, "Ann", "", 1, 64, 0, 0)));
+        this.page.heard();
+        this.news.tell(List.of(Spot.of(A, "Ann", "0a1b", 1, 64, 0, 0)));
+        Assertions.assertEquals(List.of("players [[\"" + A + "\",\"Ann\",10,640,0,0,\"0a1b\"]]"), this.page.heard());
+        this.news.tell(List.of(Spot.of(A, "Ann", "0a1b", 2, 64, 0, 0)));
+        Assertions.assertEquals(List.of("moved [0,20,640,0,0]"), this.page.heard());
+    }
+
+    @Test
+    void withoutFacesNoneAreTold() {
+        this.news.tell(List.of(Spot.of(A, "Ann", null, 1, 64, 0, 0)));
+        Assertions.assertEquals(List.of("players [[\"" + A + "\",\"Ann\",10,640,0,0]]"), this.page.heard());
     }
 
     @Test

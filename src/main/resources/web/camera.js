@@ -26,13 +26,15 @@ export class Camera {
 		this.d = Math.min(FARTHEST, radius * 1.6);
 		this.p = 48;
 		this.r = 0;
+		/** The height of what it looks at when that is above the ground, or null. */
+		this.lookUp = null;
 		/** The pitch it really has: it looks more steeply where a building would be in the way. */
 		this.shownPitch = undefined;
 	}
 
 	/** Follows the ground, and stays above ground and roofs. */
 	stand(dt) {
-		const ground = Math.max(this.#city.about.sea - 1, this.#city.heightAt(this.x, this.z, GROUND)) + 2;
+		const ground = Math.max(this.#city.about.sea - 1, this.#city.heightAt(this.x, this.z, GROUND), this.lookUp ?? BOTTOM) + 2;
 		const isFirst = this.shownPitch === undefined;
 		if (Math.abs(ground - this.y) > .05) {
 			this.y += (ground - this.y) * (isFirst ? 1 : 1 - Math.exp(-dt / 250));

@@ -21,6 +21,7 @@ class SettingsLoaderTest {
         Assertions.assertEquals(8110, settings.port());
         Assertions.assertEquals(1, settings.resourcePacks().size());
         Assertions.assertTrue(settings.showPlayers());
+        Assertions.assertTrue(settings.playerFaces());
     }
 
     @Test

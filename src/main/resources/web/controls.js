@@ -7,6 +7,8 @@ const DEGREES_PER_PIXEL = .3;
 /** How many blocks a held key moves per millisecond, for each block of distance. */
 const KEY_SPEED = .0012, KEY_TURN = .08;
 const KEYS = { forward: ['w', 'arrowup'], back: ['s', 'arrowdown'], left: ['a', 'arrowleft'], right: ['d', 'arrowright'] };
+/** A finger that only taps slips about this far, in pixels. */
+const SLIP = 6;
 const between = (value, least, most) => Math.min(most, Math.max(least, value));
 
 export class Controls {
@@ -17,13 +19,21 @@ export class Controls {
 	#goal = null;
 	#speed = [0, 0];
 	#lastMove = 0;
+	#dragged = 0;
+	#onPan;
+	/** Zooms towards the middle of the picture instead of the pointer. */
+	keepsMiddle = false;
 	/** Fingers on the map, or the mouse while its button is down: where each was last. */
 	hands = new Map();
 
-	/** @param onRest is called when the last movement of a hand is over */
-	constructor(canvas, camera, onRest) {
+	/**
+	 * @param onRest is called when the last movement of a hand is over
+	 * @param onPan is called when a hand or a key moves the map to another place
+	 */
+	constructor(canvas, camera, onRest, onPan) {
 		this.#canvas = canvas;
 		this.#camera = camera;
+		this.#onPan = onPan;
 		for (const button of this.#buttons) {
 			button.onclick = () => {
 				const pitch = +button.dataset.p;
@@ -90,6 +100,7 @@ export class Controls {
 		const camera = this.#camera, isHeld = name => KEYS[name].some(key => this.#keys.has(key));
 		const ahead = isHeld('forward') - isHeld('back'), aside = isHeld('right') - isHeld('left');
 		if (ahead || aside) {
+			this.#onPan();
 			this.#aim();
 			const step = camera.d * KEY_SPEED * dt;
 			camera.x += (camera.forward[0] * ahead + camera.right[0] * aside) * step;
@@ -119,7 +130,7 @@ export class Controls {
 		const camera = this.#camera, before = this.ground(clientX, clientY);
 		camera.d = between(camera.d * factor, NEAREST, FARTHEST);
 		const after = this.ground(clientX, clientY);
-		if (before && after) {
+		if (before && after && !this.keepsMiddle) {
 			const x = before[0] - after[0], z = before[1] - after[1];
 			// Near the horizon a pixel is a long way
 			if (Math.hypot(x, z) < camera.d * 2) {
@@ -152,6 +163,7 @@ export class Controls {
 		this.#canvas.setPointerCapture(event.pointerId);
 		this.hands.set(event.pointerId, [event.clientX, event.clientY]);
 		this.#speed = [0, 0];
+		this.#dragged = 0;
 		this.#lastMove = event.timeStamp;
 	}
 
@@ -165,6 +177,8 @@ export class Controls {
 		} else if (event.buttons & 2 || event.ctrlKey || event.shiftKey) {
 			this.#swing(dx, dy);
 		} else {
+			this.#dragged += Math.hypot(dx, dy);
+			if (this.#dragged > SLIP) this.#onPan();
 			this.#slide(dx, dy);
 			const ms = Math.max(4, event.timeStamp - this.#lastMove);
 			this.#speed = [this.#speed[0] * .6 + dx / ms * .4, this.#speed[1] * .6 + dy / ms * .4];

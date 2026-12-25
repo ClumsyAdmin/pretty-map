@@ -1,60 +1,183 @@
 // Names over the players' heads. They move on their own, without the city being drawn anew.
+//
+// No two names lie on top of each other. Where there is no room for a name only the face is shown, and where there is no
+// room for that either, nothing: the list has everybody, and coming closer makes room. Who is followed comes first, then
+// who is nearest.
+import { showFace } from './faces.js';
+import { follow } from './follow.js';
 import { roster } from './roster.js';
 import './view.js';
 
 /** Heights in the picture are counted from the bottom of the world, and a name floats above the head. */
 const ABOVE = 64 + 2.3;
+/** The width and height of a sign with only a face, as in map.css. */
+const SMALL = 20;
+/** A sign that grows needs this much more room than one that stays as it is, so that nothing flips back and forth. */
+const ROOM = 6;
+/** Who comes first is decided this often, in milliseconds. */
+const RANK_EVERY = 1000;
+/** Who has a name already keeps it until somebody else is clearly nearer. */
+const STAY = .8;
+/** Steps in a pixel. Smaller movements nobody can see. */
+const STEPS = 32;
+/** How far beside a sign a click or a finger still counts, in pixels. */
+const NEAR_MOUSE = 1, NEAR_FINGER = 12;
+/** A click that moved further than this was meant for the map. */
+const STILL = 6;
+const GONE = 0, FACE = 1, NAME = 2;
+
 const box = document.querySelector('#names');
-const signs = new Map();
-let camera, waiting = 0;
+let signs = [], camera, rankedAt = -Infinity, waiting = 0, isPlaced = false;
 
-if (view.about.title) document.title = view.about.title;
+class Sign {
+	left = 0;
+	top = 0;
+	/** Undefined until it has a place. */
+	shows;
 
-window.onframe = (matrix, eye) => {
-	camera = { matrix, eye };
-	place(performance.now());
-};
-
-roster.onChange = () => {
-	const ids = new Set(roster.players.map(player => player.id));
-	for (const [id, sign] of signs) {
-		if (ids.has(id)) continue;
-		sign.remove();
-		signs.delete(id);
+	constructor(player) {
+		this.player = player;
+		this.element = document.createElement('b');
+		this.element.append(player.name);
+		box.append(this.element);
 	}
-	glide();
-};
-view.touch();
 
-function glide() {
-	cancelAnimationFrame(waiting);
-	const now = performance.now();
-	place(now);
-	if (roster.players.some(player => player.isGliding(now))) waiting = requestAnimationFrame(glide);
+	/** Reading a size makes the browser lay out the page, so all signs are made first and measured then. */
+	measure() {
+		this.width ??= this.element.offsetWidth;
+		this.height ??= this.element.offsetHeight;
+	}
+
+	/** The widest this sign may be here: its name, only its face, or nothing. Takes the room for itself. */
+	fit(x, y, taken) {
+		for (const kind of [NAME, FACE]) {
+			const width = kind === NAME ? this.width : SMALL, height = kind === NAME ? this.height : SMALL;
+			const left = x - width / 2, top = y - height, more = kind > this.shows ? ROOM : 0;
+			if (left > innerWidth || top > innerHeight || left + width < 0 || y < 0) return GONE;
+			if (isFree(taken, left - more, top - more, left + width + more, y + more)) {
+				taken.push(left, top, left + width, y);
+				this.box = [left, top, left + width, y];
+				return kind;
+			}
+		}
+		return GONE;
+	}
+
+	show(kind, x, y) {
+		if (kind !== this.shows) {
+			this.element.hidden = kind === GONE;
+			this.element.classList.toggle('small', kind === FACE);
+			this.shows = kind;
+		}
+		if (kind === GONE) return;
+		const left = Math.round(x * STEPS) / STEPS, top = Math.round(y * STEPS) / STEPS;
+		if (left === this.left && top === this.top) return;
+		this.left = left;
+		this.top = top;
+		this.element.style.transform = `translate(${left}px, ${top}px) translate(-50%, -100%)`;
+	}
+}
+
+/** `taken` holds left, top, right and bottom of each sign, one after the other. */
+function isFree(taken, left, top, right, bottom) {
+	for (let i = 0; i < taken.length; i += 4) {
+		if (left < taken[i + 2] && right > taken[i] && top < taken[i + 3] && bottom > taken[i + 1]) return false;
+	}
+	return true;
 }
 
 function place(now) {
 	if (!camera) return;
-	const { matrix, eye } = camera;
-	for (const player of roster.players) {
-		const sign = signFor(player), [x, y, z] = player.at(now);
-		const spot = [x - eye[0], y + ABOVE - eye[1], z - eye[2], 1];
-		const along = axis => spot.reduce((sum, value, i) => sum + matrix[i * 4 + axis] * value, 0);
+	if (now - rankedAt > RANK_EVERY) rank(now);
+	const { matrix, eye } = camera, taken = [];
+	for (const sign of signs) {
+		const [px, py, pz] = sign.player.at(now), x = px - eye[0], y = py + ABOVE - eye[1], z = pz - eye[2];
+		const along = axis => matrix[axis] * x + matrix[4 + axis] * y + matrix[8 + axis] * z + matrix[12 + axis];
 		const depth = along(3);
-		sign.hidden = depth <= 0;
-		if (sign.hidden) continue;
 		const left = (along(0) / depth + 1) / 2 * innerWidth, top = (1 - along(1) / depth) / 2 * innerHeight;
-		sign.style.transform = `translate(${left}px, ${top}px) translate(-50%, -100%)`;
+		sign.show(depth > 0 ? sign.fit(left, top, taken) : GONE, left, top);
 	}
 }
 
-function signFor({ id, name }) {
-	let sign = signs.get(id);
-	if (!sign) {
-		sign = document.createElement('b');
-		sign.textContent = name;
-		signs.set(id, sign);
-		box.append(sign);
+function rank(now) {
+	rankedAt = now;
+	const { eye } = camera;
+	for (const sign of signs) {
+		const { id } = sign.player, [x, y, z] = sign.player.at(now);
+		const away = Math.hypot(x - eye[0], y + ABOVE - eye[1], z - eye[2]) * (sign.shows === NAME ? STAY : 1);
+		sign.rank = id === follow.id ? -1 : away;
 	}
-	return sign;
+	signs.sort((a, b) => a.rank - b.rank);
 }
+
+/** Makes signs for who came, and takes away those of who left. */
+function renew() {
+	const old = new Map(signs.map(sign => [sign.player, sign]));
+	signs = roster.players.map(player => old.get(player) ?? new Sign(player));
+	const now = new Set(signs);
+	for (const sign of old.values()) if (!now.has(sign)) sign.element.remove();
+	for (const sign of signs) showFace(sign.element, sign.player);
+	for (const sign of signs) sign.measure();
+	rankedAt = -Infinity;
+}
+
+/** Runs only while somebody moves. */
+function glide(now) {
+	waiting = 0;
+	if (!isPlaced) place(now);
+	isPlaced = false;
+	if (roster.players.some(player => player.isGliding(now))) waiting = requestAnimationFrame(glide);
+}
+
+const wake = () => {
+	waiting ||= requestAnimationFrame(glide);
+};
+
+function signAt(event) {
+	const slack = event.pointerType === 'touch' ? NEAR_FINGER : NEAR_MOUSE;
+	let nearest, least = slack;
+	for (const sign of signs) {
+		if (sign.shows === GONE) continue;
+		const [left, top, right, bottom] = sign.box, { clientX: x, clientY: y } = event;
+		const away = Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom));
+		if (away <= least) [nearest, least] = [sign, away];
+	}
+	return nearest;
+}
+
+// The names lie over the map but let everything through, so that dragging and zooming work on top of them too
+function listenForClicks(canvas) {
+	let down = [0, 0];
+	canvas.addEventListener('pointerdown', event => {
+		down = [event.clientX, event.clientY];
+	});
+	canvas.addEventListener('click', event => {
+		if (Math.hypot(event.clientX - down[0], event.clientY - down[1]) > STILL) return;
+		const sign = signAt(event);
+		if (sign) follow.toggle(sign.player.id);
+	});
+	canvas.addEventListener('pointermove', event => {
+		if (!event.buttons) canvas.classList.toggle('on-name', signAt(event) !== undefined);
+	});
+}
+
+if (view.about.title) document.title = view.about.title;
+
+window.onframe = (matrix, eye, now) => {
+	camera = { matrix, eye };
+	place(now);
+	// Following moves the map and the names in the same frame, and once is enough
+	isPlaced = waiting !== 0;
+};
+roster.listeners.push(isOther => {
+	if (isOther) renew();
+	wake();
+});
+follow.listeners.push(() => {
+	for (const sign of signs) sign.element.classList.toggle('followed', sign.player.id === follow.id);
+	rankedAt = -Infinity;
+	wake();
+});
+listenForClicks(view.canvas);
+if (roster.players.length) renew();
+view.touch();
