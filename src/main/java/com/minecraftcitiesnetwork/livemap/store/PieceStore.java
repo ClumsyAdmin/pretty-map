@@ -56,8 +56,8 @@ public final class PieceStore {
 
         private static final Part NONE = new Part(new byte[0], 0, 0);
 
-        private static @NotNull Part of(byte @Nullable [] content) {
-            return content == null ? NONE : new Part(content, 0, content.length);
+        private static @NotNull Part of(@Nullable ByteBuffer content) {
+            return content == null ? NONE : new Part(content.array(), content.arrayOffset(), content.limit());
         }
     }
 
@@ -162,7 +162,7 @@ public final class PieceStore {
     }
 
     /** Returns whether anything is different now. */
-    public boolean put(@NotNull Key key, byte @Nullable [] @NotNull [] parts) throws IOException {
+    public boolean put(@NotNull Key key, @Nullable ByteBuffer @NotNull [] parts) throws IOException {
         return put(key, load(key), Arrays.stream(parts).map(Part::of).toArray(Part[]::new));
     }
 

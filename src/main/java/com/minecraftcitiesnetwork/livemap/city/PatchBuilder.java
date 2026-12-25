@@ -97,6 +97,7 @@ public final class PatchBuilder {
     }
 
     private @NotNull Patch draw(@NotNull PatchView view, @NotNull List<Box> places, @NotNull Chunks chunks) {
+        this.writer.startPatch();
         boolean isAll = places.size() == 1 && places.getFirst().equals(ALL);
         List<Box> changed = new ArrayList<>();
         for (Box place : places) {
@@ -191,8 +192,12 @@ public final class PatchBuilder {
 
     private void reserve(int length) {
         if (this.blocks.length < length) {
-            this.blocks = new char[length];
-            this.marks = new byte[length];
+            // With room for somewhat higher ones, and the old ones may go first: these are the largest arrays there are
+            this.blocks = new char[0];
+            this.marks = new byte[0];
+            int room = Math.min(length + length / 4, TALLEST * ALL.columns());
+            this.blocks = new char[room];
+            this.marks = new byte[room];
         }
     }
 

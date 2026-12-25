@@ -45,7 +45,7 @@ class KnownCityTest {
                         continue;
                     }
                     String file = (piece.level() == 0 ? "t" : "v/" + piece.level()) + "/" + piece.x() + "_" + piece.z();
-                    String result = compare(file, piece.content());
+                    String result = compare(file, PieceReader.bytes(piece.content()));
                     if (result == null) {
                         same.incrementAndGet();
                     } else {

@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.livemap.city;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -22,6 +23,13 @@ final class PieceWriter {
     private int kindCount;
     private int lengthCount;
     private int placeCount;
+    /** The pieces of one patch, one after the other. */
+    private ByteBuffer out = ByteBuffer.allocate(1 << 20);
+
+    /** From now on, the pieces written before are lost. */
+    void startPatch() {
+        this.out.clear();
+    }
 
     /**
      * Cuts a piece out. Null when there is nothing in it.
@@ -29,7 +37,7 @@ final class PieceWriter {
      * @param fromX  the column it starts at, which is one more than belongs to it
      * @param bottom the lowest layer there is
      */
-    byte @Nullable [] write(@NotNull Columns columns, int fromX, int fromZ, int bottom) {
+    @Nullable ByteBuffer write(@NotNull Columns columns, int fromX, int fromZ, int bottom) {
         int low = Columns.NOTHING;
         int high = -1;
         for (int i = 0; i < COLUMNS; i++) {
@@ -114,18 +122,25 @@ final class PieceWriter {
         return this.placeOf[kind] - 1;
     }
 
-    private byte @NotNull [] finish(int lowest, int layers) {
-        byte[] out = new byte[HEAD + 2 * (COLUMNS + this.kindCount + this.lengthCount + this.placeCount)];
+    private @NotNull ByteBuffer finish(int lowest, int layers) {
+        int size = HEAD + 2 * (COLUMNS + this.kindCount + this.lengthCount + this.placeCount);
+        if (this.out.remaining() < size) {
+            // Those written before keep the old memory for as long as they are needed
+            this.out = ByteBuffer.allocate(Math.max(this.out.capacity() * 2, size));
+        }
+        byte[] out = this.out.array();
+        int start = this.out.position();
         char[] head = {(char) lowest, (char) layers, (char) this.kindCount};
         for (int i = 0; i < head.length; i++) {
-            out[2 * i] = (byte) head[i];
-            out[2 * i + 1] = (byte) (head[i] >> 8);
+            out[start + 2 * i] = (byte) head[i];
+            out[start + 2 * i + 1] = (byte) (head[i] >> 8);
         }
-        int at = add(out, HEAD, this.kinds, this.kindCount);
+        int at = add(out, start + HEAD, this.kinds, this.kindCount);
         at = add(out, at, this.runs, COLUMNS);
         at = add(out, at, this.lengths, this.lengthCount);
         add(out, at, this.places, this.placeCount);
-        return out;
+        this.out.position(start + size);
+        return this.out.slice(start, size);
     }
 
     /** First all low bytes, then all high bytes: that packs better than pairs. */

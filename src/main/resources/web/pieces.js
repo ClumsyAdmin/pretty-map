@@ -15,6 +15,7 @@ const FILES_AT_ONCE = 20;
 const BYTES_PER_FRAME = 1.5e6, MS_PER_FRAME = 3;
 /** Keep this many pieces; beyond that, those that were not in the picture for so many frames go. */
 const KEPT = 700, FORGET_AFTER = 200;
+const TRY_AGAIN = 5000;
 
 /** How many blocks wide a piece is. */
 export const widthOf = level => 64 * 2 ** Math.max(level, 0);
@@ -28,6 +29,8 @@ export class Pieces {
 	#wanted = new Map();
 	#finished = [];
 	#files = 0;
+	/** Files that are being fetched because something in them is new. */
+	#renewing = new Set();
 	#measured = { bytes: 0, files: 0, fetchMs: 0, unpackMs: 0, meshMs: 0, meshes: 0 };
 	/** Pieces that are on their way. */
 	coming = 0;
@@ -54,6 +57,8 @@ export class Pieces {
 			this.#measured.bytes += data.size;
 			this.#measured.fetchMs += data.times[0];
 			this.#measured.unpackMs += data.times[1];
+			if (data.kept) this.#city.keep(data.kept);
+			this.#renewing.delete(data.url.split('?')[0]);
 			touch();
 		};
 	}
@@ -131,7 +136,8 @@ export class Pieces {
 		worker.files++;
 		this.#files++;
 		this.coming += ids.filter(Boolean).length;
-		worker.postMessage({ ids, kind: kindOf(level), url: this.#city.address(fileLevel(level), fileX, fileZ) });
+		const url = this.#city.address(fileLevel(level), fileX, fileZ);
+		worker.postMessage({ ids, kind: kindOf(level), url, base: this.#city.kept(url) });
 	}
 
 	/** Hands finished pieces to the graphics chip. */
@@ -150,7 +156,8 @@ export class Pieces {
 		const piece = this.#pieces.get(mesh.id);
 		if (!piece) return;
 		if (mesh.error) {
-			piece.state = 'none';
+			if (piece.state === 'here') setTimeout(() => this.#spoil(piece), TRY_AGAIN);
+			else piece.state = 'none';
 			return;
 		}
 		this.#measured.meshMs += mesh.ms;
@@ -185,22 +192,46 @@ export class Pieces {
 		for (const worker of workers) worker.postMessage({ shapes: this.#city.shapes });
 	}
 
-	/** Somebody built something: fetches the changed files again. The old pieces stay until the new ones are here. */
+	#spoil(piece) {
+		piece.isOld = true;
+		touch();
+	}
+
+	/** Somebody built something. What is in the picture is fetched by `refresh`, and all else when it gets there. */
 	renew(files) {
 		for (const file of files) {
 			this.#city.note(file);
 			const [fileLevel, fileX, fileZ] = file, level = fileLevel || BLOCKS;
-			const ids = [0, 1, 2, 3].map(i => {
-				const x = fileX * 2 + (i & 1), z = fileZ * 2 + (i >> 1), piece = this.#pieces.get(this.#nameOf(level, x, z));
-				if (!piece) return null;
-				if (!this.has(level, x, z)) {
+			for (const piece of this.#inFile(level, fileX, fileZ)) {
+				if (piece && !this.has(level, piece.x, piece.z)) {
 					this.#drop(piece);
 					this.#pieces.delete(piece.id);
-					return null;
+				} else if (piece && piece.state !== 'wanted') {
+					// One that was empty may have something now
+					if (piece.state === 'none') piece.state = 'wanted';
+					else this.#spoil(piece);
 				}
-				return piece.state === 'wanted' ? null : piece.id;
-			});
-			if (ids.some(Boolean)) this.#send(level, fileX, fileZ, ids);
+			}
+		}
+	}
+
+	#inFile(level, fileX, fileZ) {
+		return [0, 1, 2, 3].map(i => this.#pieces.get(this.#nameOf(level, fileX * 2 + (i & 1), fileZ * 2 + (i >> 1))));
+	}
+
+	/** Fetches what is new in the pieces that are drawn. The old ones stay until the new ones are here. */
+	refresh(items) {
+		for (const { piece: { isOld, state, level, x, z } } of items) {
+			if (!isOld || state !== 'here') continue;
+			const fileX = x >> 1, fileZ = z >> 1, path = this.#city.address(fileLevel(level), fileX, fileZ).split('?')[0];
+			// Otherwise an older answer could come last
+			if (this.#renewing.has(path)) continue;
+			this.#renewing.add(path);
+			this.#send(level, fileX, fileZ, this.#inFile(level, fileX, fileZ).map(piece => {
+				if (!piece?.isOld || piece.state !== 'here') return null;
+				piece.isOld = false;
+				return piece.id;
+			}));
 		}
 	}
 

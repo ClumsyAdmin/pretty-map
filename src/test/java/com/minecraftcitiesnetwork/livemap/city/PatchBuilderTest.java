@@ -23,7 +23,7 @@ class PatchBuilderTest {
     @Test
     void onlyWhatDaylightReachesIsKept() {
         Patch patch = new PatchBuilder(new TwoKinds()).build(new PatchView(0, 0, WorldKind.LAND), PatchBuilderTest::chunk);
-        PieceReader piece = new PieceReader(patch.pieces().getFirst().content());
+        PieceReader piece = new PieceReader(PieceReader.bytes(patch.pieces().getFirst().content()));
         Assertions.assertEquals(1, piece.cell(8, HIGH - 1, 8));
         Assertions.assertEquals(Looks.AIR, piece.cell(8, HIGH, 8));
         Assertions.assertEquals(HIGH - 2, piece.lowest(), "the hidden layers below are left out");
@@ -76,9 +76,9 @@ class PatchBuilderTest {
         // 16 layers of stone, 80 blocks up, over the whole patch and far beyond
         PatchBuilder.Chunks island = (x, z) -> List.of(new ChunkSection(1, new String[] {"stone"}, null));
         Patch land = new PatchBuilder(new TwoKinds()).build(new PatchView(0, 0, WorldKind.LAND), island);
-        Assertions.assertEquals(94, new PieceReader(land.pieces().getFirst().content()).lowest());
+        Assertions.assertEquals(94, new PieceReader(PieceReader.bytes(land.pieces().getFirst().content())).lowest());
         Patch floating = new PatchBuilder(new TwoKinds()).build(new PatchView(0, 0, WorldKind.FLOATING), island);
-        PieceReader piece = new PieceReader(floating.pieces().getFirst().content());
+        PieceReader piece = new PieceReader(PieceReader.bytes(floating.pieces().getFirst().content()));
         Assertions.assertEquals(79, piece.lowest(), "air right below it, and nothing further down");
         Assertions.assertEquals(1, piece.cell(8, 80, 8));
         Assertions.assertEquals(1, piece.cell(8, 95, 8));

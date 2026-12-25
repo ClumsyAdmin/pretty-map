@@ -63,8 +63,8 @@ class PatchUpdateTest {
 
     private static void note(@NotNull Map<String, String> drawn, @NotNull Patch patch) {
         for (Piece piece : patch.pieces()) {
-            drawn.put(piece.level() + "/" + piece.x() + "_" + piece.z(), Arrays.hashCode(piece.content()) + " "
-                    + (piece.content() == null ? 0 : piece.content().length));
+            byte[] content = piece.content() == null ? new byte[0] : PieceReader.bytes(piece.content());
+            drawn.put(piece.level() + "/" + piece.x() + "_" + piece.z(), Arrays.hashCode(content) + " " + content.length);
         }
         for (Patch.Ground ground : patch.ground()) {
             for (int i = 0; i < ground.heights().length; i++) {

@@ -39,6 +39,8 @@ final class CoarseCells {
     private char[] cells4 = new char[0];
     private byte[] marks = new byte[0];
     private float[] sums = new float[0];
+    /** Where the four columns of a tile start. */
+    private final int[] quarters = new int[QUARTERS];
 
     // One column of blocks, from the bottom up
     private float[] red = new float[0];
@@ -137,7 +139,7 @@ final class CoarseCells {
     /** Turns the sums into the four columns of cells of 2, and the one column of cells of 4. */
     private void mix(int tileX, int tileZ, int low, int high, int layers) {
         int high2 = layers / 2;
-        int[] columns = new int[QUARTERS];
+        int[] columns = this.quarters;
         for (int quarter = 0; quarter < QUARTERS; quarter++) {
             columns[quarter] = ((tileZ * 2 + (quarter >> 1)) * (this.wide / 2) + tileX * 2 + (quarter & 1)) * high2;
             Arrays.fill(this.cells2, columns[quarter], columns[quarter] + low / 2, (char) Looks.HIDDEN);
@@ -335,11 +337,12 @@ final class CoarseCells {
             this.sums = new float[layers / 2 * QUARTERS * SUMS];
         }
         if (this.cells2.length < length2) {
-            this.cells2 = new char[length2];
-            this.marks = new byte[length2];
+            // With room for somewhat higher ones
+            this.cells2 = new char[length2 + length2 / 4];
+            this.marks = new byte[length2 + length2 / 4];
         }
         if (this.cells4.length < length4) {
-            this.cells4 = new char[length4];
+            this.cells4 = new char[length4 + length4 / 4];
         }
     }
 }

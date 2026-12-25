@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.livemap.store;
 
 import com.minecraftcitiesnetwork.livemap.city.Piece;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -20,7 +21,7 @@ class PieceStoreTest {
     private Path folder;
 
     private static @NotNull List<Piece> patch(int x, int z, int content) {
-        byte[] bytes = {1, 0, (byte) content, 0};
+        ByteBuffer bytes = ByteBuffer.wrap(new byte[] {1, 0, (byte) content, 0});
         return List.of(new Piece(0, x * 4, z * 4, bytes), new Piece(2, x, z, bytes));
     }
 

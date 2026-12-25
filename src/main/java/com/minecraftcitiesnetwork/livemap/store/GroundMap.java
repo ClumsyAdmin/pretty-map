@@ -137,7 +137,7 @@ public final class GroundMap {
                 }
             }
             for (PieceStore.Key key : filesAround(i, places)) {
-                byte[][] parts = new byte[4][];
+                ByteBuffer[] parts = new ByteBuffer[4];
                 for (int k = 0; k < 4; k++) {
                     parts[k] = piece(i, (key.x() * 2 + (k & 1)) * Piece.CELLS - (this.spotX >> i),
                             (key.z() * 2 + (k >> 1)) * Piece.CELLS - (this.spotZ >> i));
@@ -166,7 +166,7 @@ public final class GroundMap {
         return keys;
     }
 
-    private byte @Nullable [] piece(int level, int fromX, int fromZ) {
+    private @Nullable ByteBuffer piece(int level, int fromX, int fromZ) {
         short[] heights = this.heights[level];
         int wide = this.size >> level;
         int cells = WIDE * WIDE;
@@ -187,7 +187,7 @@ public final class GroundMap {
             out[i + 4 * cells] = (byte) colour;
             any |= i % WIDE > 0 && i % WIDE <= Piece.CELLS && i / WIDE > 0 && i / WIDE <= Piece.CELLS;
         }
-        return any ? out : null;
+        return any ? ByteBuffer.wrap(out) : null;
     }
 
     /** Works out a place of a level from the one before, which has twice as many spots to a side. */

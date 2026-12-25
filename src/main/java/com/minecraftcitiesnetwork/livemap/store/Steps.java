@@ -37,15 +37,16 @@ final class Steps<K> {
     /** Those that changed last stand last. */
     private final Map<K, List<Step>> files = new LinkedHashMap<>(16, .75f, true);
     private int bytes;
+    private final Difference difference = new Difference();
     /** Many pages ask for the same at the same time. */
     private Asked lastAsked;
     private byte[] lastAnswer;
 
-    /** Notes that a file went from one version to another. Both contents end at their limit. */
+    /** Notes that a file went from one version to another. Both contents end at their limit. Only one thread at a time may do so. */
     void add(@NotNull K key, long from, long to, @NotNull ByteBuffer old, @NotNull ByteBuffer now) {
         CRC32 sum = new CRC32();
         sum.update(now.array(), 0, now.limit());
-        byte[] difference = Difference.between(old, now);
+        byte[] difference = this.difference.between(old, now);
         synchronized (this) {
             List<Step> steps = this.files.computeIfAbsent(key, name -> new ArrayList<>());
             if (!steps.isEmpty() && steps.getLast().to != from) {

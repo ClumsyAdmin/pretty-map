@@ -110,13 +110,22 @@ async function takeShapes(version) {
 	pieces.showShapes();
 }
 
-async function renew({ shapes, files }) {
+let lastNews = Promise.resolve();
+
+/** One after the other, or an older change could undo a newer one. */
+function renew(change) {
 	const { id } = city.about;
+	lastNews = lastNews.then(() => take(change, id)).catch(error => console.warn(error));
+}
+
+async function take({ shapes, files, version, tops }, id) {
 	await takeShapes(shapes);
 	if (city.about.id !== id) return;
 	pieces.renew(files);
+	city.version = version;
 	chooser.findRoots(city);
-	await city.refreshTops();
+	if (tops) city.changeTops(tops);
+	else await city.refreshTops();
 	touch();
 }
 
@@ -147,6 +156,7 @@ function draw(dt, now) {
 	const chosen = chooser.choose(sharpness.value);
 	const items = fader.blend(chosen, dt, pieces.frame);
 	if (pieces.frame % 8 === 0 && !pieces.isAsking) chooser.lookAhead(sharpness.value);
+	pieces.refresh(items);
 	pieces.ask();
 	const near = painter.draw(items, camera);
 	window.view.overlay?.draw(camera, dt);

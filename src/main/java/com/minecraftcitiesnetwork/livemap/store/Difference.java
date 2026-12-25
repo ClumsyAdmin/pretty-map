@@ -9,6 +9,7 @@ import org.jetbrains.annotations.NotNull;
  * What makes one version of a file into the next, so that a page that has the old one need not load all of the new one.
  * It is a list of steps, each of them: how many new bytes follow, these bytes, how many bytes to copy from the old
  * file, and (unless that is 0) how far from the end of the last copy they start. {@code docs/map-format.md} describes it.
+ * Keeps its memory, so use one per thread.
  */
 final class Difference {
 
@@ -17,24 +18,26 @@ final class Difference {
     private static final int TABLE = 1 << 16;
     private static final int MIX = 0x9e3779b1;
 
-    private final byte[] old;
-    private final int oldLength;
-    private final byte[] now;
-    private final int nowLength;
+    private byte[] old;
+    private int oldLength;
+    private byte[] now;
+    private int nowLength;
     private final ByteArrayOutputStream out = new ByteArrayOutputStream();
     /** One more than the last place in the old file where bytes with this sum start. */
     private final int[] places = new int[TABLE];
 
-    private Difference(@NotNull ByteBuffer old, @NotNull ByteBuffer now) {
+    /** Both from their start up to their limit. */
+    byte @NotNull [] between(@NotNull ByteBuffer old, @NotNull ByteBuffer now) {
         this.old = old.array();
         this.oldLength = old.limit();
         this.now = now.array();
         this.nowLength = now.limit();
-    }
-
-    /** Both from their start up to their limit. */
-    static byte @NotNull [] between(@NotNull ByteBuffer old, @NotNull ByteBuffer now) {
-        return new Difference(old, now).find();
+        this.out.reset();
+        Arrays.fill(this.places, 0);
+        byte[] found = find();
+        this.old = null;
+        this.now = null;
+        return found;
     }
 
     private byte @NotNull [] find() {

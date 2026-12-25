@@ -44,7 +44,7 @@ class SameDrawingTest {
                         if (piece.content() == null) {
                             continue;
                         }
-                        sums.put(kind + " " + piece.level() + "/" + piece.x() + "_" + piece.z(), sum(piece.content()));
+                        sums.put(kind + " " + piece.level() + "/" + piece.x() + "_" + piece.z(), sum(PieceReader.bytes(piece.content())));
                     }
                     ByteBuffer ground = ByteBuffer.allocate(patch.ground().getFirst().heights().length * 6);
                     for (int k = 0; k < patch.ground().getFirst().heights().length; k++) {

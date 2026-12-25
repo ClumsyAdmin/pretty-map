@@ -1,4 +1,5 @@
 // What the server knows about the city: its place, the shapes of blocks, which files there are, and how high it is.
+import { load } from './file.js';
 import { readAddress } from './worlds.js';
 
 const LEVELS = 7;
@@ -31,10 +32,13 @@ const loadShapes = version => Promise.all([
 	unzip(`data/shapes.json.gz?v=${version}`).then(answer => answer.json()),
 	unzip(`data/textures.gz?v=${version}`).then(answer => answer.arrayBuffer()),
 ]);
+const shapesAddresses = version => ['shapes.json.gz', 'textures.gz'].map(name =>
+	new URL(`data/${name}?v=${version}`, location).href);
 
 /** Every file of the list as [level, x, z, which of its four pieces there are, version]. */
 function* filesIn(list) {
 	for (const [level, numbers] of Object.entries(list)) {
+		if (level === 'version') continue;
 		for (let i = 0; i < numbers.length; i += 4) yield [+level, ...numbers.slice(i, i + 4)];
 	}
 }
@@ -58,10 +62,15 @@ async function loadAbout() {
 export class City {
 	#pieces;
 	#versions;
+	/** Where the browser keeps a whole file, by its address without a version. */
+	#kept = new Map();
+	/** The highest version of any file that this page has heard of. */
+	version;
 
 	static async load() {
 		const city = new City(), { world, list, tops, ...rest } = await start;
 		Object.assign(city, rest);
+		shapesAddresses(city.about.shapes).forEach(url => city.keep(url));
 		city.show({ world, list, tops });
 		return city;
 	}
@@ -78,12 +87,23 @@ export class City {
 		this.tops = tops;
 		this.#pieces = Array.from({ length: LEVELS }, () => new Map());
 		this.#versions = new Map();
+		this.version = list.version ?? 0;
 		for (const file of filesIn(list)) this.note(file);
 	}
 
 	note([level, x, z, pieces, version]) {
 		this.#pieces[level].set(`${x}_${z}`, pieces);
 		this.#versions.set(`${level}/${x}_${z}`, version);
+	}
+
+	/** Notes that the browser has the whole file under this address now. */
+	keep(url) {
+		this.#kept.set(url.split('?')[0], url);
+	}
+
+	/** Under which address it has some version of a file. */
+	kept(url) {
+		return this.#kept.get(url.split('?')[0]);
 	}
 
 	/** Whether there is a piece at this place. Four neighbours share a file, which has one bit for each. */
@@ -104,11 +124,20 @@ export class City {
 		return new URL(`data/${this.about.folder}${level}/${x}_${z}.gz?v=${this.#versions.get(`${level}/${x}_${z}`)}`, location).href;
 	}
 
+	/** Only what is new, when there was a version before. */
+	async #load(url) {
+		const { bytes, kept } = await load(url, this.kept(url));
+		if (kept) this.keep(kept);
+		return bytes;
+	}
+
 	/** Returns whether the shapes are others than before. */
 	async refresh(shapesVersion) {
 		const isOther = shapesVersion !== this.about.shapes;
 		if (isOther) {
-			[this.shapes, this.textures] = await loadShapes(shapesVersion);
+			const [shapes, textures] = await Promise.all(shapesAddresses(shapesVersion).map(url => this.#load(url)));
+			this.shapes = JSON.parse(new TextDecoder().decode(shapes));
+			this.textures = textures.buffer;
 			this.about.shapes = shapesVersion;
 		}
 		return isOther;
@@ -119,12 +148,17 @@ export class City {
 		if (about === this.about) this.tops = tops;
 	}
 
+	/** Takes over the heights that are others now: the place of each in the file, and then its new number. */
+	changeTops(changes) {
+		for (let i = 0; i < changes.length; i += 2) this.tops[changes[i]] = changes[i + 1];
+	}
+
 	/** What changed on the server since this page last heard of it. */
 	async missed() {
 		const [about, list] = await Promise.all([json('map.json'), loadList(this.about)]);
 		const files = [...filesIn(list)].filter(([level, x, z, , version]) =>
 			this.#versions.get(`${level}/${x}_${z}`) !== version);
-		return { shapes: about.shapes, files };
+		return { shapes: about.shapes, files, version: list.version };
 	}
 
 	/** How high the roofs or the ground are at a block. */
