@@ -1,6 +1,7 @@
 // Mouse, fingers, keys and buttons.
 import { FARTHEST, NEAREST } from './camera.js';
 import { touch } from './redraw.js';
+import { TwoFingers } from './two-fingers.js';
 
 const STEEPEST = 86;
 const DEGREES_PER_PIXEL = .3;
@@ -10,6 +11,20 @@ const KEYS = { forward: ['w', 'arrowup'], back: ['s', 'arrowdown'], left: ['a', 
 /** A finger that only taps slips about this far, in pixels. */
 const SLIP = 6;
 const between = (value, least, most) => Math.min(most, Math.max(least, value));
+
+/**
+ * Safari takes a pinch for its overview of tabs, and a swipe for going back, unless the page says at once that a finger is
+ * its own. That also takes away the clicks of fingers, so whoever waits for taps on the map listens to pointers.
+ */
+function claimFingers(canvas) {
+	for (const kind of ['touchstart', 'touchmove']) {
+		canvas.addEventListener(kind, event => event.cancelable && event.preventDefault(), { passive: false });
+	}
+	// Also when one of two fingers is on a button. Only Safari has these.
+	for (const kind of ['gesturestart', 'gesturechange']) {
+		document.addEventListener(kind, event => event.preventDefault(), { passive: false });
+	}
+}
 
 export class Controls {
 	#canvas;
@@ -21,6 +36,7 @@ export class Controls {
 	#lastMove = 0;
 	#dragged = 0;
 	#onPan;
+	#two = null;
 	/** Zooms towards the middle of the picture instead of the pointer. */
 	keepsMiddle = false;
 	/** Fingers on the map, or the mouse while its button is down: where each was last. */
@@ -41,6 +57,7 @@ export class Controls {
 			};
 		}
 		canvas.oncontextmenu = event => event.preventDefault();
+		claimFingers(canvas);
 		canvas.onpointerdown = event => this.#grab(event);
 		canvas.onpointermove = event => this.#drag(event);
 		canvas.onpointerup = canvas.onpointercancel = event => {
@@ -165,15 +182,16 @@ export class Controls {
 		this.#speed = [0, 0];
 		this.#dragged = 0;
 		this.#lastMove = event.timeStamp;
+		this.#countFingers();
 	}
 
 	#drag(event) {
 		const was = this.hands.get(event.pointerId);
 		if (!was) return;
 		const is = [event.clientX, event.clientY], dx = is[0] - was[0], dy = is[1] - was[1];
-		if (this.hands.size === 2) {
-			const [, other] = [...this.hands].find(([id]) => id !== event.pointerId);
-			this.#pinch(was, is, other, dy);
+		this.hands.set(event.pointerId, is);
+		if (this.#two) {
+			this.#moveByTwo();
 		} else if (event.buttons & 2 || event.ctrlKey || event.shiftKey) {
 			this.#swing(dx, dy);
 		} else {
@@ -184,20 +202,25 @@ export class Controls {
 			this.#speed = [this.#speed[0] * .6 + dx / ms * .4, this.#speed[1] * .6 + dy / ms * .4];
 		}
 		this.#lastMove = event.timeStamp;
-		this.hands.set(event.pointerId, is);
 	}
 
-	/** Two fingers zoom, turn, and tilt when they move up or down. */
-	#pinch(was, is, other, dy) {
-		const before = Math.hypot(was[0] - other[0], was[1] - other[1]);
-		const after = Math.hypot(is[0] - other[0], is[1] - other[1]);
-		const turn = Math.atan2(is[1] - other[1], is[0] - other[0]) - Math.atan2(was[1] - other[1], was[0] - other[0]);
-		if (before > 10) this.zoom(before / after, (is[0] + other[0]) / 2, (is[1] + other[1]) / 2);
-		if (Math.abs(turn) < 1) this.#swing(-turn * 180 / Math.PI / DEGREES_PER_PIXEL, dy * .5);
+	#countFingers() {
+		this.#two = this.hands.size === 2 ? new TwoFingers([...this.hands.values()]) : null;
+	}
+
+	#moveByTwo() {
+		const done = this.#two.move([...this.hands.values()]);
+		if (!done) return;
+		if (done.tilt !== undefined) return this.#swing(0, done.tilt);
+		const { from, to, zoom, turn } = done;
+		if (!this.keepsMiddle) this.#slide(to[0] - from[0], to[1] - from[1]);
+		this.zoom(zoom, ...to);
+		if (turn) this.#swing(-turn / DEGREES_PER_PIXEL, 0);
 	}
 
 	#release(event) {
 		this.hands.delete(event.pointerId);
+		this.#countFingers();
 		// A hand that held still before it let go does not throw the map
 		if (event.timeStamp - this.#lastMove > 60 || this.hands.size) this.#speed = [0, 0];
 	}

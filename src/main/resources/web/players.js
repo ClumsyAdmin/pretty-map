@@ -147,15 +147,14 @@ function signAt(event, isFinger) {
 
 // The names lie over the map but let everything through, so that dragging and zooming work on top of them too
 function listenForClicks(canvas) {
-	// Safari does not say with a click whether it was a finger
-	let down = [0, 0], isFinger = false;
+	let down = null;
 	canvas.addEventListener('pointerdown', event => {
-		down = [event.clientX, event.clientY];
-		isFinger = event.pointerType === 'touch';
+		// A second finger means that none of them is a tap
+		down = event.isPrimary && event.button === 0 ? [event.clientX, event.clientY] : null;
 	});
-	canvas.addEventListener('click', event => {
-		if (Math.hypot(event.clientX - down[0], event.clientY - down[1]) > STILL) return;
-		const sign = signAt(event, isFinger);
+	canvas.addEventListener('pointerup', event => {
+		if (!down || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > STILL) return;
+		const sign = signAt(event, event.pointerType === 'touch');
 		if (sign) follow.toggle(sign.player.id);
 	});
 	canvas.addEventListener('pointermove', event => {

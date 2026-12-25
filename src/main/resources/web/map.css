@@ -19,8 +19,17 @@ body {
 	margin: 0;
 	height: 100%;
 	overflow: hidden;
+	overscroll-behavior: none;
+	-webkit-user-select: none;
+	user-select: none;
 	background: #a9cdea;
 	font: 500 14px Inter, system-ui, sans-serif;
+}
+
+input,
+#card {
+	-webkit-user-select: text;
+	user-select: text;
 }
 
 canvas {
@@ -42,7 +51,7 @@ canvas:active {
 
 header {
 	position: fixed;
-	left: 12px;
+	left: max(12px, env(safe-area-inset-left));
 	right: 12px;
 	top: 12px;
 	display: flex;
@@ -53,7 +62,7 @@ header {
 
 /* Leaves room for the button on the right */
 header:has(~ #players:not([hidden])) {
-	right: 112px;
+	right: calc(100px + max(12px, env(safe-area-inset-right)));
 }
 
 nav {
@@ -142,7 +151,7 @@ nav a[aria-current] {
 
 #players {
 	position: fixed;
-	right: 12px;
+	right: max(12px, env(safe-area-inset-right));
 	top: 12px;
 	padding: 3px;
 	border-radius: 6px;
@@ -237,7 +246,7 @@ nav a[aria-current] {
 
 #layers {
 	position: fixed;
-	left: 12px;
+	left: max(12px, env(safe-area-inset-left));
 	bottom: 12px;
 	flex-flow: column;
 	max-width: 240px;
