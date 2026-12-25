@@ -110,8 +110,19 @@ export class Pieces {
 
 	/** Forgets what was wanted. Has to come before the pieces of a new picture are asked for. */
 	startPicture() {
-		this.#wanted.clear();
+		this.#forget(false);
 		this.#missing = 0;
+	}
+
+	/** The same for what lies around the picture. That stays wanted while pictures come and go. */
+	startAhead() {
+		this.#forget(true);
+	}
+
+	#forget(isAhead) {
+		for (const piece of this.#wanted.keys()) {
+			if (piece.isAhead === isAhead) this.#wanted.delete(piece);
+		}
 	}
 
 	/** Returns a piece, and notes that it is wanted when it is not here yet. Null when there is nothing at that place. */
@@ -141,6 +152,7 @@ export class Pieces {
 			+ (piece.level === COARSEST ? -2e6 : piece.level >= ROUGH ? -1e6 : piece.level === BLOCKS ? 60 : 0);
 		const sorted = [...this.#wanted].sort((a, b) => worth(...a) - worth(...b));
 		for (const [piece] of sorted) {
+			if (piece.isAhead && this.#missing) continue;
 			if (this.#files >= (piece.isAhead ? FILES_AHEAD : FILES_AT_ONCE)) break;
 			if (piece.state === 'wanted') this.#askFile(piece);
 		}
@@ -222,7 +234,8 @@ export class Pieces {
 		for (const piece of this.#pieces.values()) this.#drop(piece);
 		this.#pieces.clear();
 		this.#tops.clear();
-		this.startPicture();
+		this.#wanted.clear();
+		this.#missing = 0;
 		this.#world++;
 	}
 

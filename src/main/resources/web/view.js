@@ -131,6 +131,7 @@ function draw(dt, now) {
 /** Sends for what lies around the picture, once the picture itself is complete. */
 function lookAhead() {
 	if (!pieces.isComplete) return;
+	pieces.startAhead();
 	chooser.lookAhead(sharpness.detail);
 	pieces.ask();
 	hasLookedAhead = true;
