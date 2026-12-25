@@ -1,6 +1,6 @@
 // The city from some way off: cells of 2 or 4 blocks, each in one colour. Equal faces side by side become one.
 import { HIDDEN, readCells, SIZE, WIDE } from './piece.js';
-import { FaceList, isEven, isOnEdge, join, LONGEST, ShadeBox, SIDE_X, SIDE_Y, SIDE_Z, Skyline, UP } from './mesh-parts.js';
+import { FaceList, isEvenAlong, isEvenUp, isOnEdge, join, LONGEST, ShadeBox, SIDE_X, SIDE_Y, SIDE_Z, Skyline, UP } from './mesh-parts.js';
 
 const X = 0, Y = 1, Z = 2;
 /** For each side: along which way the face runs, which way is up on it, and whether it runs backwards. */
@@ -81,11 +81,10 @@ function joinFaces(side, slices, { height, lowest }) {
 			for (let i = firsts[j]; i <= lasts[j]; i++) {
 				const k = j * wide + i, look = mask[k];
 				if (!look) continue;
+				const corners = look >>> 16 & 255;
 				let w = 1, h = 1;
-				if (isEven(look >>> 16 & 255)) {
-					while (w < LONGEST && i + w < wide && mask[k + w] === look) w++;
-					while (h < LONGEST && j + h < high && isRow(mask, k + h * wide, w, look)) h++;
-				}
+				if (isEvenAlong(corners)) while (w < LONGEST && i + w < wide && mask[k + w] === look) w++;
+				if (isEvenUp(corners)) while (h < LONGEST && j + h < high && isRow(mask, k + h * wide, w, look)) h++;
 				for (let row = 0; row < h; row++) for (let c = k + row * wide, end = c + w; c < end; c++) mask[c] = 0;
 				at[u] = i;
 				at[v] = j;

@@ -80,8 +80,9 @@ export class ShadeBox {
 	}
 }
 
-/** Whether all four corners are equally open. Only such faces may be joined, or the shade would stretch. */
-export const isEven = corners => corners === 255 || corners === 170 || corners === 85 || corners === 0;
+/** Whether the shade stays the same along a face, or up. Only that way may it be joined, or the shade would stretch. */
+export const isEvenAlong = corners => ((corners ^ corners >> 2) & 0b110011) === 0;
+export const isEvenUp = corners => ((corners ^ corners >> 4) & 0b1111) === 0;
 
 /** Looks may go this many columns past the edge of a piece, where the last column goes on. */
 const REACH = 3;

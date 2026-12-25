@@ -1,7 +1,7 @@
 // The city from close by: every face of every block that can be seen, with its light. Equal faces side by side become one.
 import { AIR, HIDDEN, readCells, ROOM, SIZE, WIDE } from './piece.js';
 import { CLEAR, COVERS, FLUSH, SIDE, SLANTED } from './block-shapes.js';
-import { DOWN, FaceList, isEven, join, LONGEST, ShadeBox, SIDE_X, SIDE_Y, SIDE_Z, Skyline, UP } from './mesh-parts.js';
+import { DOWN, FaceList, isEvenAlong, isEvenUp, join, LONGEST, ShadeBox, SIDE_X, SIDE_Y, SIDE_Z, Skyline, UP } from './mesh-parts.js';
 
 // What a face looks like, in one number: corners (8 bits), light (3), depth of water (3), clear, seen from outside
 const NO_SHADE = 255, LIGHT = 8, DEPTH = 11, IS_CLEAR = 14, OUTSIDE = 15;
@@ -134,10 +134,8 @@ function joinFaces(places, from, to, quad, shapes, height, marks, add) {
 		const cell = places[k], look = places[k + 1], mark = look + 1;
 		if (!marks[cell]) continue;
 		let w = 1, h = 1;
-		if (isEven(look & 255)) {
-			if (joins & 1) while (w < LONGEST && marks[cell + w * along] === mark) w++;
-			if (joins & 2) while (h < LONGEST && isRow(marks, cell + h * up, along, w, mark)) h++;
-		}
+		if (joins & 1 && isEvenAlong(look & 255)) while (w < LONGEST && marks[cell + w * along] === mark) w++;
+		if (joins & 2 && isEvenUp(look & 255)) while (h < LONGEST && isRow(marks, cell + h * up, along, w, mark)) h++;
 		for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) marks[cell + j * up + i * along] = 0;
 		add(cell, look, w, h);
 	}
