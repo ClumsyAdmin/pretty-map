@@ -34,7 +34,7 @@ final class MemoryWatch implements LiveChunks, Listener {
     private static final int ROUNDS = 2;
     private static final long QUIET = 20_000;
     /** Packed blocks are kept this long after somebody needed them. */
-    private static final long KEEP_PACKED = 30_000;
+    private static final long KEEP_PACKED = 10_000;
 
     private static final class Loaded {
 

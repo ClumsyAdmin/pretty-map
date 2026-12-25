@@ -42,8 +42,11 @@ public final class PatchBuilder {
     /** Beyond this share of a patch it is quicker to work it out as a whole. */
     private static final float MOST = .6f;
 
-    /** A whole patch needs over a hundred megabytes, and a change little of that. */
-    private static final long KEEP_LARGE = 10_000_000_000L;
+    /**
+     * A whole patch needs over a hundred megabytes, and a change little of that. Giving them back too early costs more
+     * than it helps: the garbage collector then has to find such a large piece in a row again and again.
+     */
+    private static final long KEEP_LARGE = 60_000_000_000L;
 
     private static final int LIT = 1;
     private static final int SOLID = 2;

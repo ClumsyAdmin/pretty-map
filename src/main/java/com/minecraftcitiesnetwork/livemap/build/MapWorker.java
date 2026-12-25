@@ -33,7 +33,7 @@ public final class MapWorker implements Runnable {
     /** While the server is busy, changes may take this share of the time in percent, and new land none. */
     private static final int SHARE_WHILE_BUSY = 5;
     /** The builder's large working memory goes when there was nothing to draw for so long. */
-    private static final long KEEP_BUILDER = 10_000;
+    private static final long KEEP_BUILDER = 60_000;
 
     /**
      * What open pages have to hear.
