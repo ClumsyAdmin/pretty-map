@@ -1,5 +1,5 @@
 // What the server knows about the city: its place, the shapes of blocks, which files there are, and how high it is.
-import { load } from './file.js';
+import { loadChange } from './file.js';
 import { readAddress } from './worlds.js';
 
 const LEVELS = 7;
@@ -62,15 +62,15 @@ async function loadAbout() {
 export class City {
 	#pieces;
 	#versions;
-	/** Where the browser keeps a whole file, by its address without a version. */
-	#kept = new Map();
+	/** The address of each file when it was loaded first, by the same without a version. */
+	#first = new Map();
 	/** The highest version of any file that this page has heard of. */
 	version;
 
 	static async load() {
 		const city = new City(), { world, list, tops, ...rest } = await start;
 		Object.assign(city, rest);
-		shapesAddresses(city.about.shapes).forEach(url => city.keep(url));
+		shapesAddresses(city.about.shapes).forEach(url => city.firstAddress(url));
 		city.show({ world, list, tops });
 		return city;
 	}
@@ -96,14 +96,11 @@ export class City {
 		this.#versions.set(`${level}/${x}_${z}`, version);
 	}
 
-	/** Notes that the browser has the whole file under this address now. */
-	keep(url) {
-		this.#kept.set(url.split('?')[0], url);
-	}
-
-	/** Under which address it has some version of a file. */
-	kept(url) {
-		return this.#kept.get(url.split('?')[0]);
+	/** Under which address a file was loaded first, when that is another one than now. Otherwise notes this one. */
+	firstAddress(url) {
+		const path = url.split('?')[0], first = this.#first.get(path);
+		if (!first) this.#first.set(path, url);
+		return first === url ? undefined : first;
 	}
 
 	/** Whether there is a piece at this place. Four neighbours share a file, which has one bit for each. */
@@ -124,20 +121,13 @@ export class City {
 		return new URL(`data/${this.about.folder}${level}/${x}_${z}.gz?v=${this.#versions.get(`${level}/${x}_${z}`)}`, location).href;
 	}
 
-	/** Only what is new, when there was a version before. */
-	async #load(url) {
-		const { bytes, kept } = await load(url, this.kept(url));
-		if (kept) this.keep(kept);
-		return bytes;
-	}
-
 	/** Returns whether the shapes are others than before. */
 	async refresh(shapesVersion) {
 		const isOther = shapesVersion !== this.about.shapes;
 		if (isOther) {
-			const [shapes, textures] = await Promise.all(shapesAddresses(shapesVersion).map(url => this.#load(url)));
-			this.shapes = JSON.parse(new TextDecoder().decode(shapes));
-			this.textures = textures.buffer;
+			const [shapes, textures] = await Promise.all(shapesAddresses(shapesVersion).map(url => loadChange(url, this.firstAddress(url))));
+			this.shapes = JSON.parse(new TextDecoder().decode(shapes.bytes));
+			this.textures = textures.bytes.buffer;
 			this.about.shapes = shapesVersion;
 		}
 		return isOther;

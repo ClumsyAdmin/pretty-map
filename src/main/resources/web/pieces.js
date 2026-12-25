@@ -57,7 +57,6 @@ export class Pieces {
 			this.#measured.bytes += data.size;
 			this.#measured.fetchMs += data.times[0];
 			this.#measured.unpackMs += data.times[1];
-			if (data.kept) this.#city.keep(data.kept);
 			this.#renewing.delete(data.url.split('?')[0]);
 			touch();
 		};
@@ -132,12 +131,13 @@ export class Pieces {
 	}
 
 	#send(level, fileX, fileZ, ids) {
-		const worker = workers.reduce((a, b) => a.files <= b.files ? a : b);
+		const url = this.#city.address(fileLevel(level), fileX, fileZ), base = this.#city.firstAddress(url);
+		// One that changes again and again always goes to the same worker, which remembers it
+		const worker = base ? workers[(fileX + fileZ & 0xffff) % workers.length] : workers.reduce((a, b) => a.files <= b.files ? a : b);
 		worker.files++;
 		this.#files++;
 		this.coming += ids.filter(Boolean).length;
-		const url = this.#city.address(fileLevel(level), fileX, fileZ);
-		worker.postMessage({ ids, kind: kindOf(level), url, base: this.#city.kept(url) });
+		worker.postMessage({ ids, kind: kindOf(level), url, base });
 	}
 
 	/** Hands finished pieces to the graphics chip. */

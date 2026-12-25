@@ -1,38 +1,64 @@
-// Fetches files of the map. Of a file that changed only the differences come, when the browser still has an older one.
+// Fetches files of the map. Of a file that changed only the differences come, when an older one is still here.
 // docs/map-format.md describes them.
 const MARK = 'LM-STEPS', HEAD = MARK.length;
 
-const versionOf = url => new URL(url).searchParams.get('v');
+/** Files that changed are likely to change again: the last ones stay in memory, up to so many bytes. */
+const REMEMBERED = 4e6;
+const remembered = new Map();
+/** Not every browser says what it has kept. */
+let tellsWhatItKept = true;
+
+const pathOf = url => url.split('?')[0], versionOf = url => new URL(url).searchParams.get('v');
+
+/** Returns { bytes, size, times }: the unpacked file, how many bytes came, and how long fetching and unpacking took. */
+export async function load(url) {
+	const start = performance.now(), packed = await get(url), fetched = performance.now();
+	return { bytes: await unpack(packed), size: packed.byteLength, times: [fetched - start, performance.now() - fetched] };
+}
 
 /**
- * Returns { bytes, size, times, kept }: the unpacked file, how many bytes came, how long fetching and unpacking took,
- * and the address under which the browser keeps the whole file now, if it does.
- * @param base the address under which it keeps an older version, if any
+ * The same for a file that has changed since it was loaded.
+ * @param base the address under which it was loaded
  */
-export async function load(url, base) {
-	const start = performance.now(), old = base && await kept(base);
-	const address = old ? `${url}&from=${versionOf(base)}` : url;
-	const packed = await get(address), fetched = performance.now(), answer = await unpack(packed);
-	const isWhole = !readMark(answer), bytes = isWhole ? answer : follow(old, answer);
-	if (!bytes) return load(url);
-	return { bytes, size: packed.byteLength, times: [fetched - start, performance.now() - fetched],
-		kept: isWhole ? address : undefined };
+export async function loadChange(url, base) {
+	const old = await recall(url, base);
+	let file = await load(old ? `${url}&from=${old.version}` : url);
+	if (readMark(file.bytes)) {
+		const { size } = file, bytes = follow(old.bytes, file.bytes);
+		file = bytes ? { ...file, bytes } : await load(url);
+		if (!bytes) file.size += size;
+	}
+	remember(url, file.bytes);
+	return file;
+}
+
+/** An older version, out of our own memory or what the browser has kept. */
+async function recall(url, base) {
+	const known = remembered.get(pathOf(url));
+	if (known || !base || !tellsWhatItKept) return known;
+	try {
+		const answer = await fetch(base, { cache: 'only-if-cached', mode: 'same-origin' });
+		return { version: versionOf(base), bytes: await unpack(await answer.arrayBuffer()) };
+	} catch {
+		tellsWhatItKept = false;
+		return null;
+	}
+}
+
+function remember(url, bytes) {
+	remembered.delete(pathOf(url));
+	remembered.set(pathOf(url), { version: versionOf(url), bytes });
+	let size = 0;
+	for (const [path, file] of [...remembered].reverse()) {
+		size += file.bytes.length;
+		if (size > REMEMBERED) remembered.delete(path);
+	}
 }
 
 async function get(url) {
 	const answer = await fetch(url);
 	if (!answer.ok) throw new Error(url);
 	return answer.arrayBuffer();
-}
-
-/** What the browser has, without asking the server. Null when it is gone. */
-async function kept(url) {
-	try {
-		const answer = await fetch(url, { cache: 'only-if-cached', mode: 'same-origin' });
-		return answer.ok ? await unpack(await answer.arrayBuffer()) : null;
-	} catch {
-		return null;
-	}
 }
 
 async function unpack(packed) {

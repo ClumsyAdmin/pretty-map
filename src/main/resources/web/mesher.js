@@ -1,6 +1,6 @@
 // Runs beside the page: fetches one file of the map and turns its four pieces into faces for the graphics chip.
 import { BlockShapes } from './block-shapes.js';
-import { load } from './file.js';
+import { load, loadChange } from './file.js';
 import { meshBlocks } from './mesh-blocks.js';
 import { meshCells } from './mesh-cells.js';
 import { meshGround } from './mesh-ground.js';
@@ -10,7 +10,7 @@ let shapes;
 
 /**
  * Takes { shapes } once, and then { ids, kind, url, base }: the names of the four pieces, null for those nobody needs,
- * where the file is, and where the browser has an older version of it, if anywhere.
+ * where the file is, and where it was when it was loaded before, if it was.
  */
 onmessage = async ({ data: message }) => {
 	if (message.shapes) {
@@ -18,10 +18,10 @@ onmessage = async ({ data: message }) => {
 		return;
 	}
 	const left = new Set(message.ids.filter(Boolean));
-	let size = 0, times = [0, 0], kept;
+	let size = 0, times = [0, 0];
 	try {
-		const file = await load(message.url, message.base);
-		({ size, times, kept } = file);
+		const file = await (message.base ? loadChange(message.url, message.base) : load(message.url));
+		({ size, times } = file);
 		const lengths = new Uint32Array(file.bytes.slice(0, HEAD).buffer);
 		let from = HEAD;
 		for (let i = 0; i < 4; i++) {
@@ -36,7 +36,7 @@ onmessage = async ({ data: message }) => {
 	}
 	// Every piece that was asked for gets an answer
 	for (const id of left) postMessage({ id, error: 'nothing there' });
-	postMessage({ done: true, size, times, url: message.url, kept });
+	postMessage({ done: true, size, times, url: message.url });
 };
 
 function build(kind, bytes) {
