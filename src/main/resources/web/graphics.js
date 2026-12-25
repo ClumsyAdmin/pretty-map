@@ -5,6 +5,12 @@ const TRIES = 3, MINUTE = 60_000;
 /** The table of quads: five pixels each, 400 quads in a row. shaders.js reads it the same way. */
 const QUADS_IN_ROW = 400, PIXELS = 5;
 const TEXTURE = 16;
+/** Faces lie in textures this wide. */
+const FACES_IN_ROW = 512;
+/** More faces than this take several calls. */
+const FACES_AT_ONCE = 1 << 16;
+/** Texture 0 holds the shapes of blocks, texture 1 their pictures, and this one the faces that are drawn. */
+export const FACES_UNIT = 2;
 
 export function openGraphics(canvas) {
 	return canvas.getContext('webgl2', { antialias: IS_SMOOTH, powerPreference: 'high-performance' });
@@ -39,7 +45,6 @@ export function makeProgram(gl, { vertex, fragment }) {
 		}
 		gl.attachShader(program, shader);
 	}
-	gl.bindAttribLocation(program, 0, 'face');
 	gl.linkProgram(program);
 	const at = {};
 	for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) {
@@ -80,22 +85,47 @@ export function loadTextures(gl, { quads }, pictures) {
 	return [shapes, sheet];
 }
 
-/** Hands a list of faces over. Each face is one instance of a strip of four corners. */
+/** The order of corners that makes two triangles of every four corners. All pieces share it. */
+export function makeCorners(gl) {
+	const order = new Uint32Array(FACES_AT_ONCE * 6);
+	for (let face = 0; face < FACES_AT_ONCE; face++) {
+		[0, 1, 2, 2, 1, 3].forEach((corner, i) => {
+			order[face * 6 + i] = face * 4 + corner;
+		});
+	}
+	const corners = gl.createVertexArray();
+	gl.bindVertexArray(corners);
+	gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+	gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, order, gl.STATIC_DRAW);
+	gl.bindVertexArray(null);
+	return corners;
+}
+
+/** Draws some faces of the bound list. `first` is the setting of the shaders that says where to begin. */
+export function drawFaces(gl, first, from, count) {
+	for (let done = 0; done < count; done += FACES_AT_ONCE) {
+		gl.uniform1i(first, from + done);
+		gl.drawElements(gl.TRIANGLES, Math.min(count - done, FACES_AT_ONCE) * 6, gl.UNSIGNED_INT, 0);
+	}
+}
+
+/** Hands a list of faces over, two numbers each. */
 export function upload(gl, faces) {
 	if (!faces.length) return null;
-	const layout = gl.createVertexArray(), buffer = gl.createBuffer();
-	gl.bindVertexArray(layout);
-	gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-	gl.bufferData(gl.ARRAY_BUFFER, faces, gl.STATIC_DRAW);
-	gl.enableVertexAttribArray(0);
-	gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, 0, 0);
-	gl.vertexAttribDivisor(0, 1);
-	gl.bindVertexArray(null);
-	return { layout, buffer, count: faces.length / 2 };
+	const texture = gl.createTexture(), kind = gl.TEXTURE_2D, count = faces.length / 2;
+	const fullRows = Math.floor(count / FACES_IN_ROW), rest = count % FACES_IN_ROW;
+	const send = (row, wide, high) => gl.texSubImage2D(kind, 0, 0, row, wide, high, gl.RG_INTEGER, gl.UNSIGNED_INT, faces,
+		row * FACES_IN_ROW * 2);
+	gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
+	gl.bindTexture(kind, texture);
+	gl.texStorage2D(kind, 1, gl.RG32UI, FACES_IN_ROW, fullRows + (rest ? 1 : 0));
+	gl.texParameteri(kind, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+	gl.texParameteri(kind, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+	if (fullRows) send(0, FACES_IN_ROW, fullRows);
+	if (rest) send(fullRows, rest, 1);
+	return { texture, count };
 }
 
 export function discard(gl, list) {
-	if (!list) return;
-	gl.deleteVertexArray(list.layout);
-	gl.deleteBuffer(list.buffer);
+	if (list) gl.deleteTexture(list.texture);
 }

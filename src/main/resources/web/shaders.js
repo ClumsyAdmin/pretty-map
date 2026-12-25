@@ -2,10 +2,21 @@
 const START = `#version 300 es
 precision highp float;
 precision highp int;
-precision highp sampler2DArray;
 uniform mat4 matrix;
 uniform vec3 at;   // the corner of the piece, relative to the eye
-in uvec2 face;
+`;
+
+// The faces of a piece lie in a texture, and four corners in a row belong to one face. That draws almost twice as fast
+// as one small instance for each face
+const FACE = `
+precision highp usampler2D;
+uniform usampler2D faces;
+uniform int first;   // where the faces of this call begin
+
+uvec2 readFace() {
+	int i = first + (gl_VertexID >> 2), wide = textureSize(faces, 0).x;
+	return texelFetch(faces, ivec2(i % wide, i / wide), 0).xy;
+}
 `;
 
 const FRAGMENT_START = `#version 300 es
@@ -45,7 +56,7 @@ vec3 lightOf(int side, float corner, float sky) {
 
 /** Real blocks with their pictures. */
 export const BLOCKS = {
-	vertex: START + LIGHT + `
+	vertex: START + FACE + LIGHT + `
 uniform sampler2D quads;
 uniform vec3 tints[8];
 out vec2 uv;
@@ -56,6 +67,7 @@ out vec3 light;
 out vec3 place;
 
 void main() {
+	uvec2 face = readFace();
 	int quad = int(face.y & 65535u);
 	ivec2 from = ivec2(quad % 400 * 5, quad / 400);
 	vec4 a = texelFetch(quads, from, 0);
@@ -63,7 +75,7 @@ void main() {
 	vec4 c = texelFetch(quads, from + ivec2(2, 0), 0);
 	vec4 d = texelFetch(quads, from + ivec2(3, 0), 0);
 	vec4 e = texelFetch(quads, from + ivec2(4, 0), 0);
-	vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+	vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1 & 1);
 	vec2 size = vec2(float(face.y >> 16 & 31u) + 1., float(face.y >> 21 & 31u) + 1.);
 	vec2 k = corner * size;
 
@@ -122,15 +134,16 @@ void main() {
 
 /** Cells of 2 or 4 blocks, each in one colour. */
 export const CELLS = {
-	vertex: START + LIGHT + `
+	vertex: START + FACE + LIGHT + `
 uniform float cell;
 out vec3 colour;
 out vec3 place;
 out vec2 inPiece;
 
 void main() {
+	uvec2 face = readFace();
 	int side = int(face.x >> 21 & 7u);
-	float s = float(gl_VertexID & 1), t = float(gl_VertexID >> 1);
+	float s = float(gl_VertexID & 1), t = float(gl_VertexID >> 1 & 1);
 	float w = float(face.y >> 16 & 31u) + 1., h = float(face.y >> 21 & 31u) + 1.;
 	vec3 corner;
 	vec2 inward = vec2(0);   // half a cell back from the face, to know which cell it belongs to
@@ -165,15 +178,16 @@ void main() {
 
 /** The land from far away: tops and walls of columns. */
 export const COLUMNS = {
-	vertex: START + `
+	vertex: START + FACE + `
 uniform float cell;
 uniform uint skip;
 out vec3 colour;
 out vec3 place;
 
 void main() {
+	uvec2 face = readFace();
 	int side = int(face.x >> 21 & 7u);
-	vec2 s = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+	vec2 s = vec2(gl_VertexID & 1, gl_VertexID >> 1 & 1);
 	float down = (s.y - 1.) * float(face.y >> 16 & 511u);
 	vec3 top = vec3(face.x & 63u, 0, face.x >> 6 & 63u) * cell + vec3(0, float(face.x >> 12 & 511u), 0);
 	vec3 corner;
@@ -203,7 +217,7 @@ void main() {
 
 /** The open sea around the map. */
 export const SEA = {
-	vertex: START.replace('in uvec2 face;', '') + `
+	vertex: START + `
 out vec3 place;
 
 void main() {
