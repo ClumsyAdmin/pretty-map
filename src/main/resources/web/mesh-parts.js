@@ -1,5 +1,5 @@
 // What all three kinds of mesh have in common. A face is two numbers, which the shaders in view.js take apart again.
-import { COLUMNS, SIZE, WIDE } from './piece.js';
+import { SIZE, WIDE } from './piece.js';
 
 // The six sides: west, east, down, up, north, south
 export const WEST = 0, EAST = 1, DOWN = 2, UP = 3, NORTH = 4, SOUTH = 5;
@@ -49,17 +49,16 @@ export function join(lists) {
  */
 const PADDED = WIDE + 2;
 export class ShadeBox {
-	constructor(cells, height, throwsShade) {
+	constructor({ height, filled }, throwsShade) {
 		this.high = height + 2;
 		this.steps = [this.high, 1, PADDED * this.high];
 		this.full = new Uint8Array(PADDED * PADDED * this.high);
-		for (let z = 0; z < WIDE; z++) {
-			for (let x = 0; x < WIDE; x++) {
-				const from = (z * WIDE + x) * height;
-				const to = this.at(x, -1, z);
-				this.full[to] = 1;
-				for (let y = 0; y < height; y++) this.full[to + 1 + y] = throwsShade[cells[from + y]];
-			}
+		for (let z = 0; z < WIDE; z++) for (let x = 0; x < WIDE; x++) this.full[this.at(x, -1, z)] = 1;
+		for (let i = 0; i < filled.length; i += 3) {
+			if (!throwsShade[filled[i + 2]]) continue;
+			const from = filled[i], column = from / height | 0, bottom = this.at(column % WIDE, 0, column / WIDE | 0);
+			const start = bottom + from - column * height, end = start + filled[i + 1] - from;
+			for (let k = start; k < end; k++) this.full[k] = 1;
 		}
 	}
 
@@ -84,32 +83,43 @@ export class ShadeBox {
 /** Whether all four corners are equally open. Only such faces may be joined, or the shade would stretch. */
 export const isEven = corners => corners === 255 || corners === 170 || corners === 85 || corners === 0;
 
-// Looks up to six columns past the edge of a piece end at its last column
-const REACH = 6;
-const CLAMPED = Int32Array.from({ length: WIDE + 2 * REACH + 2 }, (_, i) => Math.min(WIDE - 1, Math.max(0, i - REACH)));
+/** Looks may go this many columns past the edge of a piece, where the last column goes on. */
+const REACH = 3;
+const SKY = WIDE + 2 * REACH;
 
 /** Knows the highest cell of each column, and so how much sky a place sees. */
 export class Skyline {
-	constructor(cells, height, throwsShade) {
-		this.tops = new Int16Array(COLUMNS).fill(-1);
-		for (let column = 0; column < COLUMNS; column++) {
-			for (let y = height - 1; y >= 0; y--) {
-				if (throwsShade[cells[column * height + y]]) {
-					this.tops[column] = y;
-					break;
-				}
+	#tops = new Int16Array(SKY * SKY).fill(-1);
+
+	constructor({ height, filled }, throwsShade) {
+		for (let i = 0; i < filled.length; i += 3) {
+			if (!throwsShade[filled[i + 2]]) continue;
+			// Runs come from the bottom up, so the last one counts
+			const column = filled[i] / height | 0;
+			this.#tops[this.#at(column % WIDE, column / WIDE | 0)] = filled[i + 1] - 1 - column * height;
+		}
+		for (let z = -REACH; z < WIDE + REACH; z++) {
+			for (let x = -REACH; x < WIDE + REACH; x++) {
+				const inX = Math.min(WIDE - 1, Math.max(0, x)), inZ = Math.min(WIDE - 1, Math.max(0, z));
+				this.#tops[this.#at(x, z)] = this.#tops[this.#at(inX, inZ)];
 			}
 		}
 	}
 
-	isOpen(x, z, y) {
-		return this.tops[CLAMPED[z + REACH] * WIDE + CLAMPED[x + REACH]] < y ? 1 : 0;
+	#at(x, z) {
+		return (z + REACH) * SKY + x + REACH;
+	}
+
+	/** The highest cell of a column, or -1. */
+	top(x, z) {
+		return this.#tops[this.#at(x, z)];
 	}
 
 	/** From 0 (dark) to 6 (open). Looks at the place itself and `reach` cells to each side of it. */
 	light(x, y, z, reach) {
-		return this.isOpen(x, z, y) * 2 + this.isOpen(x - reach, z, y) + this.isOpen(x + reach, z, y)
-			+ this.isOpen(x, z - reach, y) + this.isOpen(x, z + reach, y);
+		const tops = this.#tops, at = this.#at(x, z), rows = reach * SKY;
+		return (tops[at] < y ? 2 : 0) + (tops[at - reach] < y ? 1 : 0) + (tops[at + reach] < y ? 1 : 0)
+			+ (tops[at - rows] < y ? 1 : 0) + (tops[at + rows] < y ? 1 : 0);
 	}
 }
 

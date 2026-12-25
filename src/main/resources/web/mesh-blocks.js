@@ -1,5 +1,5 @@
 // The city from close by: every face of every block that can be seen, with its light. Equal faces side by side become one.
-import { HIDDEN, readCells, ROOM, SIZE, WIDE } from './piece.js';
+import { AIR, HIDDEN, readCells, ROOM, SIZE, WIDE } from './piece.js';
 import { CLEAR, COVERS, FLUSH, SIDE, SLANTED } from './block-shapes.js';
 import { DOWN, FaceList, isEven, join, LONGEST, ShadeBox, SIDE_X, SIDE_Y, SIDE_Z, Skyline, UP } from './mesh-parts.js';
 
@@ -10,33 +10,38 @@ const DEEPEST = 7, BLOCKS_PER_DEPTH = 3;
 const FACINGS = SLANTED + 1;
 
 export function meshBlocks(bytes, shapes) {
-	const piece = readCells(bytes);
-	const { cells, height } = piece;
-	const skyline = new Skyline(cells, height, shapes.throwsShade);
-	const shade = new ShadeBox(cells, height, shapes.isOpaque);
+	const piece = readCells(bytes), { cells, height } = piece;
+	const skyline = new Skyline(piece, shapes.throwsShade);
+	const shade = new ShadeBox(piece, shapes.isOpaque);
 	const clear = new FaceList();
 	// First what lies outside, then its small parts, then the rooms, each by the way it faces: the page skips what
 	// cannot be seen
-	const solid = Array.from({ length: 3 * FACINGS }, () => new FaceList());
+	const solid = Array.from({ length: 3 * FACINGS }, () => new FaceList(256));
+	const listFor = (quad, look) => {
+		if (look >> IS_CLEAR & 1) return clear;
+		return solid[(look >> OUTSIDE ? shapes.isSmall[quad] : 2) * FACINGS + shapes.facing[quad]];
+	};
 	const marks = new Uint16Array(cells.length);
-	for (const [quad, faces] of findFaces(piece, shapes, skyline, shade)) {
-		const facing = shapes.facing[quad], isSmall = shapes.isSmall[quad];
-		joinFaces(faces, quad, shapes, height, marks, (cell, look, w, h) => {
-			const list = look >> IS_CLEAR & 1 ? clear : solid[(look >> OUTSIDE ? isSmall : 2) * FACINGS + facing];
-			list.add(...pack(cell, look, w, h, quad, piece, shapes));
-		});
+	for (const { quad, from, to, places } of sortByQuad(findFaces(piece, shapes, skyline, shade), shapes)) {
+		const add = packer(quad, piece, shapes, listFor);
+		if (shapes.joins[quad]) {
+			joinFaces(places, from, to, quad, shapes, height, marks, add);
+		} else {
+			for (let k = from; k < to; k += 2) add(places[k], places[k + 1], 1, 1);
+		}
 	}
 	const { faces, parts } = join(solid);
 	return { solid: faces, clear: clear.used().slice(), parts, lo: piece.lowest, h: height };
 }
 
-/** Returns the faces that can be seen by their quad: the number of the cell, and the look. */
-function findFaces({ cells, height }, shapes, skyline, shade) {
+/** Returns the faces that can be seen: the quad of each, and in another list the number of the cell and the look. */
+function findFaces({ cells, height, filled }, shapes, skyline, shade) {
 	const { firstFace, faceQuads, facePlaces, isOpaque, isFluid, joinsItself } = shapes;
+	const { alongAxis, alongWay, upAxis, upWay } = shapes, shadeStep = shade.steps;
 	const step = [-height, height, -1, 1, -WIDE * height, WIDE * height];
-	const byQuad = new Map();
+	const quads = new FaceList(1 << 14), places = new FaceList(1 << 15);
 
-	const at = (x, y, z) => y < 0 ? HIDDEN : y >= height ? 0 : cells[(z * WIDE + x) * height + y];
+	const at = (x, y, z) => y < 0 ? HIDDEN : y >= height ? AIR : cells[(z * WIDE + x) * height + y];
 	const isOutside = (x, y, z) => {
 		const block = at(x, y, z);
 		if (!block) return 1;
@@ -55,59 +60,78 @@ function findFaces({ cells, height }, shapes, skyline, shade) {
 		return Math.min(DEEPEST, deep / BLOCKS_PER_DEPTH | 0);
 	};
 
-	for (let z = 1; z <= SIZE; z++) {
-		for (let x = 1; x <= SIZE; x++) {
-			const column = (z * WIDE + x) * height;
-			for (let y = 0; y < height; y++) {
-				const cell = column + y, block = cells[cell];
-				if (!block || block >= ROOM) continue;
-				const lastFace = firstFace[block + 1];
-				if (firstFace[block] === lastFace) continue;
-				const isWet = isFluid[block], depth = isWet ? waterDepth(cell) : 0;
-				let ownOutside = -1;
-				for (let i = firstFace[block]; i < lastFace; i++) {
-					const quad = faceQuads[i], lies = facePlaces[i], side = lies & SIDE, isFlush = lies & FLUSH;
-					const next = side === DOWN && y === 0 ? HIDDEN : side === UP && y === height - 1 ? 0 : cells[cell + step[side]];
-					if (isFlush && (isOpaque[next] || joinsItself[block] && next === block || isWet && isFluid[next])) continue;
-					if (isWet && side === UP && isFluid[next]) continue;
-					if (isFlush && next && next < ROOM && shapes.hides(quad, side, next)) continue;
+	for (let run = 0; run < filled.length; run += 3) {
+		const block = filled[run + 2];
+		if (block >= ROOM) continue;
+		const column = filled[run] / height | 0, x = column % WIDE, z = column / WIDE | 0;
+		if (x < 1 || x > SIZE || z < 1 || z > SIZE) continue;
+		const lastFace = firstFace[block + 1], isWet = isFluid[block], bottom = column * height;
+		for (let cell = filled[run]; cell < filled[run + 1]; cell++) {
+			const y = cell - bottom, depth = isWet ? waterDepth(cell) : 0;
+			let ownOutside = -1;
+			for (let i = firstFace[block]; i < lastFace; i++) {
+				const lies = facePlaces[i], side = lies & SIDE, isFlush = lies & FLUSH;
+				const next = side === DOWN && y === 0 ? HIDDEN : side === UP && y === height - 1 ? AIR : cells[cell + step[side]];
+				const quad = faceQuads[i];
+				if (isWet && isFluid[next] && (isFlush || side === UP)) continue;
+				if (isFlush && next !== AIR && (isOpaque[next] || joinsItself[block] && next === block
+					|| next < ROOM && shapes.hides(quad, side, next))) continue;
 
-					// A face on the edge of its block gets the light of the next block
-					const lightX = isFlush ? x + SIDE_X[side] : x;
-					const lightY = isFlush ? y + SIDE_Y[side] : y;
-					const lightZ = isFlush ? z + SIDE_Z[side] : z;
-					let outside;
-					if (isFlush) {
-						outside = isOutside(lightX, lightY, lightZ);
-					} else {
-						if (ownOutside < 0) ownOutside = isOutside(x, y, z);
-						outside = ownOutside;
-					}
-					const corners = !(lies & COVERS) ? NO_SHADE : shade.corners(shade.at(lightX, lightY, lightZ),
-						shade.steps[shapes.alongAxis[quad]] * shapes.alongWay[quad],
-						shade.steps[shapes.upAxis[quad]] * shapes.upWay[quad]);
-					let list = byQuad.get(quad);
-					if (!list) byQuad.set(quad, list = new FaceList(256));
-					list.add(cell, corners | skyline.light(lightX, lightY, lightZ, 2) << LIGHT | depth << DEPTH
-						| (lies & CLEAR ? 1 : 0) << IS_CLEAR | outside << OUTSIDE);
+				// A face on the edge of its block gets the light of the next block
+				const lightX = isFlush ? x + SIDE_X[side] : x;
+				const lightY = isFlush ? y + SIDE_Y[side] : y;
+				const lightZ = isFlush ? z + SIDE_Z[side] : z;
+				let outside = 1;
+				if (!isFlush) {
+					if (ownOutside < 0) ownOutside = isOutside(x, y, z);
+					outside = ownOutside;
+				} else if (next !== AIR) {
+					outside = isOutside(lightX, lightY, lightZ);
 				}
+				const corners = !(lies & COVERS) ? NO_SHADE : shade.corners(shade.at(lightX, lightY, lightZ),
+					shadeStep[alongAxis[quad]] * alongWay[quad], shadeStep[upAxis[quad]] * upWay[quad]);
+				quads.add(quad, 0);
+				places.add(cell, corners | skyline.light(lightX, lightY, lightZ, 2) << LIGHT | depth << DEPTH
+					| (lies & CLEAR ? 1 : 0) << IS_CLEAR | outside << OUTSIDE);
 			}
 		}
 	}
-	return byQuad;
+	return { quads: quads.used(), places: places.used() };
+}
+
+/** Puts the faces of each quad together, in the order in which the quads were met. */
+function sortByQuad({ quads, places }, { counts }) {
+	const groups = [];
+	for (let i = 0; i < quads.length; i += 2) {
+		const quad = quads[i];
+		if (!counts[quad]) groups.push(quad);
+		counts[quad] += 2;
+	}
+	const sorted = new Uint32Array(places.length);
+	let end = 0;
+	const found = groups.map(quad => {
+		const from = end;
+		end += counts[quad];
+		counts[quad] = from;
+		return { quad, from, to: end, places: sorted };
+	});
+	for (let i = 0; i < quads.length; i += 2) {
+		const to = counts[quads[i]];
+		sorted[to] = places[i];
+		sorted[to + 1] = places[i + 1];
+		counts[quads[i]] = to + 2;
+	}
+	for (const quad of groups) counts[quad] = 0;
+	return found;
 }
 
 /** Joins faces of one quad that lie side by side and look the same. `marks` is empty before and after. */
-function joinFaces({ numbers, length }, quad, shapes, height, marks, add) {
+function joinFaces(places, from, to, quad, shapes, height, marks, add) {
 	const joins = shapes.joins[quad], step = [height, 1, WIDE * height];
 	const along = step[shapes.alongAxis[quad]], up = step[shapes.upAxis[quad]];
-	if (!joins) {
-		for (let k = 0; k < length; k += 2) add(numbers[k], numbers[k + 1], 1, 1);
-		return;
-	}
-	for (let k = 0; k < length; k += 2) marks[numbers[k]] = numbers[k + 1] + 1;
-	for (let k = 0; k < length; k += 2) {
-		const cell = numbers[k], look = numbers[k + 1], mark = look + 1;
+	for (let k = from; k < to; k += 2) marks[places[k]] = places[k + 1] + 1;
+	for (let k = from; k < to; k += 2) {
+		const cell = places[k], look = places[k + 1], mark = look + 1;
 		if (!marks[cell]) continue;
 		let w = 1, h = 1;
 		if (isEven(look & 255)) {
@@ -124,12 +148,19 @@ function isRow(marks, from, step, length, mark) {
 	return true;
 }
 
-function pack(cell, look, w, h, quad, { height, lowest }, shapes) {
-	const column = cell / height | 0;
-	const at = [column % WIDE, cell - column * height, column / WIDE | 0];
+/** Returns what turns a face of this quad into the two numbers for the graphics chip, and puts it into its list. */
+function packer(quad, { height, lowest }, shapes, listFor) {
 	// An edge that runs backwards starts at the far end
-	if (shapes.alongWay[quad] < 0) at[shapes.alongAxis[quad]] += w - 1;
-	if (shapes.upWay[quad] < 0) at[shapes.upAxis[quad]] += h - 1;
-	return [(at[0] - 1 | at[2] - 1 << 6 | at[1] + lowest << 12 | (look & 255) << 21) >>> 0,
-		(quad | w - 1 << 16 | h - 1 << 21 | (look >> LIGHT & 7) << 26 | (look >> DEPTH & 7) << 29) >>> 0];
+	const backAlong = shapes.alongWay[quad] < 0, backUp = shapes.upWay[quad] < 0;
+	const alongAxis = shapes.alongAxis[quad], upAxis = shapes.upAxis[quad], at = [0, 0, 0];
+	return (cell, look, w, h) => {
+		const column = cell / height | 0;
+		at[0] = column % WIDE;
+		at[1] = cell - column * height;
+		at[2] = column / WIDE | 0;
+		if (backAlong) at[alongAxis] += w - 1;
+		if (backUp) at[upAxis] += h - 1;
+		listFor(quad, look).add((at[0] - 1 | at[2] - 1 << 6 | at[1] + lowest << 12 | (look & 255) << 21) >>> 0,
+			(quad | w - 1 << 16 | h - 1 << 21 | (look >> LIGHT & 7) << 26 | (look >> DEPTH & 7) << 29) >>> 0);
+	};
 }
