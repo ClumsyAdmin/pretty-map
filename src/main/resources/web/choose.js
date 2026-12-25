@@ -1,8 +1,6 @@
 // Decides which pieces make up the picture: fine ones nearby, coarser ones the farther away.
 import { BLOCKS, COARSEST, finerThan, nameOf, ROUGH, TALLEST, widthOf } from './levels.js';
 
-/** A piece is split into four finer ones when it is nearer than this many times its width. */
-const SPLIT = 4;
 /** Real blocks reach a little farther than the next step would. */
 const BLOCKS_REACH = 1.6;
 /** What was drawn finely a moment ago stays so until it is this much farther away, so that nothing flips back and forth. */
@@ -17,7 +15,7 @@ export class Chooser {
 	/** By the name of a place: the last frame in which it was split, and in which finer pieces covered it. */
 	#splitIn = new Map();
 	#coveredIn = new Map();
-	#sharp;
+	#detail;
 	#isAhead;
 
 	constructor(pieces, camera, city) {
@@ -33,19 +31,19 @@ export class Chooser {
 
 	/**
 	 * Returns what to draw as { piece, distance }. Finer pieces lie over coarser ones that stand in for the rest.
-	 * @param sharp how far real blocks reach, in pieces
+	 * @param detail how far real blocks reach, in pieces, and how many times its width everything coarser does
 	 */
-	choose(sharp) {
-		return this.#start(sharp, false);
+	choose(detail) {
+		return this.#start(detail, false);
 	}
 
 	/** Only sends for the pieces just outside the picture. */
-	lookAhead(sharp) {
-		this.#start(sharp, true);
+	lookAhead(detail) {
+		this.#start(detail, true);
 	}
 
-	#start(sharp, isAhead) {
-		this.#sharp = sharp;
+	#start(detail, isAhead) {
+		this.#detail = detail;
 		this.#isAhead = isAhead;
 		const chosen = [];
 		for (const [x, z] of this.#roots) this.#visit(COARSEST, x, z, chosen);
@@ -113,7 +111,8 @@ export class Chooser {
 	}
 
 	#isClose(level, x, z, distance) {
-		const limit = level === 1 ? 64 * this.#sharp * BLOCKS_REACH : widthOf(level) * SPLIT;
+		const { blocks, cells } = this.#detail;
+		const limit = level === 1 ? 64 * blocks * BLOCKS_REACH : widthOf(level) * cells;
 		const name = nameOf(level, x, z);
 		if (distance >= limit * (this.#wasIn(this.#splitIn, name) ? STAY : 1)) return false;
 		if (!this.#isAhead) this.#splitIn.set(name, this.#pieces.frame);

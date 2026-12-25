@@ -12,6 +12,9 @@ Paper plugin, Java 25, Minecraft 26.3, one Gradle project. Package `com.minecraf
   the format of pieces changes.
 - `docs/map-format.md` describes every file of the map. Change it together with `PieceWriter` and `web/piece.js`.
 - The page starts in `web/view.js`, which puts the parts together. List every new part in `index.html`, or it loads late.
+- `choose.js` decides which pieces are drawn, `pieces.js` fetches only those and then what lies around the picture, and
+  `fade.js` lets fine pieces replace rough ones. `sharpness.js` picks how much detail a computer gets.
+- The page sleeps while nothing changes. Call `touch()` when the picture is another one, `wake()` when it may soon be.
 - `mesher.js` runs in workers and turns pieces into faces with `mesh-blocks.js`, `mesh-cells.js` and `mesh-ground.js`.
 - `DrawingSpeed` times each step of drawing. It runs only when `LIVEMAP_SPEED` is set as well.
 - Never commit textures, models or worlds.

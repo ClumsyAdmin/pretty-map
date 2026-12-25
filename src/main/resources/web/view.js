@@ -113,7 +113,7 @@ function draw(dt, now) {
 	pieces.frame++;
 	camera.aim(canvas.width, canvas.height);
 	pieces.startPicture();
-	const chosen = chooser.choose(sharpness.value);
+	const chosen = chooser.choose(sharpness.detail);
 	const items = fader.blend(chosen, dt, pieces.frame);
 	pieces.ask();
 	hasLookedAhead = false;
@@ -124,20 +124,20 @@ function draw(dt, now) {
 	sharpness.count(now, !pieces.isComplete);
 	app?.drawn(camera.matrix, camera.eye);
 	window.onframe?.(camera.matrix, camera.eye);
-	window.stats = { fps: sharpness.framesPerSecond, sharp: sharpness.value, faces: painter.faces, busy: pieces.coming,
+	window.stats = { fps: sharpness.framesPerSecond, sharp: sharpness.detail.blocks, faces: painter.faces, busy: pieces.coming,
 		near, tiles: pieces.count, bytes: pieces.measured.bytes };
 }
 
 /** Sends for what lies around the picture, once the picture itself is complete. */
 function lookAhead() {
 	if (!pieces.isComplete) return;
-	chooser.lookAhead(sharpness.value);
+	chooser.lookAhead(sharpness.detail);
 	pieces.ask();
 	hasLookedAhead = true;
 }
 
 function fitCanvas() {
-	const density = Math.min(devicePixelRatio, measuring.density, sharpness.density);
+	const density = Math.min(devicePixelRatio, measuring.density, sharpness.detail.density);
 	const width = canvas.clientWidth * density | 0, height = canvas.clientHeight * density | 0;
 	if (canvas.width === width && canvas.height === height) return;
 	canvas.width = width;

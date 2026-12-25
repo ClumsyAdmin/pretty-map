@@ -37,8 +37,9 @@ function* filesIn(list) {
 
 /** Starts as soon as this file is here, while the rest of the page is still on its way. */
 const start = json('map.json').then(async about => {
-	const shapes = loadShapes(about.shapes), [list, tops] = await Promise.all([loadList(), loadTops()]);
-	return { about, shapes, list, tops };
+	const [list, tops] = await Promise.all([loadList(), loadTops()]);
+	// The shapes are large, and the first picture does without them
+	return { about, shapes: loadShapes(about.shapes), list, tops };
 });
 
 export class City {
