@@ -121,7 +121,7 @@ function draw(dt, now) {
 	const near = painter.draw(items, camera);
 	hasDrawn = true;
 	pieces.tidy();
-	sharpness.count(now, !pieces.isComplete);
+	sharpness.count(now, pieces.coming > 0);
 	app?.drawn(camera.matrix, camera.eye);
 	window.onframe?.(camera.matrix, camera.eye);
 	window.stats = { fps: sharpness.framesPerSecond, sharp: sharpness.detail.blocks, faces: painter.faces, busy: pieces.coming,
