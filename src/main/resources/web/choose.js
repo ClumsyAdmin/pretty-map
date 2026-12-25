@@ -37,7 +37,7 @@ export class Chooser {
 		return this.#start(detail, false);
 	}
 
-	/** Only sends for the pieces just outside the picture. */
+	/** Only sends for the pieces just outside the picture, and for the rough city on all sides. */
 	lookAhead(detail) {
 		this.#start(detail, true);
 	}
@@ -55,10 +55,10 @@ export class Chooser {
 		const distance = this.#distanceTo(level, x, z);
 		if (distance === null) return true;
 		const isSplit = level !== BLOCKS && this.#isClose(level, x, z, distance), before = chosen.length;
-		if (isSplit && this.#visitFiner(level, x, z, (...place) => this.#visit(...place, chosen))) return true;
-
+		// The rough city has to be here before it is needed: without it one missing piece would tear a large hole
 		const isWanted = !isSplit || level === ROUGH || level === COARSEST;
 		const piece = isWanted ? this.#pieces.get(level, x, z, distance, this.#isAhead) : this.#pieces.find(level, x, z);
+		if (isSplit && this.#visitFiner(level, x, z, (...place) => this.#visit(...place, chosen))) return true;
 		if (piece?.state === 'here') {
 			chosen.push({ piece, distance });
 			return true;
@@ -103,7 +103,8 @@ export class Chooser {
 	#distanceTo(level, x, z) {
 		const { eye, d, reach, edges, wideEdges } = this.#camera, width = widthOf(level);
 		const fromX = x * width - eye[0], fromZ = z * width - eye[2];
-		const isSeen = this.#isAhead ? this.#camera.sees(fromX, -eye[1], fromZ, width, TALLEST, wideEdges)
+		// Whoever turns around finds the rough city there already
+		const isSeen = this.#isAhead ? level >= ROUGH || this.#camera.sees(fromX, -eye[1], fromZ, width, TALLEST, wideEdges)
 			: this.#camera.sees(fromX, -eye[1], fromZ, width, this.#pieces.topOf(level, x, z), edges);
 		if (!isSeen) return null;
 		return Math.hypot(Math.max(fromX, 0, -fromX - width), Math.max(0, eye[1] - ROOFS),
