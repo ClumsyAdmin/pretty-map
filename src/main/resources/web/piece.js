@@ -1,0 +1,55 @@
+// Reads the pieces of the map. docs/map-format.md describes them.
+
+/** Cells along each side of a piece. */
+export const SIZE = 64;
+/** With one more on each side: what the neighbouring pieces hold there. */
+export const WIDE = SIZE + 2;
+export const COLUMNS = WIDE * WIDE;
+
+export const AIR = 0;
+/** The air of rooms, which is seen only through glass. */
+export const ROOM = 65534;
+/** Never seen from outside. */
+export const HIDDEN = 65535;
+
+/** Returns every cell of a piece of level 0 to 2, column by column, each from the bottom up. */
+export function readCells(bytes) {
+	let at = 6;
+	// First the low bytes of all numbers, then the high bytes
+	const numbers = count => {
+		const out = new Uint16Array(count);
+		for (let i = 0; i < count; i++) out[i] = bytes[at + i] | bytes[at + count + i] << 8;
+		at += 2 * count;
+		return out;
+	};
+	const lowest = bytes[0] | bytes[1] << 8;
+	const height = bytes[2] | bytes[3] << 8;
+	const kinds = numbers(bytes[4] | bytes[5] << 8);
+	const runs = numbers(COLUMNS);
+	let all = 0;
+	for (let i = 0; i < COLUMNS; i++) all += runs[i];
+	const lengths = numbers(all - COLUMNS);
+	const places = numbers(all);
+
+	const cells = new Uint16Array(COLUMNS * height); // starts as air
+	for (let column = 0, length = 0, place = 0; column < COLUMNS; column++) {
+		let from = column * height;
+		const end = from + height;
+		for (let left = runs[column]; left > 0; left--) {
+			// The last run fills what is left of the column
+			const to = left === 1 ? end : from + lengths[length++];
+			const kind = kinds[places[place++]];
+			if (kind !== AIR) for (let i = from; i < to; i++) cells[i] = kind;
+			from = to;
+		}
+	}
+	return { lowest, height, cells };
+}
+
+/** Returns the heights and colours of a piece of level 3 to 6, west to east and then north to south. */
+export function readGround(bytes) {
+	const list = i => bytes.subarray(i * COLUMNS, (i + 1) * COLUMNS);
+	const heights = new Uint16Array(COLUMNS);
+	for (let i = 0; i < COLUMNS; i++) heights[i] = bytes[i] | bytes[COLUMNS + i] << 8;
+	return { heights, red: list(2), green: list(3), blue: list(4) };
+}

@@ -1,0 +1,190 @@
+// Mouse, fingers, keys and buttons.
+import { FARTHEST, NEAREST } from './camera.js';
+import { touch } from './redraw.js';
+
+const STEEPEST = 86;
+const DEGREES_PER_PIXEL = .3;
+/** How many blocks a held key moves per millisecond, for each block of distance. */
+const KEY_SPEED = .0012, KEY_TURN = .08;
+const KEYS = { forward: ['w', 'arrowup'], back: ['s', 'arrowdown'], left: ['a', 'arrowleft'], right: ['d', 'arrowright'] };
+const between = (value, least, most) => Math.min(most, Math.max(least, value));
+
+export class Controls {
+	#canvas;
+	#camera;
+	#buttons = [...document.querySelectorAll('[data-p]')];
+	#keys = new Set();
+	#goal = null;
+	#speed = [0, 0];
+	#lastMove = 0;
+	/** Fingers on the map, or the mouse while its button is down: where each was last. */
+	hands = new Map();
+
+	/** @param onRest is called when the last movement of a hand is over */
+	constructor(canvas, camera, onRest) {
+		this.#canvas = canvas;
+		this.#camera = camera;
+		for (const button of this.#buttons) {
+			button.onclick = () => {
+				const pitch = +button.dataset.p;
+				this.#goal = { p: pitch, r: pitch ? camera.r || 30 : 0 };
+			};
+		}
+		canvas.oncontextmenu = event => event.preventDefault();
+		canvas.onpointerdown = event => this.#grab(event);
+		canvas.onpointermove = event => this.#drag(event);
+		canvas.onpointerup = canvas.onpointercancel = event => {
+			this.#release(event);
+			onRest();
+		};
+		canvas.addEventListener('wheel', event => {
+			event.preventDefault();
+			// Two fingers on a touchpad arrive as a wheel with the ctrl key held down
+			const amount = between(event.deltaY, -60, 60) * (event.ctrlKey ? .01 : .0035);
+			this.zoom(Math.exp(amount), event.clientX, event.clientY);
+		}, { passive: false });
+		addEventListener('keydown', event => {
+			if (event.metaKey || event.ctrlKey || /INPUT|TEXTAREA/.test(event.target.tagName)) return;
+			this.#keys.add(event.key.toLowerCase());
+		});
+		addEventListener('keyup', event => this.#keys.delete(event.key.toLowerCase()));
+		addEventListener('blur', () => this.#keys.clear());
+		this.showPitch();
+	}
+
+	/** Marks the button that fits the camera. */
+	showPitch() {
+		const now = this.#camera.p < 15 ? 0 : this.#camera.p < 60 ? 1 : 2;
+		this.#buttons.forEach((button, i) => button.setAttribute('aria-pressed', i === now));
+	}
+
+	stop() {
+		this.#goal = null;
+		this.#speed = [0, 0];
+	}
+
+	/** Goes on with whatever is moving. */
+	move(dt) {
+		if (this.#goal) this.#approach(dt);
+		this.#moveByKeys(dt);
+		if (!this.hands.size && Math.hypot(...this.#speed) > .01) {
+			this.#slide(this.#speed[0] * dt, this.#speed[1] * dt);
+			this.#speed = this.#speed.map(speed => speed * Math.exp(-dt / 160));
+		}
+	}
+
+	#approach(dt) {
+		const camera = this.#camera, goal = this.#goal, share = 1 - Math.exp(-dt / 90);
+		const turn = (goal.r - camera.r + 540) % 360 - 180;
+		camera.p += (goal.p - camera.p) * share;
+		camera.r += turn * share;
+		if (Math.abs(goal.p - camera.p) + Math.abs(turn) < .1) {
+			Object.assign(camera, goal);
+			this.#goal = null;
+		}
+		touch();
+		this.showPitch();
+	}
+
+	#moveByKeys(dt) {
+		const camera = this.#camera, isHeld = name => KEYS[name].some(key => this.#keys.has(key));
+		const ahead = isHeld('forward') - isHeld('back'), aside = isHeld('right') - isHeld('left');
+		if (ahead || aside) {
+			this.#aim();
+			const step = camera.d * KEY_SPEED * dt;
+			camera.x += (camera.forward[0] * ahead + camera.right[0] * aside) * step;
+			camera.z += (camera.forward[2] * ahead + camera.right[2] * aside) * step;
+			touch();
+		}
+		const turn = this.#keys.has('e') - this.#keys.has('q');
+		if (turn) {
+			camera.r += turn * dt * KEY_TURN;
+			touch();
+		}
+	}
+
+	#aim() {
+		this.#camera.aim(this.#canvas.width, this.#canvas.height);
+	}
+
+	/** The place on the ground under a point of the window. */
+	ground(clientX, clientY) {
+		const box = this.#canvas.getBoundingClientRect();
+		this.#aim();
+		return this.#camera.groundAt(clientX - box.left, clientY - box.top, this.#canvas.clientWidth, this.#canvas.clientHeight);
+	}
+
+	/** Changes the distance, while the place under the pointer stays under it. */
+	zoom(factor, clientX, clientY) {
+		const camera = this.#camera, before = this.ground(clientX, clientY);
+		camera.d = between(camera.d * factor, NEAREST, FARTHEST);
+		const after = this.ground(clientX, clientY);
+		if (before && after) {
+			const x = before[0] - after[0], z = before[1] - after[1];
+			// Near the horizon a pixel is a long way
+			if (Math.hypot(x, z) < camera.d * 2) {
+				camera.x += x;
+				camera.z += z;
+			}
+		}
+		touch();
+	}
+
+	#slide(dx, dy) {
+		const camera = this.#camera;
+		this.#aim();
+		const across = 2 * camera.reach / camera.zoom / this.#canvas.clientHeight;
+		const along = across / Math.max(.3, Math.cos((camera.shownPitch ?? camera.p) * Math.PI / 180));
+		camera.x -= camera.right[0] * dx * across - camera.forward[0] * dy * along;
+		camera.z -= camera.right[2] * dx * across - camera.forward[2] * dy * along;
+		touch();
+	}
+
+	#swing(dx, dy) {
+		this.#camera.r += dx * DEGREES_PER_PIXEL;
+		this.#camera.p = between(this.#camera.p - dy * DEGREES_PER_PIXEL, 0, STEEPEST);
+		this.#goal = null;
+		touch();
+		this.showPitch();
+	}
+
+	#grab(event) {
+		this.#canvas.setPointerCapture(event.pointerId);
+		this.hands.set(event.pointerId, [event.clientX, event.clientY]);
+		this.#speed = [0, 0];
+		this.#lastMove = event.timeStamp;
+	}
+
+	#drag(event) {
+		const was = this.hands.get(event.pointerId);
+		if (!was) return;
+		const is = [event.clientX, event.clientY], dx = is[0] - was[0], dy = is[1] - was[1];
+		if (this.hands.size === 2) {
+			const [, other] = [...this.hands].find(([id]) => id !== event.pointerId);
+			this.#pinch(was, is, other, dy);
+		} else if (event.buttons & 2 || event.ctrlKey || event.shiftKey) {
+			this.#swing(dx, dy);
+		} else {
+			this.#slide(dx, dy);
+			const ms = Math.max(4, event.timeStamp - this.#lastMove);
+			this.#speed = [this.#speed[0] * .6 + dx / ms * .4, this.#speed[1] * .6 + dy / ms * .4];
+		}
+		this.#lastMove = event.timeStamp;
+		this.hands.set(event.pointerId, is);
+	}
+
+	/** Two fingers zoom, turn, and tilt when they move up or down. */
+	#pinch(was, is, other, dy) {
+		const before = Math.hypot(was[0] - other[0], was[1] - other[1]);
+		const after = Math.hypot(is[0] - other[0], is[1] - other[1]);
+		const turn = Math.atan2(is[1] - other[1], is[0] - other[0]) - Math.atan2(was[1] - other[1], was[0] - other[0]);
+		if (before > 10) this.zoom(before / after, (is[0] + other[0]) / 2, (is[1] + other[1]) / 2);
+		if (Math.abs(turn) < 1) this.#swing(-turn * 180 / Math.PI / DEGREES_PER_PIXEL, dy * .5);
+	}
+
+	#release(event) {
+		this.hands.delete(event.pointerId);
+		// A hand that held still before it let go does not throw the map
+		if (event.timeStamp - this.#lastMove > 60 || this.hands.size) this.#speed = [0, 0];
+	}
+}

@@ -1,0 +1,86 @@
+package com.minecraftcitiesnetwork.livemap.build;
+
+import com.minecraftcitiesnetwork.livemap.anvil.TestWorld;
+import com.minecraftcitiesnetwork.livemap.shape.Assets;
+import com.minecraftcitiesnetwork.livemap.shape.BlockShapes;
+import com.minecraftcitiesnetwork.livemap.store.PieceStore;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Logger;
+import org.jetbrains.annotations.NotNull;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+@Timeout(60)
+class MapWorkerTest {
+
+    @TempDir
+    private Path folder;
+    private final BlockingQueue<MapWorker.Change> changes = new LinkedBlockingQueue<>();
+
+    @BeforeEach
+    void pack() throws IOException {
+        Path pack = this.folder.resolve("pack/assets/minecraft");
+        Files.createDirectories(pack.resolve("blockstates"));
+        Files.createDirectories(pack.resolve("models"));
+        for (String block : new String[] {"stone", "gold_block", "black_concrete"}) {
+            Files.writeString(pack.resolve("blockstates/" + block + ".json"),
+                    "{\"variants\":{\"\":{\"model\":\"cube\"}}}");
+        }
+        Files.writeString(pack.resolve("models/cube.json"), "{\"textures\":{\"a\":\"none\"},\"elements\":[{\"from\":"
+                + "[0,0,0],\"to\":[16,16,16],\"faces\":{\"up\":{\"texture\":\"#a\"},\"down\":{\"texture\":\"#a\"}}}]}");
+    }
+
+    private void run(@NotNull ThrowingBody body) throws IOException, InterruptedException {
+        Path out = this.folder.resolve("map");
+        try (Assets assets = new Assets(List.of(this.folder.resolve("pack")), Logger.getLogger("test"))) {
+            MapWorker worker = new MapWorker(new MapArea(128, 128, 60, 63), this.folder.resolve("region"), out,
+                    new BlockShapes(assets, name -> Map.of(), ShapeFiles.known(out)), new ShapeFiles(out),
+                    new PieceStore(out), () -> false, () -> 100, this.changes::add, Logger.getLogger("test"));
+            Thread thread = Thread.ofPlatform().start(worker);
+            try {
+                body.run(worker);
+            } finally {
+                thread.interrupt();
+                thread.join();
+            }
+        }
+    }
+
+    @FunctionalInterface
+    private interface ThrowingBody {
+
+        void run(@NotNull MapWorker worker) throws IOException, InterruptedException;
+    }
+
+    @Test
+    void onlyLandWithOtherBlocksIsDrawnAgain() throws IOException, InterruptedException {
+        TestWorld.write(this.folder.resolve("region"), 100, "minecraft:stone", "minecraft:stone");
+        run(worker -> {
+            Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS), "the first drawing");
+            Assertions.assertEquals(1, worker.done());
+            // Saved again, but nobody built anything
+            TestWorld.write(this.folder.resolve("region"), 200, "minecraft:stone", "minecraft:stone");
+            Assertions.assertNull(this.changes.poll(7, TimeUnit.SECONDS));
+            Assertions.assertEquals(1, worker.done());
+            TestWorld.write(this.folder.resolve("region"), 300, "minecraft:stone", "minecraft:gold_block");
+            Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS), "the change");
+        });
+        // What was built while the map was not running is found as well, and nothing else is drawn
+        run(worker -> {
+            Assertions.assertNull(this.changes.poll(3, TimeUnit.SECONDS));
+            Assertions.assertEquals(0, worker.done());
+        });
+        TestWorld.write(this.folder.resolve("region"), 400, "minecraft:gold_block", "minecraft:gold_block");
+        run(worker -> Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS)));
+    }
+}

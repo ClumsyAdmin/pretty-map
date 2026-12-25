@@ -1,0 +1,26 @@
+# Minecraft's textures belong to Mojang and are not part of this plugin.
+# Set this to true to agree that your server downloads its own copy from Mojang.
+accept-mojang-download: false
+
+# The world on the map, and the round piece of it that is shown.
+world: world
+middle-x: 0
+middle-z: 0
+radius: 3000
+
+# The name in the browser's tab.
+title: Map
+
+# Where the map can be opened. Put your web server with https in front of it.
+address: 0.0.0.0
+port: 8110
+
+# How much of one processor core drawing may use, in percent. It stops by itself while the server is busy.
+core-percent: 50
+
+# Packs with your own textures, as folders or zips, from the server's folder. The first one wins.
+resource-packs:
+  - plugins/Nexo/pack/pack.zip
+
+# Whether players are on the map. Hidden players and spectators never are.
+show-players: true

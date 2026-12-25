@@ -1,0 +1,23 @@
+package com.minecraftcitiesnetwork.livemap.web;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import org.jetbrains.annotations.NotNull;
+
+/** An open page, for tests. */
+public final class FeedPage {
+
+    private final BlockingQueue<String> queue;
+
+    public FeedPage(@NotNull LiveFeed feed) {
+        this.queue = feed.open();
+    }
+
+    /** What came since the last time, each as "kind data". */
+    public @NotNull List<String> heard() {
+        List<String> messages = new ArrayList<>();
+        this.queue.drainTo(messages);
+        return messages.stream().map(text -> text.replace("event: ", "").replace("\ndata: ", " ").strip()).toList();
+    }
+}

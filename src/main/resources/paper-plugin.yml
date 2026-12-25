@@ -1,0 +1,11 @@
+name: LiveMap
+version: "${version}"
+main: com.minecraftcitiesnetwork.livemap.LiveMapPlugin
+api-version: "26.3"
+description: A light, fast 3D web map that keeps itself up to date
+
+# Every permission is declared here with a description and a default.
+permissions:
+  livemap.admin:
+    description: Allows looking after the web map with /livemap
+    default: op

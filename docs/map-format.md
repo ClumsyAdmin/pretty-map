@@ -1,0 +1,66 @@
+# The files of the map
+
+Everything the page loads lies in `plugins/LiveMap/map/` as plain files packed with gzip. A web server or a CDN can
+serve the folder as it is. All numbers are little endian.
+
+## Levels
+
+| Level | One cell is | One file covers | What a cell holds |
+| --- | --- | --- | --- |
+| 0 | 1 block | 128 x 128 blocks | the number of the kind of block |
+| 1 | 2 blocks | 256 x 256 | a colour |
+| 2 | 4 blocks | 512 x 512 | a colour |
+| 3 to 6 | 8 to 64 blocks | 1024 to 8192 | a height and a colour for the whole column |
+
+The file `<level>/<x>_<z>.gz` starts at block `x * 128 * 2^level`, and likewise for z.
+
+## One file
+
+Four lengths in bytes, four bytes each, and then four pieces: north-west, north-east, south-west, south-east. A length
+of 0 means there is nothing. A piece is 64 x 64 columns, with one more column on each side that repeats what its
+neighbours hold, so that the page never has to wait for them.
+
+## A piece of level 0 to 2
+
+| Bytes | What |
+| --- | --- |
+| 2 | the lowest layer, counted from height -64 in cells |
+| 2 | the number of layers |
+| 2 | the number of kinds |
+| list | the kinds, in the order they are first met |
+| list | how many runs each of the 66 x 66 columns has, west to east, then north to south |
+| list | how long each run is, from the bottom up; the last run of a column is left out, as it fills what is left |
+| list | the kind of each run, as its place in the list of kinds |
+
+A list holds two bytes per number: first the low bytes of all numbers, then the high bytes of all. That packs better
+than pairs.
+
+At level 0 a kind is a line of `blocks.txt`, counted from 0, and `shapes.json.gz` says how it looks. At level 1 and 2
+it is a colour plus 1, with five bits each for red, green and blue. Three numbers mean the same everywhere:
+
+- 0: air
+- 65534: air in a room, seen only through glass
+- 65535: hidden, never seen from outside
+
+## A piece of level 3 to 6
+
+Five lists of 66 x 66 bytes: the low byte of the height, its high byte, red, green, blue. Height is counted from -64;
+0 means there is nothing.
+
+## shapes.json.gz
+
+JSON. Everything is written in columns, which packs to less than half: `solid[7]` belongs to line 7 of `blocks.txt`.
+
+- `quads`: 19 lists, one for each number of a quad. `web/block-shapes.js` says what they are.
+- `faces`: how many faces each kind of block has. `solid`, `joins` and `fluid` are 1 or 0 for each kind.
+- `faceQuads`: the quad of every face, kind after kind, as the difference to the face before.
+- `facePlaces`: how every face lies: its side (0 west, 1 east, 2 down, 3 up, 4 north, 5 south), plus 8 when it lies
+  against the next block, 16 when it covers that whole side, 32 when it is clear.
+- `tints`: the colours of leaves, grass and water. `water`: the number of plain water.
+
+`textures.gz` holds the pictures, 16 x 16 with four bytes per pixel, one after the other.
+
+## list.gz
+
+JSON. For each level a flat list of four numbers per file: x, z, which of its four pieces there are (one bit each), and
+its version. The version goes into the address of the file, so browsers keep every file until it changes.

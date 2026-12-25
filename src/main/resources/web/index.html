@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Map</title>
+<link rel="icon" href="data:,">
+<!-- Everything the first picture needs is sent for at once, not one file after the other -->
+<script>
+// No preload links for these: Safari would load them twice. city.js takes them from here.
+const early = Object.fromEntries(['map.json', 'data/list.gz', 'data/tops.gz'].map(url => [url, fetch(url)]));
+</script>
+<script type="module" src="city.js"></script>
+<script type="module" src="workers.js"></script>
+<link rel="modulepreload" href="view.js">
+<link rel="modulepreload" href="camera.js">
+<link rel="modulepreload" href="choose.js">
+<link rel="modulepreload" href="controls.js">
+<link rel="modulepreload" href="graphics.js">
+<link rel="modulepreload" href="news.js">
+<link rel="modulepreload" href="painter.js">
+<link rel="modulepreload" href="pieces.js">
+<link rel="modulepreload" href="redraw.js">
+<link rel="modulepreload" href="roster.js">
+<link rel="modulepreload" href="shaders.js">
+<link rel="modulepreload" href="sharpness.js">
+<link rel="stylesheet" href="map.css">
+
+<canvas id="c"></canvas>
+<nav>
+	<button type="button" data-p="0">Flat</button>
+	<button type="button" data-p="48">Angled</button>
+	<button type="button" data-p="72">3D</button>
+</nav>
+<div id="names"></div>
+<script type="module" src="players.js"></script>
+</html>
