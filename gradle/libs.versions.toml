@@ -4,6 +4,8 @@ minecraft = "26.3"
 paper-api = "26.3.build.+"
 annotations = "26.0.2-1"
 configurate = "4.2.0"
+worldguard = "7.0.20"
+realty = "2.7.0"
 junit = "5.11.4"
 checkstyle = "14.3.0"
 shadow = "9.3.1"
@@ -14,6 +16,8 @@ shadow-gradle-plugin = { module = "com.gradleup.shadow:shadow-gradle-plugin", ve
 paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper-api" }
 annotations = { module = "org.jetbrains:annotations", version.ref = "annotations" }
 configurate-yaml = { module = "org.spongepowered:configurate-yaml", version.ref = "configurate" }
+worldguard = { module = "com.sk89q.worldguard:worldguard-bukkit", version.ref = "worldguard" }
+realty = { module = "io.github.md5sha256:realty-paper-api", version.ref = "realty" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }

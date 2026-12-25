@@ -59,6 +59,16 @@ public sealed interface Shape {
         }
     }
 
+    /** A piece of land, as high as the ground is there. */
+    record Ground(@NotNull List<Corner> corners) implements Shape {
+
+        public Ground {
+            corners = List.copyOf(corners);
+            check(corners.size() >= 3, "An area needs at least 3 corners");
+            check(corners.size() <= MOST_CORNERS, "An area can have " + MOST_CORNERS + " corners");
+        }
+    }
+
     /** A round area. {@code from} and {@code to} are the heights of its floor and top, as in {@link Area}. */
     record Circle(double x, double z, double radius, double from, double to) implements Shape {
 

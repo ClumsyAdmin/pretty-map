@@ -24,7 +24,7 @@
 #       park:
 #         world: world
 #         area: [[20, 20], [80, 20], [80, 60], [20, 60]]      # corners: x, z
-#         heights: 71                  # flat, at this height
+#         heights: 71                  # flat, at this height. Without it, the area lies on the ground
 #         colour: "#2b8a3e"
 #         opacity: 0.3                 # how much the area covers, from 0 to 1
 #       town:

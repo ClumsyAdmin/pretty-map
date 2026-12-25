@@ -90,7 +90,8 @@ are `gone`, and those to `put` in. A marker has an `id` and one of these:
 
 - `point`: x, y, z
 - `line`: x, y, z of every point, one after the other
-- `area`: x, z of every corner, for the outline and then for each hole, with `heights`: from and to
+- `area`: x, z of every corner, for the outline and then for each hole, with `heights`: from and to.
+  Without `heights` it lies on the ground
 - `circle`: x, z, radius, with `heights`
 
 It may also have `label`, `detail`, `colour` and `fill` (as numbers), `opacity`, `width`, `icon`, `size`, `importance`,

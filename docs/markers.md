@@ -58,12 +58,12 @@ public void onEnable() {
 | A shop or station | `Marker.point`, with an icon |
 | The name of a place | `Marker.point(...).icon("none").size(1.8)`, with a high `importance` |
 | A railway | `Marker.line` |
-| A plot | `Marker.box`, or `Marker.area` with a height from and to |
+| A plot from the bottom of the world to the sky | `Marker.ground`, which follows the land |
+| A room, a flat or a floor | `Marker.box`, or `Marker.area` with a height from and to |
 | A town with many corners | `Marker.area`, with `hole` for what does not belong to it |
 | An area around a place | `Marker.circle` |
 
-A flat area lies at one height and does not follow hills. Give it walls (a height from and to) where the land goes up
-and down. What lies behind a building shines through faintly.
+`Marker.area` with one height is flat and does not follow hills, `Marker.ground` does. What lies behind a building shines through faintly.
 
 ## Text
 

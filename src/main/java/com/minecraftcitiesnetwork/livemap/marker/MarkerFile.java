@@ -122,6 +122,9 @@ public final class MarkerFile {
         if (from.node("area").virtual() && from.node("circle").virtual()) {
             throw new IllegalArgumentException("it needs a point, a line, an area or a circle");
         }
+        if (from.node("heights").virtual() && !from.node("area").virtual()) {
+            return Marker.ground(corners(from.node("area")));
+        }
         double[] heights = from.node("heights").isList() ? numbers(from.node("heights"), 2)
                 : new double[] {height(from), height(from)};
         if (!from.node("circle").virtual()) {

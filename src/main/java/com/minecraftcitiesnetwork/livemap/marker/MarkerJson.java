@@ -44,6 +44,11 @@ final class MarkerJson {
                 to.endArray();
                 numbers(to.name("heights"), area.from(), area.to());
             }
+            case Shape.Ground(List<Shape.Corner> corners) -> {
+                to.name("area").beginArray();
+                corners(to, corners);
+                to.endArray();
+            }
             case Shape.Circle circle -> {
                 numbers(to.name("circle"), circle.x(), circle.z(), circle.radius());
                 numbers(to.name("heights"), circle.from(), circle.to());
@@ -56,7 +61,7 @@ final class MarkerJson {
             to.name("detail").value(marker.detail());
         }
         to.name("colour").value(marker.colour());
-        if (marker.shape() instanceof Shape.Area || marker.shape() instanceof Shape.Circle) {
+        if (!(marker.shape() instanceof Shape.Point || marker.shape() instanceof Shape.Line)) {
             to.name("fill").value(marker.fill());
             number(to.name("opacity"), marker.fillOpacity());
         }

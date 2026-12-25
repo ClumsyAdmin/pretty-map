@@ -1,4 +1,5 @@
 // Turns lines, areas and circles into what the graphics chip draws: triangles, and pieces of line.
+import { layOnGround } from './marker-ground.js';
 import { triangles } from './triangles.js';
 
 /** Numbers for each corner of a triangle: place 3, colour 1, reach 4, limits 2. */
@@ -31,9 +32,13 @@ function take() {
 	return taken;
 }
 
-/** All places are counted from the middle of the world, as the graphics chip has few digits. */
-export function buildShape(marker, middle) {
-	const parts = marker.line ? lineParts(marker.line, middle) : areaParts(marker, middle);
+/**
+ * All places are counted from the middle of the world, as the graphics chip has few digits.
+ *
+ * @param groundAt tells how high the ground is at x and z, for areas that lie on it
+ */
+export function buildShape(marker, middle, groundAt) {
+	const parts = partsOf(marker, middle, groundAt);
 	const reach = reachOf(parts.lines), end = [...reach, marker.nearest ?? 0, marker.farthest ?? ANY_DISTANCE];
 	for (const corner of parts.fills) {
 		write(...corner);
@@ -47,6 +52,12 @@ export function buildShape(marker, middle) {
 		write(marker.width, ...end);
 	}
 	return { fills, lines: take(), reach };
+}
+
+function partsOf(marker, middle, groundAt) {
+	if (marker.line) return lineParts(marker.line, middle);
+	if (marker.circle || marker.heights) return areaParts(marker, middle);
+	return layOnGround(areaParts({ ...marker, heights: [0, 0] }, middle), (x, z) => groundAt(x + middle[0], z + middle[1]));
 }
 
 function lineParts(numbers, [middleX, middleZ]) {

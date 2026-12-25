@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import net.kyori.adventure.key.Key;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
@@ -61,11 +62,14 @@ class MarkerFileTest {
                     markers:
                       good: {world: world, point: [1, 2, 3]}
                       nowhere: {world: moon, point: [1, 2, 3]}
+                      land: {world: world, area: [[0, 0], [9, 0], [9, 9]]}
                       short: {world: world, point: [1, 2]}
                       nothing: {world: world}
                       grey: {world: world, point: [1, 2, 3], colour: grey}
                 """);
         Assertions.assertEquals(4, read().size());
-        Assertions.assertEquals(List.of("good"), List.copyOf(markers().keySet()));
+        Map<String, Marker> markers = markers();
+        Assertions.assertEquals(Set.of("good", "land"), markers.keySet());
+        Assertions.assertInstanceOf(Shape.Ground.class, markers.get("land").shape());
     }
 }

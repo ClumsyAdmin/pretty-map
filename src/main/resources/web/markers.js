@@ -1,4 +1,5 @@
 // Points, lines and areas on the map. Loaded once there are any.
+import { GROUND } from './city.js';
 import { book } from './marker-book.js';
 import { Card } from './marker-card.js';
 import { isShown, listLayers } from './marker-layers.js';
@@ -20,6 +21,7 @@ const card = new Card(close);
 let shownLayers = [], camera, hand, lastClick;
 
 const middle = () => view.about.middle;
+const groundAt = (x, z) => view.heightAt(x, z, GROUND);
 const shapesShown = () => shownLayers.flatMap(({ markers }) => [...markers.values()].filter(marker => marker.shape));
 const hasSomethingToSay = ({ label, detail }) => label || detail;
 
@@ -29,7 +31,7 @@ function take(changes) {
 	for (const [id, haveShapes] of changes ?? [...book.layers.keys()].map(id => [id, true])) {
 		const layer = book.layers.get(id);
 		if (!layer) painter.drop(id);
-		else if (haveShapes) painter.take(layer, middle());
+		else if (haveShapes) painter.take(layer, middle(), groundAt);
 	}
 	listLayers(book.layers.values(), showLayers);
 	showLayers();

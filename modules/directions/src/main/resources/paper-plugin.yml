@@ -1,0 +1,17 @@
+name: LiveMapDirections
+version: "${version}"
+main: com.minecraftcitiesnetwork.livemap.directions.DirectionsMap
+api-version: "26.3"
+description: Shows the stops and lines of Directions on LiveMap
+
+dependencies:
+  server:
+    LiveMap:
+      load: BEFORE
+      join-classpath: true
+    Directions:
+      load: BEFORE
+      join-classpath: false
+    WorldGuard:
+      load: BEFORE
+      join-classpath: true

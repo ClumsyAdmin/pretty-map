@@ -1,0 +1,17 @@
+name: LiveMapRealty
+version: "${version}"
+main: com.minecraftcitiesnetwork.livemap.realty.RealtyMap
+api-version: "26.3"
+description: Shows Realty's plots for sale and for rent on LiveMap
+
+dependencies:
+  server:
+    LiveMap:
+      load: BEFORE
+      join-classpath: true
+    Realty:
+      load: BEFORE
+      join-classpath: true
+    WorldGuard:
+      load: BEFORE
+      join-classpath: true

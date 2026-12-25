@@ -7,8 +7,8 @@ import org.jetbrains.annotations.NotNull;
 
 /**
  * Something on the map: a point, a line, or an area. It never changes; to change what is on the map, put another
- * marker under the same id. Make one with {@link #point}, {@link #line}, {@link #area}, {@link #box} or
- * {@link #circle}, and see {@link Builder} for what the parts mean.
+ * marker under the same id. Make one with {@link #point}, {@link #line}, {@link #area}, {@link #ground},
+ * {@link #box} or {@link #circle}, and see {@link Builder} for what the parts mean.
  */
 public record Marker(@NotNull Shape shape, @NotNull String label, @NotNull String detail, @NotNull String icon,
                      int colour, int fill, double fillOpacity, double width, double size, int importance,
@@ -50,6 +50,14 @@ public record Marker(@NotNull Shape shape, @NotNull String label, @NotNull Strin
     /** A flat area. It lies at one height, however the land goes up and down. */
     public static @NotNull Builder area(@NotNull List<Shape.Corner> corners, double height) {
         return area(corners, height, height);
+    }
+
+    /**
+     * A flat area that lies on the ground, wherever that is, and follows it up and down in steps of 8 blocks. For land
+     * that belongs to somebody from the bottom of the world to the sky.
+     */
+    public static @NotNull Builder ground(@NotNull List<Shape.Corner> corners) {
+        return new Builder(new Shape.Ground(corners));
     }
 
     /** An area with walls. */
