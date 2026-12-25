@@ -6,6 +6,7 @@ import com.minecraftcitiesnetwork.livemap.build.LiveChunks;
 import com.minecraftcitiesnetwork.livemap.build.MapArea;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -118,16 +119,16 @@ final class MemoryWatch implements LiveChunks, Listener {
     }
 
     private boolean isOther(@NotNull Loaded loaded) {
-        boolean isOther = loaded.sums == null;
-        Object[] sections = this.server.sections(loaded.chunk);
-        if (isOther) {
-            loaded.sums = new long[sections.length];
+        long[] sums;
+        try {
+            sums = Arrays.stream(this.server.sections(loaded.chunk)).mapToLong(this.server::sum).toArray();
+        } catch (IllegalStateException ex) {
+            // It is being changed right now, so it is different
+            loaded.sums = null;
+            return true;
         }
-        for (int i = 0; i < sections.length; i++) {
-            long sum = this.server.sum(sections[i]);
-            isOther |= sum != loaded.sums[i];
-            loaded.sums[i] = sum;
-        }
+        boolean isOther = !Arrays.equals(sums, loaded.sums);
+        loaded.sums = sums;
         return isOther;
     }
 
