@@ -45,6 +45,8 @@ final class MemoryWatch implements LiveChunks, Listener {
         private long[] packedSums;
         private long lastAsked;
         private long lastChange;
+        /** Whether it was different from its file when it was last looked at. */
+        private boolean wasUnsaved;
         private volatile long unloadedAt;
 
         private Loaded(@NotNull Object chunk) {
@@ -108,12 +110,17 @@ final class MemoryWatch implements LiveChunks, Listener {
             if (loaded.packed != null && now - loaded.lastAsked > KEEP_PACKED) {
                 loaded.packed = null;
             }
-            // When it is as in the file, the look at the files is enough
-            boolean isItsTurn = now - loaded.lastChange < QUIET || (place.x() + 2 * place.z() + this.round) % ROUNDS == 0;
-            if (isItsTurn && this.server.isUnsaved(loaded.chunk) && isOther(loaded)) {
+            if (now - loaded.lastChange >= QUIET && (place.x() + 2 * place.z() + this.round) % ROUNDS != 0) {
+                return;
+            }
+            // Once more after it was saved, as something may have been built just before that. From then on, it is as in
+            // the file
+            boolean isUnsaved = this.server.isUnsaved(loaded.chunk);
+            if ((isUnsaved || loaded.wasUnsaved) && isOther(loaded)) {
                 loaded.lastChange = now;
                 changed.add(place);
             }
+            loaded.wasUnsaved = isUnsaved;
         });
         return changed;
     }
