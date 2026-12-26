@@ -1,14 +1,14 @@
 // Finds out how much detail this computer can draw smoothly, and remembers it for the next visit.
-const KEY = 'detail';
+const KEY = 'sharpness';
 /**
  * From the best to the least. `blocks` is how far real blocks reach, in pieces. `cells` is how far everything coarser
  * reaches, in widths of its own pieces. `density` is how many pixels the picture has per point of the page: fewer help
  * when the graphics chip is slow at filling them, the others when it is slow at everything else.
  */
 const step = (blocks, cells, density) => ({ blocks, cells, density });
-const STEPS = [step(10, 4, 2), step(8, 4, 2), step(6.25, 4, 2), step(5, 4, 2), step(4, 4, 2), step(3.4, 4, 2), step(3, 4, 1.5),
+const STEPS = [step(10, 8, 2), step(8, 8, 2), step(6.25, 8, 2), step(5, 7, 2), step(4, 6, 2), step(4, 5, 2), step(4, 4, 2), step(3.4, 4, 2), step(3, 4, 1.5),
 	step(2.5, 4, 1.5), step(2, 4, 1.25), step(2, 4, 1), step(1.5, 3, 1), step(1.5, 2, .75), step(1, 1.5, .5)];
-const START = 4, MOST_ON_PHONES = 2;
+const START = 4, MOST_ON_PHONES = { blocks: 2, cells: 6 };
 /** Milliseconds between two looks, and the fewest frames that say anything. */
 const LOOK_EVERY = 500, FEWEST = 4;
 /** Until the first picture is complete, but no longer than this, a low frame rate says nothing. */
@@ -38,9 +38,9 @@ export class Sharpness {
 	framesPerSecond = 0;
 
 	constructor() {
-		const most = matchMedia('(pointer: coarse)').matches ? MOST_ON_PHONES : STEPS[0].blocks;
+		const { blocks: most, cells } = matchMedia('(pointer: coarse)').matches ? MOST_ON_PHONES : STEPS[0];
 		const wanted = +(new URLSearchParams(location.search).get('sharp') ?? most);
-		this.#steps = stepsFor(Math.min(wanted, most));
+		this.#steps = stepsFor(Math.min(wanted, most), cells);
 		const kept = localStorage.getItem(KEY), start = this.#steps.findIndex(({ blocks }) => blocks <= START);
 		this.#at = Math.min(this.#steps.length - 1, kept === null ? Math.max(0, start) : +kept);
 		// What was too much last time is tried again once, one step at a time
@@ -106,9 +106,10 @@ export class Sharpness {
 }
 
 /** Leaves out steps that make no difference on this screen. */
-function stepsFor(most) {
+function stepsFor(most, mostCells) {
 	const seen = new Set();
-	return STEPS.map(({ blocks, cells, density }) => step(Math.min(blocks, most), cells, Math.min(density, devicePixelRatio)))
+	return STEPS.map(({ blocks, cells, density }) =>
+		step(Math.min(blocks, most), Math.min(cells, mostCells), Math.min(density, devicePixelRatio)))
 		.filter(each => {
 			const look = Object.values(each).join(), isNew = !seen.has(look);
 			seen.add(look);
