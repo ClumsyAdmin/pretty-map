@@ -21,7 +21,7 @@ public final class BlockDefaults implements Function<String, Map<String, String>
         this.known = known;
     }
 
-    /** Main thread only. Takes a few milliseconds. */
+    /** Main thread only. Takes about a tenth of a second, so once at the start is enough. */
     public static @NotNull BlockDefaults ofServer() {
         return of(Registry.BLOCK.stream().map(BlockType::createBlockData).map(data -> data.getAsString(false)));
     }
