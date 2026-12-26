@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -60,6 +62,7 @@ public final class MapWorker implements Runnable {
 
     private final Queue<Added> added = new ConcurrentLinkedQueue<>();
     private final List<WorldDrawing> worlds = new ArrayList<>();
+    private final CountDownLatch stop = new CountDownLatch(1);
     private boolean isRedrawnAll;
     private volatile boolean isRedrawWanted;
     private volatile int left;
@@ -97,6 +100,18 @@ public final class MapWorker implements Runnable {
         this.isRedrawWanted = true;
     }
 
+    /**
+     * Ends the drawing at the next chunk, and then writes down what is only in memory. Interrupting the thread instead
+     * would shut whatever file it has open, down to the models of blocks. Any thread may call this.
+     */
+    public void stop() {
+        this.stop.countDown();
+    }
+
+    private boolean isStopped() {
+        return this.stop.getCount() == 0;
+    }
+
     /** Patches of all worlds that still have to be drawn. */
     public int left() {
         return this.left;
@@ -116,20 +131,17 @@ public final class MapWorker implements Runnable {
     public void run() {
         try {
             this.isRedrawnAll = this.shapeFiles.start(this.shapes);
-            while (!Thread.currentThread().isInterrupted()) {
+            while (!isStopped()) {
                 turn();
             }
         } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
+            // Not marked again, as that would keep the last files from being written. The thread ends here anyway
+            this.logger.log(Level.FINE, "The map was interrupted", ex);
         } catch (IOException | RuntimeException ex) {
             this.logger.log(Level.SEVERE, "The map stopped updating.", ex);
         } finally {
-            // Whatever is not written down now is only drawn once more after the next start
-            boolean wasInterrupted = Thread.interrupted();
-            saveAll();
-            if (wasInterrupted) {
-                Thread.currentThread().interrupt();
-            }
+            // The next start works out the shapes of blocks anyway, so the server need not wait for those
+            saveWorlds();
         }
     }
 
@@ -163,7 +175,7 @@ public final class MapWorker implements Runnable {
                 this.builder = null;
             }
             long due = this.worlds.stream().mapToLong(WorldDrawing::nextDue).min().orElse(Long.MAX_VALUE);
-            Thread.sleep(Math.clamp(Math.min(due, this.lastNotice + NOTICE_EVERY) - System.currentTimeMillis(), 1,
+            rest(Math.clamp(Math.min(due, this.lastNotice + NOTICE_EVERY) - System.currentTimeMillis(), 1,
                     NOTICE_EVERY));
             return;
         }
@@ -181,13 +193,18 @@ public final class MapWorker implements Runnable {
         this.lastDraw = System.currentTimeMillis();
         long took = (System.nanoTime() - start) / 1_000_000;
         int percent = Math.clamp(this.share.getAsInt(), 1, isBusy ? SHARE_WHILE_BUSY : 100);
-        Thread.sleep(took * (100 - percent) / percent);
+        rest(took * (100 - percent) / percent);
+    }
+
+    /** Ends early when the map is stopped. */
+    private void rest(long millis) throws InterruptedException {
+        this.stop.await(millis, TimeUnit.MILLISECONDS);
     }
 
     private void openAdded() {
         for (Added next = this.added.poll(); next != null; next = this.added.poll()) {
             try {
-                WorldDrawing drawing = new WorldDrawing(next.world, next.folder, next.live, this.logger);
+                WorldDrawing drawing = new WorldDrawing(next.world, next.folder, next.live, this::isStopped, this.logger);
                 if (this.isRedrawnAll) {
                     drawing.redraw();
                 }
@@ -212,6 +229,10 @@ public final class MapWorker implements Runnable {
         } catch (IOException ex) {
             this.logger.log(Level.WARNING, "Could not save the shapes of blocks. Trying again later.", ex);
         }
+        saveWorlds();
+    }
+
+    private void saveWorlds() {
         long now = System.currentTimeMillis();
         this.worlds.forEach(world -> world.save(now));
     }

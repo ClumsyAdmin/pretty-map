@@ -19,6 +19,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.IntStream;
@@ -61,6 +63,7 @@ final class WorldDrawing {
     /** The chunks that were drawn since the ledger was written, maybe with blocks that the server has not saved yet. */
     private final Journal ahead;
     private final Set<ChunkPlace> noted = new HashSet<>();
+    private final BooleanSupplier isStopped;
     private final Logger logger;
 
     private final Map<ChunkPlace, Long> lastTouched = new HashMap<>();
@@ -71,6 +74,8 @@ final class WorldDrawing {
     /** Cannot be drawn. Left alone until something in them changes. */
     private final Set<ChunkLedger.Place> broken = new HashSet<>();
     private final Set<PieceStore.Key> unsent = new HashSet<>();
+    /** Heights that pages have not heard of yet. */
+    private final List<int[]> unsentTops = new ArrayList<>();
     /** All that are on the map. */
     private final List<ChunkLedger.Place> patches;
     private int left;
@@ -81,8 +86,9 @@ final class WorldDrawing {
     private boolean isUnsaved;
     private int missed;
 
-    WorldDrawing(@NotNull MapWorld world, @NotNull Path folder, @NotNull LiveChunks live, @NotNull Logger logger)
-            throws IOException {
+    /** @param isStopped whether to leave everything as it is now, and only write it down */
+    WorldDrawing(@NotNull MapWorld world, @NotNull Path folder, @NotNull LiveChunks live,
+                 @NotNull BooleanSupplier isStopped, @NotNull Logger logger) throws IOException {
         this.world = world;
         this.area = world.area();
         this.live = live;
@@ -93,6 +99,7 @@ final class WorldDrawing {
                 this.area.steps());
         this.ledger = new ChunkLedger(folder.resolve("chunks.gz"));
         this.ahead = new Journal(folder.resolve("chunks.log"), 2);
+        this.isStopped = isStopped;
         this.logger = logger;
         this.patches = patches();
         if (!this.ledger.load()) {
@@ -130,6 +137,7 @@ final class WorldDrawing {
         this.broken.clear();
         this.views.clear();
         this.ledger.drawn().clear();
+        this.isUnsaved = true;
     }
 
     /** Patches that still have to be drawn, as of the last {@link #next}. */
@@ -178,7 +186,13 @@ final class WorldDrawing {
     /** Asks the server which chunks in its memory are different. */
     void notice(long now) {
         Collection<ChunkPlace> chunks = this.live.changed();
-        chunks.forEach(chunk -> check(chunk, now));
+        for (ChunkPlace chunk : chunks) {
+            if (this.isStopped.getAsBoolean()) {
+                // The next start finds them, as the server saves them after this
+                return;
+            }
+            check(chunk, now);
+        }
         this.views.tidy(now);
     }
 
@@ -218,6 +232,9 @@ final class WorldDrawing {
             places.add(new ChunkPlace(patch.x() * CHUNKS >> 5, patch.z() * CHUNKS >> 5));
         }
         for (ChunkPlace region : places) {
+            if (this.isStopped.getAsBoolean()) {
+                return;
+            }
             try {
                 Path file = this.regions.file(region.x(), region.z());
                 long touched = Files.exists(file) ? Files.getLastModifiedTime(file).toMillis() : 0;
@@ -245,6 +262,9 @@ final class WorldDrawing {
                     // Drawn from memory after it was saved, so the file cannot say anything new
                     || !isFirst && was < 0 && savedAt[i] < -was) {
                 continue;
+            }
+            if (this.isStopped.getAsBoolean()) {
+                return false;
             }
             try {
                 int fingerprint = ChunkReader.fingerprint(this.regions.chunk(x, z));
@@ -283,7 +303,7 @@ final class WorldDrawing {
         return around;
     }
 
-    /** Returns whether the patch is drawn now. */
+    /** Returns whether the patch is drawn now. When the map is stopped, it is not, and nothing of it is written. */
     boolean draw(@NotNull Task task, @NotNull PatchBuilder builder, @NotNull Shapes shapes) {
         ChunkLedger.Place place = task.place;
         long start = System.currentTimeMillis();
@@ -291,6 +311,9 @@ final class WorldDrawing {
         boolean isDrawn = false;
         try {
             isDrawn = drawPatch(place, built, task.isChange, builder, shapes);
+        } catch (CancellationException ex) {
+            built.forEach(chunk -> this.waiting.add(place, chunk, start, 0));
+            return false;
         } catch (RuntimeException ex) {
             this.broken.add(place);
             this.ledger.drawn().remove(place);
@@ -312,7 +335,19 @@ final class WorldDrawing {
         // Taken away, so that a view that is only half up to date is never used again
         PatchView known = isChange ? this.views.take(place) : null;
         PatchView view = known == null ? new PatchView(place.x(), place.z(), this.world.kind()) : known;
-        Patch patch = known == null ? builder.build(view, chunks::read) : builder.update(view, built, chunks::read);
+        PatchBuilder.Chunks source = (x, z) -> {
+            goOn();
+            return chunks.read(x, z);
+        };
+        Patch patch;
+        try {
+            patch = known == null ? builder.build(view, source) : builder.update(view, built, source);
+            goOn();
+        } catch (CancellationException ex) {
+            // The ledger knows these as they are now, but no patch shows them
+            chunks.changed().forEach(chunk -> wait(chunk, null, System.currentTimeMillis()));
+            throw ex;
+        }
         long now = System.currentTimeMillis();
         for (ChunkPlace chunk : chunks.changed()) {
             // With a view, only what was built is drawn: something else that is different is up next
@@ -345,6 +380,13 @@ final class WorldDrawing {
         }
     }
 
+    /** Drawing may end wherever this is called. */
+    private void goOn() {
+        if (this.isStopped.getAsBoolean()) {
+            throw new CancellationException("The map is stopped");
+        }
+    }
+
     /** Has to come before pieces are written that show something the server may still lose. */
     private void note(@NotNull Set<ChunkPlace> chunks) throws IOException {
         List<ChunkPlace> fresh = chunks.stream().filter(chunk -> !this.noted.contains(chunk)).toList();
@@ -366,26 +408,31 @@ final class WorldDrawing {
 
     /** What pages have to load again, when it is time to tell them. Otherwise null. */
     @Nullable MapWorker.Change show(long now) {
-        List<int[]> tops = List.of();
         try {
             if (this.ground.isChanged() && now >= this.lastGround + SHOW_GROUND_EVERY) {
                 this.lastGround = now;
-                GroundMap.Drawn drawn = this.ground.draw(this.store);
-                this.unsent.addAll(drawn.files());
-                tops = drawn.tops();
+                drawGround();
             }
         } catch (IOException ex) {
             this.logger.log(Level.WARNING, "Could not write the map from afar. Trying again later.", ex);
         }
-        if (tops.isEmpty() && (this.unsent.isEmpty() || now < showDue())) {
+        if (this.unsentTops.isEmpty() && (this.unsent.isEmpty() || now < showDue())) {
             return null;
         }
         MapWorker.Change change = new MapWorker.Change(this.world.id(),
-                this.unsent.stream().map(this.store::stateOf).toList(), tops, this.store.version());
+                this.unsent.stream().map(this.store::stateOf).toList(), List.copyOf(this.unsentTops),
+                this.store.version());
         this.unsent.clear();
+        this.unsentTops.clear();
         this.isChangeUnsent = false;
         this.lastShown = now;
         return change;
+    }
+
+    private void drawGround() throws IOException {
+        GroundMap.Drawn drawn = this.ground.draw(this.store);
+        this.unsent.addAll(drawn.files());
+        this.unsentTops.addAll(drawn.tops());
     }
 
     boolean isSaveDue(long now) {
@@ -399,6 +446,8 @@ final class WorldDrawing {
             return;
         }
         try {
+            // Nobody would know after a restart which of the files from afar are behind
+            drawGround();
             this.ground.save(this.folder.resolve("tops.gz"));
             this.store.save();
             // Last, so that nothing counts as drawn that is not on disk yet
