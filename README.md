@@ -4,7 +4,9 @@ A 3D web map of a Minecraft world, for Paper. One jar, no database and no other 
 
 ## Install
 
-1. Put the jar into `plugins/` and start the server once.
+PrettyMap needs Paper 26.3 and Java 25. All jars are on the [releases page](https://github.com/MCCitiesNetwork/pretty-map/releases).
+
+1. Put `prettymap-<version>.jar` into `plugins/` and start the server once.
 2. Open `plugins/PrettyMap/settings.yml`. Set the worlds with their middle and radius, and set `accept-mojang-download` to `true`. The map needs Minecraft's textures. They belong to Mojang and are not in this plugin, so your server downloads its own copy.
 3. Put the [modules](#modules) you want into `plugins/PrettyMap/modules/`, such as the one that shows players.
 4. Restart the server. The map is on port 8110 and fills up from the middle outwards.
@@ -121,4 +123,8 @@ The other columns come from each project's own documentation and files. Tell us 
 ## Limits
 
 - Heights from -64 to 319.
-- Not drawn yet: custom furniture, banners, text on signs, night.
+- Not drawn yet: banners, text on signs, night.
+
+## Libraries
+
+The jar contains Jetty, Configurate, GeAnTyRef, option and plugin-infrastructure. Their licences are in `META-INF/licenses` inside it.

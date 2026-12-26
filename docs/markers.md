@@ -14,8 +14,19 @@ pixels high, so 48 stays sharp on every screen.
 
 ## From a plugin
 
-Build the small jar to compile against with `./gradlew apiJar`, and add it as `compileOnly`. Tell the server that your
-plugin comes after PrettyMap. In `paper-plugin.yml`:
+Compile against the small jar with only the API:
+
+```kotlin
+repositories {
+    maven("https://maven.minecraftcitiesnetwork.com/releases")
+}
+
+dependencies {
+    compileOnly("com.minecraftcitiesnetwork:prettymap-api:0.1.0")
+}
+```
+
+`./gradlew apiJar` builds the same jar. Tell the server that your plugin comes after PrettyMap. In `paper-plugin.yml`:
 
 ```yaml
 dependencies:

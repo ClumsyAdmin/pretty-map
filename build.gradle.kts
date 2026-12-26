@@ -4,6 +4,7 @@ plugins {
     id("prettymap-conventions")
     id("com.gradleup.shadow")
     id("prettymap-shared-relocation")
+    id("prettymap-publish")
     alias(libs.plugins.run.paper)
 }
 
@@ -14,6 +15,36 @@ val sample: SourceSet = sourceSets.create("sample") {
 
 val modules: Configuration by configurations.creating {
     isCanBeConsumed = false
+}
+
+/** What other plugins compile against. */
+val apiJar = tasks.register<Jar>("apiJar") {
+    archiveBaseName = "prettymap-api"
+    from(sourceSets.main.get().output)
+    include("com/minecraftcitiesnetwork/prettymap/api/")
+    includeEmptyDirs = false
+}
+
+val apiSources = tasks.register<Jar>("apiSourcesJar") {
+    archiveBaseName = "prettymap-api"
+    archiveClassifier = "sources"
+    from(sourceSets.main.get().allJava)
+    include("com/minecraftcitiesnetwork/prettymap/api/")
+    includeEmptyDirs = false
+}
+
+publishing {
+    publications {
+        create<MavenPublication>("maven") {
+            artifactId = "prettymap-api"
+            artifact(apiJar)
+            artifact(apiSources)
+            pom {
+                name = "PrettyMap API"
+                description = "Puts markers of other plugins on the map of PrettyMap"
+            }
+        }
+    }
 }
 
 dependencies {
@@ -53,14 +84,6 @@ tasks {
         dependencies {
             exclude(dependency("org.slf4j:slf4j-api"))
         }
-    }
-
-    /** What other plugins compile against. */
-    register<Jar>("apiJar") {
-        archiveBaseName = "prettymap-api"
-        from(sourceSets.main.get().output)
-        include("com/minecraftcitiesnetwork/prettymap/api/")
-        includeEmptyDirs = false
     }
 
     register<Jar>("sampleJar") {

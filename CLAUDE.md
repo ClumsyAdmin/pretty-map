@@ -81,4 +81,7 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - `RegionFolder` and `ChunkNbt` use their buffers again for the next chunk, so nothing may keep a part of them.
 - `DrawingSpeed` times each step of drawing. It runs only when `PRETTYMAP_SPEED` is set as well.
 - `docs/tried-and-left-out.md` says what was measured and did not go in, and why. Look there before trying it again.
+- Release: set the version in `gradle.properties` without `-SNAPSHOT`, commit, push, and wait for `Build` on GitHub. Then publish a
+  GitHub release with the bare version as its tag, and the plugin and all modules attached. `Deploy Maven` publishes the API.
+  Afterwards open the next `-SNAPSHOT`. A new library in the jar needs its licence in `META-INF/licenses`.
 - Never commit textures, models or worlds.
