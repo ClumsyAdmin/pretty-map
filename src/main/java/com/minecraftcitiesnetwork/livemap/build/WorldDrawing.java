@@ -9,6 +9,8 @@ import com.minecraftcitiesnetwork.livemap.store.GroundMap;
 import com.minecraftcitiesnetwork.livemap.store.Journal;
 import com.minecraftcitiesnetwork.livemap.store.PieceStore;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -67,6 +69,7 @@ final class WorldDrawing {
     private final Logger logger;
 
     private final Map<ChunkPlace, Long> lastTouched = new HashMap<>();
+    private final ThreadMXBean clock = ManagementFactory.getThreadMXBean();
     private final Waiting waiting = new Waiting();
     private final Restless restless = new Restless();
     private final Views views = new Views();
@@ -307,6 +310,7 @@ final class WorldDrawing {
     boolean draw(@NotNull Task task, @NotNull PatchBuilder builder, @NotNull Shapes shapes) {
         ChunkLedger.Place place = task.place;
         long start = System.currentTimeMillis();
+        long worked = this.clock.getCurrentThreadCpuTime();
         Set<ChunkPlace> built = this.waiting.take(place);
         boolean isDrawn = false;
         try {
@@ -322,7 +326,8 @@ final class WorldDrawing {
             return false;
         }
         long now = System.currentTimeMillis();
-        this.waiting.rest(place, now, now - start);
+        // Not the time that has passed: while the server saves, a drawing mostly waits for the disk
+        this.waiting.rest(place, now, (this.clock.getCurrentThreadCpuTime() - worked) / 1_000_000);
         if (!isDrawn && task.isChange) {
             built.forEach(chunk -> this.waiting.add(place, chunk, now, TRY_AGAIN));
         }
