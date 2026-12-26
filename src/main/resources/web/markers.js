@@ -115,6 +115,7 @@ addEventListener('keydown', event => {
 view.overlay = {
 	draw(now, dt) {
 		camera = now;
+		if (!shownLayers.length) return;
 		signs.place(camera, middle(), canvas, dt);
 		painter.draw(camera, middle(), shownLayers.map(({ id }) => id), signs, card.marker);
 		card.mark();

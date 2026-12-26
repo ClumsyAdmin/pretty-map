@@ -28,7 +28,6 @@ export class Sheet {
 	constructor(gl, onLoad) {
 		this.#gl = gl;
 		this.#onLoad = onLoad;
-		this.#open();
 	}
 
 	/** An empty texture of the present height. */
@@ -64,7 +63,9 @@ export class Sheet {
 		slot.usedIn = this.#frame;
 	}
 
+	/** The texture is made when it is needed first: often all layers are switched off. */
 	use() {
+		if (!this.#texture) return this.#open();
 		this.#gl.activeTexture(this.#gl.TEXTURE0 + UNIT);
 		this.#gl.bindTexture(this.#gl.TEXTURE_2D, this.#texture);
 	}
