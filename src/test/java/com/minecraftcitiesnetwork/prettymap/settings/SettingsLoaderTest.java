@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.prettymap.settings;
 
+import com.minecraftcitiesnetwork.prettymap.web.WebAddress;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -22,7 +23,7 @@ class SettingsLoaderTest {
         PrettyMapSettings settings = new SettingsLoader(this.folder, Logger.getLogger("test")).load();
         Assertions.assertFalse(settings.acceptMojangDownload());
         Assertions.assertEquals(3000, settings.worlds().getFirst().radius());
-        Assertions.assertEquals(8110, settings.port());
+        Assertions.assertEquals(new WebAddress("0.0.0.0", 8110, null), settings.webAddress());
         Assertions.assertEquals(1, settings.resourcePacks().size());
         Assertions.assertTrue(settings.showPlayers());
         Assertions.assertTrue(settings.playerFaces());
@@ -38,6 +39,7 @@ class SettingsLoaderTest {
         logger.setFilter(message -> warnings.add(message.getMessage()) && false);
         PrettyMapSettings settings = new SettingsLoader(this.folder, logger).load();
         Assertions.assertEquals(List.of(new WorldSettings("world", null, 0, 0, 3000)), settings.worlds());
+        Assertions.assertNull(settings.webAddress().certificate());
         // Settings that came later may be missed, but nothing about worlds
         Assertions.assertTrue(warnings.stream().noneMatch(warning -> warning.contains("world")), warnings.toString());
     }

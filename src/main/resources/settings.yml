@@ -19,9 +19,14 @@ worlds:
 # The name in the browser's tab.
 title: Map
 
-# Where the map can be opened. Put your web server with https in front of it.
+# Where the map can be opened. With a web server in front of it on the same computer, use 127.0.0.1 as the address.
 address: 0.0.0.0
 port: 8110
+
+# For https without a web server in front: the files of your certificate, from the server's folder. Renewed files are
+# taken within an hour. README.md says which way suits you.
+certificate: ''
+certificate-key: ''
 
 # How much of the processor drawing may use, in percent of one core. With more than 100, up to 200, more threads read
 # the world, so the first drawing is done sooner. It stops by itself while the server is busy.

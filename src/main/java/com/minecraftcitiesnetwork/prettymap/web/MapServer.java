@@ -3,13 +3,11 @@ package com.minecraftcitiesnetwork.prettymap.web;
 import com.minecraftcitiesnetwork.prettymap.skin.FaceStore;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
 import com.minecraftcitiesnetwork.prettymap.store.Pack;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
@@ -23,6 +21,14 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.eclipse.jetty.http.HttpHeader;
+import org.eclipse.jetty.http.HttpMethod;
+import org.eclipse.jetty.http.HttpStatus;
+import org.eclipse.jetty.io.Content;
+import org.eclipse.jetty.server.Handler;
+import org.eclipse.jetty.server.Request;
+import org.eclipse.jetty.server.Response;
+import org.eclipse.jetty.util.Callback;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -47,7 +53,10 @@ public final class MapServer implements AutoCloseable {
     private static final String SHARE = "max-age=10";
     private static final int BEAT_SECONDS = 20;
 
-    private final HttpServer server;
+    private static final Duration RENEWAL = Duration.ofHours(1);
+
+    private final WebServer server;
+    /** One for each open page, waiting for news. */
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
     private final MapFiles files;
     private final Supplier<String> about;
@@ -69,11 +78,13 @@ public final class MapServer implements AutoCloseable {
     }
 
     /**
+     * Nobody can open it before {@link #moveTo}.
+     *
      * @param files   the drawn map
      * @param about   what the page has to know before anything else, as JSON
      * @param feeds   finds the news of a world by its name, which is empty when the page did not name one
      */
-    public MapServer(@NotNull InetSocketAddress address, @NotNull MapFiles files, @NotNull Supplier<String> about,
+    public MapServer(@NotNull MapFiles files, @NotNull Supplier<String> about,
                      @NotNull Function<String, LiveFeed> feeds, @NotNull FaceStore faces, @NotNull Extras extras,
                      @NotNull Logger logger) throws IOException {
         this.files = files;
@@ -82,46 +93,80 @@ public final class MapServer implements AutoCloseable {
         this.faces = faces;
         this.extras = extras;
         this.logger = logger;
-        this.server = HttpServer.create(address, 256);
-        this.server.setExecutor(this.threads);
-        this.server.createContext("/", this::answer);
-        this.server.start();
+        this.server = new WebServer(new Answers(), RENEWAL, logger);
     }
 
+    /** The port that is open, or -1. */
     public int port() {
-        return this.server.getAddress().getPort();
+        return this.server.port();
     }
 
-    private void answer(@NotNull HttpExchange exchange) throws IOException {
-        try (exchange) {
-            String path = exchange.getRequestURI().getPath();
-            exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
-            if (!exchange.getRequestMethod().equals("GET")) {
-                empty(exchange, 405);
-            } else if (path.equals("/live")) {
-                live(exchange);
-            } else if (path.equals("/map.json")) {
-                send(exchange, this.about.get().getBytes(StandardCharsets.UTF_8), "json", ASK);
-            } else if (path.equals("/markers.json")) {
-                send(exchange, this.extras.markers(world(exchange)), "gz", ASK);
-            } else if (ICON.matcher(path).matches()) {
-                icon(exchange, path.substring("/icons/".length(), path.length() - ".png".length()));
-            } else if (DATA.matcher(path).matches()) {
-                data(exchange, path.substring("/data/".length()));
-            } else if (path.startsWith("/faces/")) {
-                face(exchange, FACE.matcher(path));
-            } else {
-                page(exchange, path.equals("/") ? "/index.html" : path);
-            }
-        } catch (IOException ex) {
-            // The visitor left in the middle, which happens all the time
-            this.logger.log(Level.FINEST, "A page went away", ex);
-        } catch (RuntimeException ex) {
-            this.logger.log(Level.WARNING, "The map could not answer a request.", ex);
+    /**
+     * Opens the map at this address and closes the one before. When that fails, the one before stays.
+     *
+     * @return whether anything is different now
+     */
+    public boolean moveTo(@NotNull WebAddress address) throws IOException {
+        return this.server.moveTo(address);
+    }
+
+    /** One request and what goes back. */
+    private record Exchange(@NotNull Request request, @NotNull Response response, @NotNull Callback done) {
+
+        void set(@NotNull HttpHeader name, @NotNull String value) {
+            this.response.getHeaders().put(name, value);
+        }
+
+        @Nullable String asked(@NotNull HttpHeader name) {
+            return this.request.getHeaders().get(name);
+        }
+
+        @NotNull String query() {
+            String query = this.request.getHttpURI().getQuery();
+            return query == null ? "" : query;
         }
     }
 
-    private void page(@NotNull HttpExchange exchange, @NotNull String path) throws IOException {
+    private final class Answers extends Handler.Abstract {
+
+        @Override
+        public boolean handle(@NotNull Request request, @NotNull Response response, @NotNull Callback done) {
+            Exchange exchange = new Exchange(request, response, done);
+            try {
+                answer(exchange);
+            } catch (IOException | RuntimeException ex) {
+                MapServer.this.logger.log(Level.WARNING, "The map could not answer a request.", ex);
+                empty(exchange, HttpStatus.INTERNAL_SERVER_ERROR_500);
+            }
+            return true;
+        }
+    }
+
+    private void answer(@NotNull Exchange exchange) throws IOException {
+        String path = exchange.request.getHttpURI().getDecodedPath();
+        String method = exchange.request.getMethod();
+        exchange.response.getHeaders().put("X-Content-Type-Options", "nosniff");
+        // Whoever checks whether the map is up may ask for the headers alone. The web server leaves out the rest then
+        if (!HttpMethod.GET.is(method) && (!HttpMethod.HEAD.is(method) || path.equals("/live"))) {
+            empty(exchange, HttpStatus.METHOD_NOT_ALLOWED_405);
+        } else if (path.equals("/live")) {
+            live(exchange);
+        } else if (path.equals("/map.json")) {
+            send(exchange, this.about.get().getBytes(StandardCharsets.UTF_8), "json", ASK);
+        } else if (path.equals("/markers.json")) {
+            send(exchange, this.extras.markers(world(exchange)), "gz", ASK);
+        } else if (ICON.matcher(path).matches()) {
+            icon(exchange, path.substring("/icons/".length(), path.length() - ".png".length()));
+        } else if (DATA.matcher(path).matches()) {
+            data(exchange, path.substring("/data/".length()));
+        } else if (path.startsWith("/faces/")) {
+            face(exchange, FACE.matcher(path));
+        } else {
+            page(exchange, path.equals("/") ? "/index.html" : path);
+        }
+    }
+
+    private void page(@NotNull Exchange exchange, @NotNull String path) throws IOException {
         if (!PAGE.matcher(path).matches()) {
             empty(exchange, 404);
             return;
@@ -140,17 +185,17 @@ public final class MapServer implements AutoCloseable {
         if (isKnown(exchange, '"' + Integer.toHexString(Arrays.hashCode(content)) + '"')) {
             return;
         }
-        exchange.getResponseHeaders().set("Vary", "Accept-Encoding");
-        String accepted = exchange.getRequestHeaders().getFirst("Accept-Encoding");
+        exchange.set(HttpHeader.VARY, "Accept-Encoding");
+        String accepted = exchange.asked(HttpHeader.ACCEPT_ENCODING);
         if (accepted != null && accepted.contains("gzip")) {
-            exchange.getResponseHeaders().set("Content-Encoding", "gzip");
+            exchange.set(HttpHeader.CONTENT_ENCODING, "gzip");
         } else {
             content = Pack.unzip(content);
         }
         send(exchange, content, ending(path), path.equals("/index.html") ? ASK : SHARE);
     }
 
-    private void icon(@NotNull HttpExchange exchange, @NotNull String name) throws IOException {
+    private void icon(@NotNull Exchange exchange, @NotNull String name) {
         byte[] picture = this.extras.icon(name);
         if (picture == null) {
             empty(exchange, 404);
@@ -160,15 +205,13 @@ public final class MapServer implements AutoCloseable {
     }
 
     /** The world a page asks about, or an empty text for the first one. */
-    private static @NotNull String world(@NotNull HttpExchange exchange) {
-        String query = exchange.getRequestURI().getQuery();
-        Matcher named = WORLD.matcher(query == null ? "" : query);
+    private static @NotNull String world(@NotNull Exchange exchange) {
+        Matcher named = WORLD.matcher(exchange.query());
         return named.matches() ? named.group(1) : "";
     }
 
-    private void data(@NotNull HttpExchange exchange, @NotNull String path) throws IOException {
-        String query = exchange.getRequestURI().getQuery();
-        Matcher version = VERSION.matcher(query == null ? "" : query);
+    private void data(@NotNull Exchange exchange, @NotNull String path) throws IOException {
+        Matcher version = VERSION.matcher(exchange.query());
         boolean isNamed = version.matches();
         MapFile file = this.files.read(path, isNamed ? Long.parseLong(version.group(1)) : -1,
                 isNamed && version.group(2) != null ? Long.parseLong(version.group(2)) : -1);
@@ -182,7 +225,7 @@ public final class MapServer implements AutoCloseable {
         }
     }
 
-    private void face(@NotNull HttpExchange exchange, @NotNull Matcher path) throws IOException {
+    private void face(@NotNull Exchange exchange, @NotNull Matcher path) throws IOException {
         byte[] face = path.matches() ? this.faces.read(path.group(1)) : null;
         if (face == null) {
             empty(exchange, 404);
@@ -192,17 +235,17 @@ public final class MapServer implements AutoCloseable {
         }
     }
 
-    private static boolean isKnown(@NotNull HttpExchange exchange, @NotNull String tag) throws IOException {
-        exchange.getResponseHeaders().set("ETag", tag);
-        if (!tag.equals(exchange.getRequestHeaders().getFirst("If-None-Match"))) {
+    private static boolean isKnown(@NotNull Exchange exchange, @NotNull String tag) {
+        exchange.set(HttpHeader.ETAG, tag);
+        if (!tag.equals(exchange.asked(HttpHeader.IF_NONE_MATCH))) {
             return false;
         }
-        exchange.getResponseHeaders().set("Cache-Control", ASK);
+        exchange.set(HttpHeader.CACHE_CONTROL, ASK);
         empty(exchange, 304);
         return true;
     }
 
-    private void live(@NotNull HttpExchange exchange) throws IOException {
+    private void live(@NotNull Exchange exchange) {
         LiveFeed feed = this.feeds.apply(world(exchange));
         if (feed == null) {
             empty(exchange, 404);
@@ -213,21 +256,29 @@ public final class MapServer implements AutoCloseable {
             empty(exchange, 503);
             return;
         }
+        exchange.set(HttpHeader.CONTENT_TYPE, "text/event-stream");
+        exchange.set(HttpHeader.CACHE_CONTROL, NEVER);
+        exchange.response.getHeaders().put("X-Accel-Buffering", "no");
+        this.threads.execute(() -> tell(exchange, feed, news));
+    }
+
+    private void tell(@NotNull Exchange exchange, @NotNull LiveFeed feed, @NotNull BlockingQueue<String> news) {
         try {
-            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
-            exchange.getResponseHeaders().set("Cache-Control", "no-store");
-            exchange.getResponseHeaders().set("X-Accel-Buffering", "no");
-            exchange.sendResponseHeaders(200, 0);
-            OutputStream out = exchange.getResponseBody();
             String next = "retry: 5000\n\n";
             while (next == null || !next.equals(LiveFeed.END)) {
                 // A beat now and then shows whether the page is still there
-                out.write((next == null ? ":\n\n" : next).getBytes(StandardCharsets.UTF_8));
-                out.flush();
+                byte[] text = (next == null ? ":\n\n" : next).getBytes(StandardCharsets.UTF_8);
+                Content.Sink.write(exchange.response, false, ByteBuffer.wrap(text));
                 next = news.poll(BEAT_SECONDS, TimeUnit.SECONDS);
             }
+            exchange.done.succeeded();
+        } catch (IOException ex) {
+            // The visitor left, which happens all the time
+            this.logger.log(Level.FINEST, "A page went away", ex);
+            exchange.done.failed(ex);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
+            exchange.done.failed(ex);
         } finally {
             feed.close(news);
         }
@@ -237,21 +288,22 @@ public final class MapServer implements AutoCloseable {
         return path.substring(path.lastIndexOf('.') + 1);
     }
 
-    private static void send(@NotNull HttpExchange exchange, byte @NotNull [] content, @NotNull String ending,
-                             @NotNull String keep) throws IOException {
-        exchange.getResponseHeaders().set("Content-Type", TYPES.get(ending));
-        exchange.getResponseHeaders().set("Cache-Control", keep);
-        exchange.sendResponseHeaders(200, content.length == 0 ? -1 : content.length);
-        exchange.getResponseBody().write(content);
+    private static void send(@NotNull Exchange exchange, byte @NotNull [] content, @NotNull String ending,
+                             @NotNull String keep) {
+        exchange.set(HttpHeader.CONTENT_TYPE, TYPES.get(ending));
+        exchange.set(HttpHeader.CACHE_CONTROL, keep);
+        exchange.response.getHeaders().put(HttpHeader.CONTENT_LENGTH, content.length);
+        exchange.response.write(true, ByteBuffer.wrap(content), exchange.done);
     }
 
-    private static void empty(@NotNull HttpExchange exchange, int status) throws IOException {
-        exchange.sendResponseHeaders(status, -1);
+    private static void empty(@NotNull Exchange exchange, int status) {
+        exchange.response.setStatus(status);
+        exchange.done.succeeded();
     }
 
     @Override
     public void close() {
-        this.server.stop(0);
         this.threads.shutdownNow();
+        this.server.close();
     }
 }

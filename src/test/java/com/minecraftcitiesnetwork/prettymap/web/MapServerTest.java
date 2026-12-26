@@ -6,7 +6,6 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -49,9 +48,10 @@ class MapServerTest {
         Files.writeString(this.folder.resolve("faces/0a1b.new"), "half");
         this.faces = new FaceStore(this.folder.resolve("faces"), URI.create("http://127.0.0.1:1/"),
                 Duration.ofSeconds(1), Logger.getLogger("test"));
-        this.server = new MapServer(new InetSocketAddress("127.0.0.1", 0), this::read, () -> "{}",
+        this.server = new MapServer(this::read, () -> "{}",
                 world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, this.faces, new NoExtras(),
                 Logger.getLogger("test"));
+        this.server.moveTo(new WebAddress("127.0.0.1", 0, null));
     }
 
     private @Nullable MapFile read(@NotNull String path, long wanted, long has) throws IOException {
@@ -130,11 +130,43 @@ class MapServerTest {
     void nothingElseIsGivenOut() throws IOException, InterruptedException {
         for (String path : new String[] {"/data/chunks.gz", "/data/../secret.gz", "/data/%2e%2e/secret.gz",
                 "/../settings.yml", "/settings.yml", "/paper-plugin.yml", "/data/0/", "/web",
-                "/data/worlds/the_end/chunks.gz", "/data/worlds/../worlds/the_end/0/1_1.gz",
+                "/data/worlds/the_end/chunks.gz", "/data/worlds/the_end/0/../chunks.gz",
                 "/data/worlds/%2e%2e/0/-1_2.gz", "/live?world=other", "/data/0/9_9.gz",
                 "/faces/", "/faces/0a1c.png", "/faces/0A1B.png", "/faces/0a1b.new", "/faces/../secret.png",
                 "/faces/%2e%2e/secret.png"}) {
-            Assertions.assertEquals(404, get(path).statusCode(), path);
+            // The web server itself turns down addresses that try to climb out of a folder
+            int status = get(path).statusCode();
+            Assertions.assertTrue(status == 404 || status == 400, path + " " + status);
+        }
+    }
+
+    @Test
+    void theHeadersCanBeAskedForAlone() throws IOException, InterruptedException {
+        HttpResponse<String> answer = this.client.send(HttpRequest.newBuilder(
+                URI.create("http://127.0.0.1:" + this.server.port() + "/data/0/-1_2.gz?v=5")).HEAD().build(),
+                HttpResponse.BodyHandlers.ofString());
+        Assertions.assertEquals(200, answer.statusCode());
+        Assertions.assertEquals("5", answer.headers().firstValue("Content-Length").orElse(""));
+        Assertions.assertEquals("", answer.body());
+    }
+
+    @Test
+    void nothingCanBeSent() throws IOException, InterruptedException {
+        HttpRequest post = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + this.server.port() + "/"))
+                .POST(HttpRequest.BodyPublishers.ofString("text")).build();
+        Assertions.assertEquals(405, this.client.send(post, HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
+
+    @Test
+    void pagesThatLeaveAreForgotten() throws IOException, InterruptedException {
+        HttpResponse<InputStream> live = this.client.send(HttpRequest.newBuilder(
+                        URI.create("http://127.0.0.1:" + this.server.port() + "/live")).build(),
+                HttpResponse.BodyHandlers.ofInputStream());
+        Assertions.assertEquals(1, this.feed.pages());
+        live.body().close();
+        while (this.feed.pages() > 0) {
+            this.feed.sendPlayers("[]");
+            Thread.sleep(20);
         }
     }
 

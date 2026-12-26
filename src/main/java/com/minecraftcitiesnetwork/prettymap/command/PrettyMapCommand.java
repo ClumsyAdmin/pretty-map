@@ -87,8 +87,8 @@ public final class PrettyMapCommand {
             return "The map is not running. The server's log says why.";
         }
         MapWorker worker = map.worker();
-        return progress(worker) + " Drawn since the start: " + worker.done() + ". Open pages: " + map.pages() + ". Port: "
-                + map.port() + "."
+        return progress(worker) + " Drawn since the start: " + worker.done() + ". Open pages: " + map.pages() + ". "
+                + (map.port() < 0 ? "Nobody can open it: the server's log says why." : "Port: " + map.port() + ".")
                 + (worker.missed() == 0 ? "" : " Changes that only the saved files showed: " + worker.missed() + ".");
     }
 

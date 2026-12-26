@@ -13,6 +13,7 @@ tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJ
         "org.spongepowered",
         "io.leangen.geantyref",
         "org.yaml",
+        "org.eclipse.jetty",
     ).forEach {
         relocate(it, "$prefix.$it")
     }

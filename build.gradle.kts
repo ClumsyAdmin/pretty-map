@@ -18,6 +18,9 @@ dependencies {
     compileOnly(libs.lz4)
     testImplementation(libs.lz4)
     implementation(libs.configurate.yaml)
+    implementation(libs.jetty.server)
+    implementation(libs.jetty.http2)
+    implementation(libs.jetty.alpn)
     // compileOnly is not on the test runtime classpath; a test touching Adventure or Bukkit
     // types fails at discovery without this.
     testImplementation(libs.paper.api)
@@ -37,6 +40,10 @@ tasks {
         archiveClassifier = ""
         // Relocations live in prettymap-shared-relocation.
         mergeServiceFiles()
+        // The server brings it along, and Jetty's messages have to arrive in the server's log
+        dependencies {
+            exclude(dependency("org.slf4j:slf4j-api"))
+        }
     }
 
     /** What other plugins compile against. */

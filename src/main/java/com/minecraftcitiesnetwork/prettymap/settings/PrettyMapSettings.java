@@ -1,7 +1,10 @@
 package com.minecraftcitiesnetwork.prettymap.settings;
 
+import com.minecraftcitiesnetwork.prettymap.web.WebAddress;
+import java.nio.file.Path;
 import java.util.List;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.configurate.objectmapping.ConfigSerializable;
 import org.spongepowered.configurate.objectmapping.meta.Required;
 import org.spongepowered.configurate.objectmapping.meta.Setting;
@@ -14,6 +17,8 @@ public record PrettyMapSettings(
         @Setting("title") @Required @NotNull String title,
         @Setting("address") @Required @NotNull String address,
         @Setting("port") int port,
+        @Setting("certificate") @Nullable String certificate,
+        @Setting("certificate-key") @Nullable String certificateKey,
         @Setting("core-percent") int corePercent,
         @Setting("resource-packs") @Required @NotNull List<String> resourcePacks,
         @Setting("show-players") boolean showPlayers,
@@ -31,5 +36,15 @@ public record PrettyMapSettings(
         corePercent = corePercent <= 0 ? DEFAULT_PERCENT : Math.min(MOST_PERCENT, corePercent);
         worlds = List.copyOf(worlds);
         resourcePacks = List.copyOf(resourcePacks);
+    }
+
+    /** Where the map can be opened. Without a certificate that is plain http. */
+    public @NotNull WebAddress webAddress() {
+        // Files that are not named arrive as null from older settings
+        String chain = this.certificate == null ? "" : this.certificate.strip();
+        String key = this.certificateKey == null ? "" : this.certificateKey.strip();
+        // With only one of them https fails with a message, rather than being plain http without a word
+        return new WebAddress(this.address, this.port, chain.isEmpty() && key.isEmpty() ? null
+                : new WebAddress.Certificate(Path.of(chain), Path.of(key)));
     }
 }

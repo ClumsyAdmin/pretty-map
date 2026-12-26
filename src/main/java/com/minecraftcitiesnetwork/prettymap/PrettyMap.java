@@ -20,7 +20,6 @@ import com.minecraftcitiesnetwork.prettymap.web.LiveFeed;
 import com.minecraftcitiesnetwork.prettymap.web.MapServer;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -32,6 +31,7 @@ import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -101,8 +101,14 @@ public final class PrettyMap implements AutoCloseable {
         this.faces = new FaceStore(folder.resolveSibling("faces"), FaceStore.MOJANG, SKIN_WITHIN, logger);
         PrettyMapSettings now = settings.get();
         this.hasPlayers = now.showPlayers();
-        this.server = new MapServer(new InetSocketAddress(now.address(), now.port()), this::read, this::about,
-                this::feedFor, this.faces, extras, logger);
+        this.server = new MapServer(this::read, this::about, this::feedFor, this.faces, extras, logger);
+        try {
+            this.server.moveTo(now.webAddress());
+        } catch (IOException ex) {
+            // It can draw all the same, and be opened as soon as the settings are right
+            logger.log(Level.SEVERE, "Nobody can open the map: " + ex.getMessage()
+                    + ". Change settings.yml and use /prettymap reload.", ex);
+        }
         this.thread = Thread.ofPlatform().name("PrettyMap").priority(Thread.MIN_PRIORITY).daemon()
                 .unstarted(this.worker);
         this.thread.start();
@@ -226,8 +232,18 @@ public final class PrettyMap implements AutoCloseable {
         return this.faces;
     }
 
+    /** The port that is open, or -1. */
     public int port() {
         return this.server.port();
+    }
+
+    /**
+     * Goes by the address, port and certificate that the settings have now. When that fails, the old ones stay.
+     *
+     * @return whether anything is different now
+     */
+    public boolean moveToSettings() throws IOException {
+        return this.server.moveTo(this.settings.get().webAddress());
     }
 
     @Override

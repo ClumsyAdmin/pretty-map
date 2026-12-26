@@ -108,7 +108,9 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
                 }
                 this.map = started;
             }
-            getLogger().info("The map is open on port " + started.port() + ".");
+            if (started.port() >= 0) {
+                getLogger().info("The map is open: " + this.settings.get().webAddress() + ".");
+            }
             // The server runs this after all plugins have started, so the worlds they make are there by then
             getServer().getScheduler().runTask(this, () -> {
                 addWorlds();
@@ -166,17 +168,48 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    /** @param answer hears of the settings at once, and of the markers when they are read */
+    /** @param answer hears of the settings and the address first, and of the markers when they are read */
     private void reload(@NotNull Consumer<String> answer) {
+        // Reading files and opening a port may take long, which the server must not wait for
+        getServer().getScheduler().runTaskAsynchronously(this, () -> {
+            List<String> said = new ArrayList<>();
+            boolean isRead = readSettings(said);
+            if (!isEnabled()) {
+                return;
+            }
+            getServer().getScheduler().runTask(this, () -> {
+                said.forEach(answer);
+                if (isRead) {
+                    this.markers.readFiles(problems -> answer.accept(aboutMarkers(problems)));
+                }
+            });
+        });
+    }
+
+    /** One at a time, or an older address could win. */
+    private synchronized boolean readSettings(@NotNull List<String> said) {
         try {
             this.settings.set(this.loader.load());
         } catch (IOException ex) {
             getLogger().log(Level.WARNING, "Could not read settings.yml; keeping the old settings.", ex);
-            answer.accept("Could not read settings.yml, so the old settings and markers stay. The server's log says why.");
-            return;
+            said.add("Could not read settings.yml, so the old settings and markers stay. The server's log says why.");
+            return false;
         }
-        answer.accept("Read the settings again. Worlds, port and packs change with the next restart.");
-        this.markers.readFiles(problems -> answer.accept(aboutMarkers(problems)));
+        said.add("Read the settings again. Worlds, packs and players change with the next restart.");
+        PrettyMap running = this.map;
+        if (running == null) {
+            return true;
+        }
+        try {
+            if (running.moveToSettings()) {
+                said.add("The map is open now at " + this.settings.get().webAddress() + ".");
+            }
+        } catch (IOException ex) {
+            getLogger().log(Level.WARNING, "Could not open the map at its new address.", ex);
+            said.add("Could not open the map at " + this.settings.get().webAddress() + ": " + ex.getMessage() + ". "
+                    + (running.port() < 0 ? "Nobody can open it now." : "It stays on port " + running.port() + "."));
+        }
+        return true;
     }
 
     private static @NotNull String aboutMarkers(@Nullable List<String> problems) {

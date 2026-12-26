@@ -1,0 +1,176 @@
+package com.minecraftcitiesnetwork.prettymap.web;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.time.Duration;
+import java.util.logging.Logger;
+import javax.net.ssl.SSLContext;
+import org.eclipse.jetty.server.Handler;
+import org.eclipse.jetty.server.Request;
+import org.eclipse.jetty.server.Response;
+import org.eclipse.jetty.util.Callback;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+@Timeout(20)
+class WebServerTest {
+
+    private static final String HERE = "127.0.0.1";
+
+    @TempDir
+    private Path folder;
+    private WebServer server;
+
+    private static final class Hello extends Handler.Abstract {
+
+        @Override
+        public boolean handle(@NotNull Request request, @NotNull Response response, @NotNull Callback done) {
+            response.setStatus(request.isSecure() ? 200 : 201);
+            done.succeeded();
+            return true;
+        }
+    }
+
+    @BeforeEach
+    void start() throws IOException {
+        this.server = new WebServer(new Hello(), Duration.ofMillis(100), Logger.getLogger("test"));
+    }
+
+    @AfterEach
+    void stop() {
+        this.server.close();
+    }
+
+    private static @NotNull HttpResponse<Void> get(@NotNull String url, @Nullable SSLContext trusted)
+            throws IOException, InterruptedException {
+        HttpClient.Builder client = HttpClient.newBuilder();
+        if (trusted != null) {
+            client.sslContext(trusted);
+        }
+        try (HttpClient made = client.build()) {
+            return made.send(HttpRequest.newBuilder(URI.create(url)).build(), HttpResponse.BodyHandlers.discarding());
+        }
+    }
+
+    private int freePort() throws IOException {
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getByName(HERE))) {
+            return socket.getLocalPort();
+        }
+    }
+
+    @Test
+    void anotherPortOpensAndTheOldOneCloses() throws IOException, InterruptedException {
+        Assertions.assertEquals(-1, this.server.port());
+        int first = freePort();
+        Assertions.assertTrue(this.server.moveTo(new WebAddress(HERE, first, null)));
+        Assertions.assertFalse(this.server.moveTo(new WebAddress(HERE, first, null)));
+        int second = freePort();
+        Assertions.assertTrue(this.server.moveTo(new WebAddress(HERE, second, null)));
+        Assertions.assertEquals(second, this.server.port());
+        Assertions.assertEquals(201, get("http://127.0.0.1:" + second + "/", null).statusCode());
+        Assertions.assertThrows(IOException.class, () -> get("http://127.0.0.1:" + first + "/", null));
+    }
+
+    @Test
+    void theAddressChangesOnTheSamePort() throws IOException, InterruptedException {
+        int port = freePort();
+        this.server.moveTo(new WebAddress(HERE, port, null));
+        Assertions.assertTrue(this.server.moveTo(new WebAddress("0.0.0.0", port, null)));
+        Assertions.assertEquals(201, get("http://127.0.0.1:" + port + "/", null).statusCode());
+    }
+
+    @Test
+    void theOldAddressStaysWhenTheNewOneIsTaken() throws IOException, InterruptedException {
+        int port = freePort();
+        this.server.moveTo(new WebAddress(HERE, port, null));
+        try (ServerSocket other = new ServerSocket(0, 1, InetAddress.getByName(HERE))) {
+            Assertions.assertThrows(IOException.class,
+                    () -> this.server.moveTo(new WebAddress(HERE, other.getLocalPort(), null)));
+        }
+        // An address that this computer does not have, so the old one has to be opened again
+        Assertions.assertThrows(IOException.class, () -> this.server.moveTo(new WebAddress("192.0.2.1", port, null)));
+        Assertions.assertEquals(port, this.server.port());
+        Assertions.assertEquals(201, get("http://127.0.0.1:" + port + "/", null).statusCode());
+    }
+
+    @Test
+    void httpsComesWithHttp2AndPlainHttpIsSentThere() throws IOException, InterruptedException, GeneralSecurityException {
+        for (String kind : new String[] {"EC", "RSA", "Ed25519"}) {
+            TestCertificate certificate = TestCertificate.make(this.folder, kind);
+            int port = freePort();
+            this.server.moveTo(new WebAddress(HERE, port, certificate.write(this.folder)));
+            HttpResponse<Void> answer = get("https://127.0.0.1:" + port + "/", certificate.trusted());
+            Assertions.assertEquals(200, answer.statusCode(), kind);
+            Assertions.assertEquals(HttpClient.Version.HTTP_2, answer.version(), kind);
+            HttpResponse<Void> plain = get("http://127.0.0.1:" + port + "/a?b=1", null);
+            Assertions.assertEquals(302, plain.statusCode());
+            Assertions.assertEquals("https://127.0.0.1:" + port + "/a?b=1",
+                    plain.headers().firstValue("Location").orElse(""));
+        }
+    }
+
+    @Test
+    void aWebServerInFrontMayUseHttp2WithoutHttps() throws IOException, InterruptedException {
+        this.server.moveTo(new WebAddress(HERE, 0, null));
+        // The client asks for it with its first request, and goes on with it if the server agrees
+        HttpResponse<Void> answer = get("http://127.0.0.1:" + this.server.port() + "/", null);
+        Assertions.assertEquals(HttpClient.Version.HTTP_2, answer.version());
+    }
+
+    @Test
+    void aRenewedCertificateIsTakenByItself() throws IOException, InterruptedException, GeneralSecurityException {
+        TestCertificate old = TestCertificate.make(this.folder, "EC");
+        TestCertificate renewed = TestCertificate.make(this.folder, "EC");
+        this.server.moveTo(new WebAddress(HERE, freePort(), old.write(this.folder)));
+        String url = "https://127.0.0.1:" + this.server.port() + "/";
+        Assertions.assertEquals(200, get(url, old.trusted()).statusCode());
+        // Only half of it is there yet, so the old one has to stay
+        Files.writeString(this.folder.resolve("chain.pem"), renewed.chain());
+        Thread.sleep(400);
+        Assertions.assertEquals(200, get(url, old.trusted()).statusCode());
+        renewed.write(this.folder);
+        while (true) {
+            try {
+                Assertions.assertEquals(200, get(url, renewed.trusted()).statusCode());
+                return;
+            } catch (IOException ex) {
+                Thread.sleep(50);
+            }
+        }
+    }
+
+    @Test
+    void aCertificateThatCannotBeUsedChangesNothing()
+            throws IOException, InterruptedException, GeneralSecurityException {
+        int port = freePort();
+        this.server.moveTo(new WebAddress(HERE, port, null));
+        WebAddress.Certificate files = TestCertificate.make(this.folder, "EC").write(this.folder);
+        Files.writeString(files.key(), TestCertificate.make(this.folder, "EC").key());
+        assertFails(port, files, "is not the key of");
+        Files.writeString(files.key(), "-----BEGIN EC PRIVATE KEY-----\nAAAA\n-----END EC PRIVATE KEY-----\n");
+        assertFails(port, files, "openssl pkcs8");
+        assertFails(port, new WebAddress.Certificate(files.chain(), this.folder.resolve("none.pem")), "no file");
+        assertFails(port, new WebAddress.Certificate(files.chain(), Path.of("")), "both");
+        Assertions.assertEquals(201, get("http://127.0.0.1:" + port + "/", null).statusCode());
+    }
+
+    private void assertFails(int port, @NotNull WebAddress.Certificate files, @NotNull String why) {
+        IOException problem = Assertions.assertThrows(IOException.class,
+                () -> this.server.moveTo(new WebAddress(HERE, port, files)));
+        Assertions.assertTrue(problem.getMessage().contains(why), problem.getMessage());
+    }
+}
