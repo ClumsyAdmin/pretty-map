@@ -31,7 +31,7 @@ public final class PatchBuilder {
     public static final int BOTTOM = -64;
 
     /** Above this height nothing under a roof is drawn: about here the Nether's halls end and its solid roof begins. */
-    private static final int ROOF = 100 - BOTTOM;
+    static final int ROOF = 100 - BOTTOM;
     /** So much air below the roof makes a hall. A smaller gap in the rock does not. */
     private static final int HALL = 4;
 
@@ -40,6 +40,8 @@ public final class PatchBuilder {
     private static final int THROUGH_DOORS = 14;
     /** So many blocks away a block can make a difference: daylight, and what stands next to it. */
     static final int REACH = DAYLIGHT + 1;
+    /** Closes the way into caves, where daylight ends. */
+    static final String WALL = "minecraft:black_concrete";
     /** Beyond this share of a patch it is quicker to work it out as a whole. */
     private static final float MOST = .6f;
 
@@ -80,8 +82,7 @@ public final class PatchBuilder {
 
     public PatchBuilder(@NotNull Looks looks) {
         this.looks = looks;
-        // Closes the way into caves, where daylight ends
-        this.wall = looks.numberOf("minecraft:black_concrete");
+        this.wall = looks.numberOf(WALL);
         this.coarse = new CoarseCells(looks, this.spread);
     }
 

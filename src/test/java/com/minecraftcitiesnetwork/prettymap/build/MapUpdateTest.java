@@ -4,6 +4,7 @@ import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
 import com.minecraftcitiesnetwork.prettymap.anvil.TestWorld;
 import com.minecraftcitiesnetwork.prettymap.city.PatchBuilder;
+import com.minecraftcitiesnetwork.prettymap.city.PropWriter;
 import com.minecraftcitiesnetwork.prettymap.city.RandomWorld;
 import com.minecraftcitiesnetwork.prettymap.city.WorldKind;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
@@ -62,6 +63,8 @@ class MapUpdateTest {
     /** After reading so many more chunks, the drawing is told to stop. */
     private int stopAfter = Integer.MAX_VALUE;
     private final ReadThreads threads = new ReadThreads();
+    private final RandomProps props = new RandomProps(this.random, EDGE);
+    private PropFiles models;
     /** What is drawn of the world. Null: all of it. */
     private @Nullable Land land;
 
@@ -90,13 +93,23 @@ class MapUpdateTest {
     }
 
     private @NotNull WorldDrawing open(@NotNull String name, @NotNull LiveChunks live) throws IOException {
+        if (this.models == null) {
+            this.models = new PropFiles(this.folder);
+        }
         WorldDrawing map = new WorldDrawing(new MapWorld("test", "", this.folder.resolve("region"), new MapArea(0, 0, 250, 63),
-                WorldKind.LAND), this.folder.resolve(name), live, this.threads, () -> this.stopAfter <= 0, Logger.getLogger("test"));
+                WorldKind.LAND), this.folder.resolve(name), live, this.models, this.threads, () -> this.stopAfter <= 0, Logger.getLogger("test"));
         map.showOnly(this.land);
+        map.showLooks(new RandomWorld.KnownLooks());
+        map.showProps(name.equals("map") ? this.props : this.props.now());
         return map;
     }
 
     private void drawAll(@NotNull WorldDrawing map) throws IOException {
+        this.props.change();
+        drawNow(map);
+    }
+
+    private void drawNow(@NotNull WorldDrawing map) throws IOException {
         map.look(0);
         map.notice(0);
         for (WorldDrawing.Task task = map.next(LATER); task != null; task = map.next(LATER)) {
@@ -132,6 +145,7 @@ class MapUpdateTest {
         TestWorld.write(this.folder.resolve("region"), ++this.savedAt, this.world.all(),
                 chunk -> this.world.at(chunk.x(), chunk.z()));
         this.saved = this.world.copy();
+        this.props.save();
     }
 
     @Test
@@ -160,6 +174,7 @@ class MapUpdateTest {
                     drawAll(map);
                     show(map);
                     this.world.restore(this.saved);
+                    this.props.restore();
                     this.saved = this.world.copy();
                     map = open("map", new Memory());
                     wasKilled = true;
@@ -173,6 +188,7 @@ class MapUpdateTest {
                 compare(map, round);
             }
         }
+        Assertions.assertTrue(this.page.keySet().stream().anyMatch(key -> key.level() == PropWriter.LEVEL));
         Assertions.assertTrue(this.steps > ROUNDS, "pages mostly load only differences: " + this.steps);
     }
 
@@ -253,6 +269,7 @@ class MapUpdateTest {
             drawAll(map);
             show(map);
             this.world.restore(this.saved);
+                    this.props.restore();
             this.saved = this.world.copy();
             map = open("map", new Memory());
             drawAll(map);
@@ -269,6 +286,7 @@ class MapUpdateTest {
             for (int left = this.random.nextInt(1, 4); left > 0; left--) {
                 this.world.change(this.random.nextInt(-300, 300), this.random.nextInt(-300, 300));
             }
+            this.props.change();
             this.stopAfter = this.random.nextInt(1, 1500);
             map.look(0);
             map.notice(0);
@@ -346,7 +364,7 @@ class MapUpdateTest {
                 return true;
             }
         });
-        drawAll(fresh);
+        drawNow(fresh);
         fresh.show(LATER, change -> { });
         List<String> files = files(name);
         Assertions.assertEquals(files, files("map"), "round " + round);

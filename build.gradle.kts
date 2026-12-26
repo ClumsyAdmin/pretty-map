@@ -18,7 +18,7 @@ val modules: Configuration by configurations.creating {
 
 dependencies {
     testFixturesCompileOnly(libs.annotations)
-    listOf("players", "realty", "directions", "chunkyborder", "chestshop").forEach { modules(project(":prettymap-$it", "moduleJar")) }
+    listOf("players", "realty", "directions", "chunkyborder", "chestshop", "nexo").forEach { modules(project(":prettymap-$it", "moduleJar")) }
     "sampleCompileOnly"(libs.paper.api)
     compileOnly(libs.paper.api)
     // The server brings it along, for its own files

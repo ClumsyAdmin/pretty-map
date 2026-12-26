@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Function;
 import java.util.zip.DataFormatException;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.Inflater;
@@ -62,16 +63,25 @@ public final class RegionFolder {
 
     /** The blocks of a chunk, or null when it has not been saved yet. */
     public @Nullable List<ChunkSection> chunk(int chunkX, int chunkZ) throws IOException {
+        return read(chunkX, chunkZ, this.reader::sections);
+    }
+
+    /**
+     * Gives the unpacked data of a chunk to a reader and returns what that makes of it, or null when there is no such
+     * chunk. The reader may be asked twice, and must not keep the data.
+     */
+    <T> @Nullable T read(int chunkX, int chunkZ, @NotNull Function<ByteBuffer, T> reader) throws IOException {
         Path path = file(chunkX >> 5, chunkZ >> 5);
         if (Files.notExists(path)) {
             return null;
         }
         try (FileChannel file = FileChannel.open(path, StandardOpenOption.READ)) {
-            return chunk(file, chunkX, chunkZ);
+            return read(file, chunkX, chunkZ, reader);
         }
     }
 
-    private @Nullable List<ChunkSection> chunk(@NotNull FileChannel file, int chunkX, int chunkZ) throws IOException {
+    private <T> @Nullable T read(@NotNull FileChannel file, int chunkX, int chunkZ,
+                                 @NotNull Function<ByteBuffer, T> reader) throws IOException {
         long place = ((chunkX & 31) + (chunkZ & 31) * 32) * 4L;
         IOException last = null;
         for (int i = 0; i < TRIES; i++) {
@@ -84,7 +94,7 @@ public final class RegionFolder {
                 ByteBuffer nbt = content(file, (entry >>> 8) * (long) SECTOR, chunkX, chunkZ);
                 ByteBuffer after = read(file, place, 4);
                 if (after != null && after.getInt(0) == entry) {
-                    return nbt == null ? null : this.reader.sections(nbt);
+                    return nbt == null ? null : reader.apply(nbt);
                 }
             } catch (IOException | RuntimeException ex) {
                 // Most likely caught in the middle of being saved: look again.

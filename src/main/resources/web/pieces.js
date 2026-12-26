@@ -1,7 +1,7 @@
 // Fetches the pieces of the city that the picture needs, and keeps them on the graphics chip.
 import { free } from './free.js';
 import { discard, upload } from './graphics.js';
-import { BLOCKS, COARSEST, LAST_CELLS, nameOf, namesAbove, ROUGH, TALLEST, widthOf } from './levels.js';
+import { BLOCKS, COARSEST, LAST_CELLS, nameOf, namesAbove, PROPS, ROUGH, TALLEST, widthOf } from './levels.js';
 import { touch, wake } from './redraw.js';
 import { workers } from './workers.js';
 
@@ -238,6 +238,8 @@ export class Pieces {
 		this.#bytes -= sizeOf(piece);
 		discard(this.#gl, piece.solid);
 		discard(this.#gl, piece.clear);
+		// It may still be fading
+		piece.solid = piece.clear = null;
 	}
 
 	/** Lets go of what was not seen for a while. */
@@ -261,6 +263,20 @@ export class Pieces {
 		this.#world++;
 	}
 
+	/** Lets go of all real blocks. The next picture asks for them again, and rough ones stand in until they are here. */
+	forgetBlocks() {
+		const isBlocks = id => id.startsWith(`${BLOCKS}/`), [old, others] = [[], []];
+		for (const mesh of this.#finished) (isBlocks(mesh.id.split(' ')[1]) ? old : others).push(mesh);
+		for (const mesh of old) free(...[mesh.solid, mesh.clear].filter(Boolean));
+		this.coming -= old.length;
+		this.#finished = others;
+		for (const piece of [...this.#pieces.values()].filter(({ id }) => isBlocks(id))) {
+			this.#drop(piece);
+			this.#pieces.delete(piece.id);
+			this.#wanted.delete(piece);
+		}
+	}
+
 	/** Hands the shapes to one worker, who reads them for all. Until then, those who have to mesh real blocks wait. */
 	showShapes(shapes) {
 		for (const worker of workers) worker.postMessage({ expectShapes: true });
@@ -277,6 +293,8 @@ export class Pieces {
 		for (const file of files) {
 			this.#city.note(file);
 			const [fileLevel, fileX, fileZ] = file, level = fileLevel || BLOCKS;
+			// props.js asks for those when it draws
+			if (fileLevel === PROPS) continue;
 			this.#noteRoofs(level, fileX, fileZ);
 			for (const piece of this.#inFile(level, fileX, fileZ)) {
 				if (piece && !this.has(level, piece.x, piece.z)) {

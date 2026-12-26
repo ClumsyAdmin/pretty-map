@@ -21,7 +21,7 @@ uvec2 readFace() {
 }
 `;
 
-const FRAGMENT_START = `#version 300 es
+export const FRAGMENT_START = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2DArray;
@@ -44,7 +44,7 @@ vec3 fog(vec3 colour) {
 
 // One version of a place fades into the other through a fine grain: every point belongs to exactly one of them.
 // A piece shows those points whose grain lies between what finer pieces show already and its own amount
-const FADE = `
+export const FADE = `
 uniform float amount;
 
 float grain() {
@@ -62,10 +62,13 @@ float goneAt(vec2 cell) {   // from 0 to 64
 }
 `;
 
-const LIGHT = `
-vec3 lightOf(int side, float corner, float sky) {
-	float direction = side == 3 ? 1. : side == 2 ? .55 : side < 2 ? (side == 0 ? .66 : .78) : (side == 5 ? .9 : .72);
+export const LIGHT = `
+vec3 lightFrom(float direction, float corner, float sky) {
 	return direction * mix(.55, 1., corner) * mix(vec3(.42, .46, .55), vec3(1.04, 1.02, .98), sky);
+}
+
+vec3 lightOf(int side, float corner, float sky) {
+	return lightFrom(side == 3 ? 1. : side == 2 ? .55 : side < 2 ? (side == 0 ? .66 : .78) : (side == 5 ? .9 : .72), corner, sky);
 }
 `;
 

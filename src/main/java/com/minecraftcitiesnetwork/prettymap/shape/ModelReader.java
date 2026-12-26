@@ -13,7 +13,7 @@ import org.jetbrains.annotations.Nullable;
 /** Reads Minecraft's block models: what they are made of, turned the way the block stands. */
 final class ModelReader {
 
-    private static final String[] SIDES = {"west", "east", "down", "up", "north", "south"};
+    static final String[] SIDES = {"west", "east", "down", "up", "north", "south"};
     private static final int DEEPEST = 20;
     private static final double[] MIDDLE = {8, 8, 8};
 
@@ -56,7 +56,7 @@ final class ModelReader {
         return lookUp(textures(model), "particle");
     }
 
-    private @NotNull List<JsonObject> parents(@NotNull String id) {
+    @NotNull List<JsonObject> parents(@NotNull String id) {
         List<JsonObject> chain = new ArrayList<>();
         String next = id;
         while (next != null && !next.startsWith("builtin") && chain.size() < DEEPEST) {
@@ -70,7 +70,7 @@ final class ModelReader {
         return chain;
     }
 
-    private @NotNull JsonArray elements(@NotNull String id) {
+    @NotNull JsonArray elements(@NotNull String id) {
         for (JsonObject model : parents(id)) {
             if (model.has("elements")) {
                 return model.getAsJsonArray("elements");
@@ -79,7 +79,7 @@ final class ModelReader {
         return new JsonArray();
     }
 
-    private @NotNull Map<String, String> textures(@NotNull String id) {
+    @NotNull Map<String, String> textures(@NotNull String id) {
         Map<String, String> textures = new LinkedHashMap<>();
         for (JsonObject model : parents(id).reversed()) {
             if (model.has("textures")) {
@@ -91,7 +91,7 @@ final class ModelReader {
         return textures;
     }
 
-    private static @Nullable String lookUp(@NotNull Map<String, String> textures, @NotNull String name) {
+    static @Nullable String lookUp(@NotNull Map<String, String> textures, @NotNull String name) {
         String found = "#" + (name.startsWith("#") ? name.substring(1) : name);
         for (int i = 0; found != null && found.startsWith("#") && i < 9; i++) {
             found = textures.get(found.substring(1));
@@ -140,7 +140,7 @@ final class ModelReader {
         return out;
     }
 
-    private static void tilt(double @NotNull [] @NotNull [] corners, @NotNull JsonObject rotation) {
+    static void tilt(double @NotNull [] @NotNull [] corners, @NotNull JsonObject rotation) {
         double[] origin = rotation.has("origin") ? numbers(rotation.getAsJsonArray("origin")) : MIDDLE;
         boolean rescale = rotation.has("rescale") && rotation.get("rescale").getAsBoolean();
         for (int axis = 0; axis < 3; axis++) {
@@ -158,11 +158,11 @@ final class ModelReader {
         }
     }
 
-    private static double number(@NotNull JsonObject from, @NotNull String name) {
+    static double number(@NotNull JsonObject from, @NotNull String name) {
         return from.has(name) ? from.get(name).getAsDouble() : 0;
     }
 
-    private static double @NotNull [] numbers(@NotNull JsonArray array) {
+    static double @NotNull [] numbers(@NotNull JsonArray array) {
         double[] out = new double[array.size()];
         for (int i = 0; i < out.length; i++) {
             out[i] = array.get(i).getAsDouble();

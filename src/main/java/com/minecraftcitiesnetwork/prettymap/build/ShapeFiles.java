@@ -40,8 +40,8 @@ public final class ShapeFiles {
     }
 
     /** The kinds of block met before, in the order of their numbers. */
-    public static @NotNull List<String> known(@NotNull Path folder) throws IOException {
-        Path names = names(folder);
+    @NotNull List<String> known() throws IOException {
+        Path names = names(this.folder);
         return Files.exists(names) ? Files.readAllLines(names) : List.of();
     }
 
@@ -53,13 +53,16 @@ public final class ShapeFiles {
         return this.folder.resolve("looks.txt");
     }
 
-    /** Writes the shapes after a start. Returns whether blocks look so different that all has to be drawn anew. */
+    /** Writes the shapes after a start, or when the resource packs are others. Returns whether blocks look so different that all has to be drawn anew. */
     boolean start(@NotNull BlockShapes shapes) throws IOException {
         List<String> was = Files.exists(looks()) ? Files.readAllLines(looks()) : List.of();
         Pack.write(names(this.folder), (String.join("\n", shapes.names()) + "\n").getBytes(StandardCharsets.UTF_8));
         this.noted = shapes.count();
-        this.shapes = shapes;
-        save(shapes);
+        synchronized (this) {
+            this.shapes = shapes;
+            this.shown = 0;
+            save(shapes);
+        }
         if (was.size() < 2) {
             return true;
         }
@@ -90,8 +93,10 @@ public final class ShapeFiles {
         CRC32 sum = new CRC32();
         sum.update(json);
         sum.update(textures);
-        this.shapesFile.show(sum.getValue(), json);
-        this.texturesFile.show(sum.getValue(), textures);
+        if (sum.getValue() != this.version) {
+            this.shapesFile.show(sum.getValue(), json);
+            this.texturesFile.show(sum.getValue(), textures);
+        }
         this.version = sum.getValue();
         this.shown = count;
         this.isSaved = false;

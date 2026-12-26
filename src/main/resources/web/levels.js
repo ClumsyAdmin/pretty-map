@@ -7,6 +7,8 @@ export const LAST_CELLS = 2;
 /** The rough city: loaded first everywhere, it stands in for finer levels until they are here. */
 export const ROUGH = 3;
 export const COARSEST = 6;
+/** Not a level: the files of what stands on the real blocks lie beside those of the levels. */
+export const PROPS = 7;
 /** Nothing in the world is higher than this many blocks. */
 export const TALLEST = 384;
 

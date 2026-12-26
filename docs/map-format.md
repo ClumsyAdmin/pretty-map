@@ -1,8 +1,8 @@
 # The files of the map
 
 Everything the page loads lies in `plugins/PrettyMap/map/` as plain files packed with gzip. The files of the levels are
-always up to date there. `list.gz`, `tops.gz`, `shapes.json.gz` and `textures.gz` are up to a minute old, as the plugin
-answers for them from memory: a web server in front has to pass those four on, and everything with `from=` in its
+always up to date there. `list.gz`, `tops.gz`, `shapes.json.gz`, `textures.gz` and `props.gz` are up to a minute old,
+as the plugin answers for them from memory: a web server in front has to pass those five on, and everything with `from=` in its
 address. All numbers are little endian.
 
 ## Worlds
@@ -24,8 +24,10 @@ the settings, with the `folder` of each and its `kind`:
 | 1 | 2 blocks | 256 x 256 | a colour |
 | 2 | 4 blocks | 512 x 512 | a colour |
 | 3 to 6 | 8 to 64 blocks | 1024 to 8192 | a height and a colour for the whole column |
+| 7 | | 128 x 128 | no cells: what stands there without being a block, such as furniture |
 
-The file `<level>/<x>_<z>.gz` starts at block `x * 128 * 2^level`, and likewise for z.
+The file `<level>/<x>_<z>.gz` starts at block `x * 128 * 2^level`, and likewise for z. Level 7 lies as
+level 0 does.
 
 ## One file
 
@@ -59,6 +61,33 @@ it is a colour plus 1, with five bits each for red, green and blue. Three number
 
 Five lists of 66 x 66 bytes: the low byte of the height, its high byte, red, green, blue. Height is counted from -64;
 0 means there is nothing.
+
+## A piece of level 7
+
+Two numbers of four bytes: how many props are seen from outside, and how many stand in rooms. Then those props, first
+the ones outside. Props that nobody can see are left out.
+
+| Bytes | What |
+| --- | --- |
+| 12 | x and z from the corner of the piece, and the height above -64 between them: three floats |
+| 36 | how it is turned and sized: nine floats, where its x, y and z point to |
+| 4 | the number of its model in `props.gz` |
+| 4 | how light it is there: a float |
+
+## props.gz
+
+How props look. It is there once a world has any. `props` in `map.json` is its version, or 0.
+
+| Bytes | What |
+| --- | --- |
+| 16 | the number of models, the number of faces, the width and the height of the picture |
+| 12 for each model | its first face, how many it has, and how far it reaches from its middle: a float |
+| up to 15 | nothing, until the next 16 bytes begin |
+| 64 for each face | its four corners |
+| rest | the picture that all models share, with four bytes per dot |
+
+A corner takes 16 bytes: three times two for its place in 1/4096 of a block, three for where the face looks (127 is 1),
+three for the red, green and blue that its picture is dyed with, and two times two for its place on the picture.
 
 ## shapes.json.gz
 
@@ -113,7 +142,8 @@ eighth bit says that more follow.
 ## Files only the plugin reads
 
 - `blocks.txt`: the kinds of block by number. New ones are added at the end, before any piece uses them.
-- `chunks.gz`: how each chunk looked when it was drawn, and which patches are drawn. `ground.gz`: levels 3 and up.
+- `props.txt`: the looks of props by number, as `blocks.txt` for blocks.
+- `chunks.gz`: how each chunk looked when it was drawn, with its props, and which patches are drawn. `ground.gz`: levels 3 and up.
 - `list.log` and `chunks.log`: what changed since `list.gz` and `chunks.gz` were written. After the server was killed,
   the plugin goes on from there. It draws again what may show blocks that the server has lost.
 

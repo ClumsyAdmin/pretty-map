@@ -4,8 +4,7 @@ import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
 import com.minecraftcitiesnetwork.prettymap.anvil.TestWorld;
 import com.minecraftcitiesnetwork.prettymap.city.WorldKind;
-import com.minecraftcitiesnetwork.prettymap.shape.Assets;
-import com.minecraftcitiesnetwork.prettymap.shape.BlockShapes;
+import com.minecraftcitiesnetwork.prettymap.shape.Packs;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,6 +21,8 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
@@ -78,6 +79,8 @@ class MapWorkerTest {
         }
     }
 
+    private Packs packs;
+
     @BeforeEach
     void pack() throws IOException {
         Path pack = this.folder.resolve("pack/assets/minecraft");
@@ -98,17 +101,17 @@ class MapWorkerTest {
     private void run(@NotNull MapWorld world, @NotNull LiveChunks live, int percent, @NotNull ThrowingBody body)
             throws IOException, InterruptedException {
         Path out = this.folder.resolve("map");
-        try (Assets assets = new Assets(List.of(this.folder.resolve("pack")), Logger.getLogger("test"))) {
-            MapWorker worker = new MapWorker(new BlockShapes(assets, name -> Map.of(), ShapeFiles.known(out)),
-                    new ShapeFiles(out), () -> false, () -> percent, this::hear, this.log.logger());
-            worker.add(world, out, live, (store, ground) -> { });
-            Thread thread = Thread.ofPlatform().start(worker);
-            try {
-                body.run(worker);
-            } finally {
-                worker.stop();
-                thread.join();
-            }
+        Files.createDirectories(out);
+        this.packs = new Packs(List.of(this.folder.resolve("pack")), name -> Map.of(), Logger.getLogger("test"));
+        MapWorker worker = new MapWorker(this.packs, new ShapeFiles(out), new PropFiles(out), () -> false, () -> percent,
+                this::hear, this.log.logger());
+        worker.add(world, out, live, (store, ground) -> { });
+        Thread thread = Thread.ofPlatform().start(worker);
+        try {
+            body.run(worker);
+        } finally {
+            worker.stop();
+            thread.join();
         }
     }
 
@@ -160,6 +163,30 @@ class MapWorkerTest {
         });
         TestWorld.write(this.folder.resolve("region"), 400, "minecraft:gold_block", "minecraft:gold_block");
         run(worker -> Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS)));
+    }
+
+    @Test
+    void anotherPackIsUsedWithoutARestart() throws IOException, InterruptedException {
+        TestWorld.write(this.folder.resolve("region"), 100, "minecraft:stone", "minecraft:stone");
+        run(worker -> {
+            Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS), "the first drawing");
+            Path other = this.folder.resolve("other-pack/assets/minecraft");
+            Files.createDirectories(other.resolve("models"));
+            this.packs.add(List.of(this.folder.resolve("other-pack")));
+            Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS), "pages load the shapes again");
+            Assertions.assertEquals(1, worker.done(), "but nothing looks different");
+            // With all six sides stone fills more of its place
+            String sides = Stream.of("up", "down", "north", "south", "west", "east")
+                    .map(side -> "\"" + side + "\":{\"texture\":\"#a\"}").collect(Collectors.joining(","));
+            Files.writeString(other.resolve("models/cube.json"), "{\"textures\":{\"a\":\"none\"},\"elements\":["
+                    + "{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{" + sides + "}}]}");
+            this.packs.add(List.of(this.folder.resolve("other-pack")));
+            Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS));
+            for (int i = 0; i < 100 && worker.done() < 2; i++) {
+                Thread.sleep(50);
+            }
+            Assertions.assertEquals(2, worker.done(), "drawn anew");
+        });
     }
 
     @Test

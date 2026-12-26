@@ -1,0 +1,385 @@
+package com.minecraftcitiesnetwork.prettymap.nexo;
+
+import com.destroystokyo.paper.event.entity.EntityAddToWorldEvent;
+import com.destroystokyo.paper.event.entity.EntityRemoveFromWorldEvent;
+import com.minecraftcitiesnetwork.prettymap.PrettyMapPlugin;
+import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
+import com.nexomc.nexo.api.NexoFurniture;
+import com.nexomc.nexo.api.events.NexoItemsLoadedEvent;
+import com.nexomc.nexo.api.events.NexoMechanicsRegisteredEvent;
+import com.nexomc.nexo.api.events.furniture.NexoFurnitureBreakEvent;
+import com.nexomc.nexo.api.events.furniture.NexoFurnitureInteractEvent;
+import com.nexomc.nexo.api.events.furniture.NexoFurniturePlaceEvent;
+import com.nexomc.nexo.api.events.resourcepack.NexoPackFinishedEvent;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.logging.Level;
+import org.bukkit.Chunk;
+import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.ItemDisplay;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.event.world.WorldLoadEvent;
+import org.bukkit.event.world.WorldUnloadEvent;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.Transformation;
+import org.jetbrains.annotations.NotNull;
+
+/**
+ * The furniture of all worlds on the map, from {@link #start} until {@link #close}. Main thread only.
+ *
+ * <p>What stands in chunks that are not loaded comes from the files of the world. After that events say where something
+ * may be different, and those chunks are looked at again. Nexo does not tell of everything, such as doors that close by
+ * themselves, so all loaded chunks with furniture are looked at by turns as well.
+ */
+final class FurnitureMap implements Listener, AutoCloseable {
+
+    private static final NamespacedKey KEY = Objects.requireNonNull(NamespacedKey.fromString(SavedFurniture.KEY));
+    /** How long to work in each tick, in nanoseconds. */
+    private static final long WORK = 1_000_000;
+    /** One chunk is looked at every so many ticks, even if nothing was heard of it. */
+    private static final int TURN = 4;
+    /** What a player does to furniture may show a little later: it is looked at until so many ticks have passed. */
+    private static final int WATCH = 20;
+    /** The ticks between two looks at the same chunk. */
+    private static final int PAUSE = 5;
+    /** It may change its neighbours as well, up to so many blocks away. */
+    private static final int NEAR = 3;
+    /** The map does not wait longer than this many ticks for Nexo to read its items. */
+    private static final int PATIENCE = 1200;
+
+    private final PrettyMapPlugin plugin;
+    private final KeptPack pack;
+    private final FurnitureLooks looks;
+    private final Map<World, WorldFurniture> worlds = new HashMap<>();
+    private final Map<Spot, Watch> watched = new LinkedHashMap<>();
+    /** Chunks of which the map has to know again how they look. */
+    private final Deque<Spot> toPlace = new ArrayDeque<>();
+    /** Worlds whose files were read, but which are not wholly ready for the map. */
+    private final Set<World> almostReady = new HashSet<>();
+    private final Deque<Spot> turns = new ArrayDeque<>();
+    private BukkitTask task;
+    private int tick;
+    private boolean isNexoReady;
+
+    private record Spot(@NotNull World world, @NotNull ChunkPlace chunk) {
+    }
+
+    /** When to look at a chunk next, and when for the last time. */
+    private record Watch(int next, int last) {
+
+        @NotNull Watch and(@NotNull Watch other) {
+            return new Watch(Math.min(this.next, other.next), Math.max(this.last, other.last));
+        }
+    }
+
+    private FurnitureMap(@NotNull PrettyMapPlugin plugin, @NotNull Path folder) {
+        this.plugin = plugin;
+        this.pack = new KeptPack(folder, folder.toAbsolutePath().getParent().getParent().getParent().resolve("Nexo/pack/pack.zip"));
+        this.looks = new FurnitureLooks(plugin.getLogger());
+    }
+
+    static @NotNull FurnitureMap start(@NotNull PrettyMapPlugin plugin, @NotNull Path folder) {
+        FurnitureMap map = new FurnitureMap(plugin, folder);
+        try {
+            Path kept = map.pack.open();
+            if (kept != null) {
+                plugin.usePack("nexo", kept);
+            }
+        } catch (IOException ex) {
+            plugin.getLogger().log(Level.WARNING, "Could not read the copy of Nexo's resource pack.", ex);
+        }
+        plugin.getServer().getPluginManager().registerEvents(map, plugin);
+        // Nexo may have been faster than this module
+        map.renewPack();
+        plugin.getServer().getWorlds().forEach(map::add);
+        map.task = plugin.getServer().getScheduler().runTaskTimer(plugin, map::work, 1, 1);
+        return map;
+    }
+
+    private void add(@NotNull World world) {
+        WorldFurniture furniture = new WorldFurniture(() -> onMain(() -> readFiles(world)));
+        this.worlds.put(world, furniture);
+        this.plugin.showProps(world, furniture);
+    }
+
+    private void onMain(@NotNull Runnable work) {
+        if (this.plugin.isEnabled()) {
+            this.plugin.getServer().getScheduler().runTask(this.plugin, work);
+        }
+    }
+
+    private void readFiles(@NotNull World world) {
+        Path folder = world.getWorldPath();
+        this.plugin.getServer().getScheduler().runTaskAsynchronously(this.plugin, () -> {
+            Map<ChunkPlace, List<Piece>> saved = SavedFurniture.read(folder, this.plugin.getLogger());
+            onMain(() -> take(world, saved));
+        });
+    }
+
+    private void take(@NotNull World world, @NotNull Map<ChunkPlace, List<Piece>> saved) {
+        WorldFurniture furniture = this.worlds.get(world);
+        if (furniture == null || this.task.isCancelled()) {
+            return;
+        }
+        furniture.addSaved(saved);
+        for (Chunk chunk : world.getLoadedChunks()) {
+            look(new Spot(world, new ChunkPlace(chunk.getX(), chunk.getZ())));
+        }
+        this.almostReady.add(world);
+        placeAll(world);
+    }
+
+    private void placeAll(@NotNull World world) {
+        this.worlds.get(world).withPieces().forEach(chunk -> this.toPlace.add(new Spot(world, chunk)));
+    }
+
+    private void work() {
+        this.tick++;
+        long end = System.nanoTime() + WORK;
+        lookAtWatched(end);
+        if (this.tick % TURN == 0) {
+            lookByTurns();
+        }
+        if (!isNexoReady()) {
+            return;
+        }
+        while (!this.toPlace.isEmpty() && System.nanoTime() < end) {
+            Spot next = this.toPlace.peek();
+            WorldFurniture furniture = this.worlds.get(next.world);
+            if (furniture != null) {
+                if (!learn(furniture.pieces(next.chunk), next.world, end)) {
+                    return;
+                }
+                furniture.place(next.chunk, values -> this.looks.of(values, next.world));
+            }
+            this.toPlace.remove();
+        }
+        if (this.toPlace.isEmpty()) {
+            this.almostReady.forEach(world -> this.worlds.get(world).setReady());
+            this.almostReady.clear();
+        }
+    }
+
+    private void lookAtWatched(long end) {
+        List<Spot> due = this.watched.entrySet().stream().filter(each -> each.getValue().next <= this.tick)
+                .map(Map.Entry::getKey).toList();
+        for (Spot spot : due) {
+            if (System.nanoTime() >= end) {
+                return;
+            }
+            look(spot);
+            // Behind the others, in case there are more than can be looked at now
+            Watch done = this.watched.remove(spot);
+            if (done.last > this.tick) {
+                this.watched.put(spot, new Watch(Math.min(this.tick + PAUSE, done.last), done.last));
+            }
+        }
+    }
+
+    /** Asks how these look, as asking takes much longer than placing them. Returns whether all are known by then. */
+    private boolean learn(@NotNull List<Piece> pieces, @NotNull World world, long end) {
+        for (Piece piece : pieces) {
+            if (!this.looks.knows(piece.values())) {
+                if (System.nanoTime() >= end) {
+                    return false;
+                }
+                this.looks.of(piece.values(), world);
+            }
+        }
+        return true;
+    }
+
+    private boolean isNexoReady() {
+        if (!this.isNexoReady) {
+            // Nexo makes a new list for each question, so it is asked only now and then
+            this.isNexoReady = this.tick > PATIENCE || this.tick % PAUSE == 0 && NexoFurniture.furnitureIDs().length > 0;
+        }
+        return this.isNexoReady;
+    }
+
+    private void lookByTurns() {
+        if (this.turns.isEmpty()) {
+            this.worlds.forEach((world, furniture) ->
+                    furniture.withPieces().forEach(chunk -> this.turns.add(new Spot(world, chunk))));
+        }
+        // Most are not loaded, and passing over those costs next to nothing
+        for (int left = 256; left > 0 && !this.turns.isEmpty(); left--) {
+            if (look(this.turns.poll())) {
+                return;
+            }
+        }
+    }
+
+    /** Looks at what stands in a chunk now. Returns whether that could be done: only the server's memory counts here. */
+    private boolean look(@NotNull Spot spot) {
+        WorldFurniture furniture = this.worlds.get(spot.world);
+        if (furniture == null || !spot.world.isChunkLoaded(spot.chunk.x(), spot.chunk.z())) {
+            return false;
+        }
+        Chunk chunk = spot.world.getChunkAt(spot.chunk.x(), spot.chunk.z());
+        if (!chunk.isEntitiesLoaded()) {
+            return false;
+        }
+        List<Piece> pieces = new ArrayList<>();
+        for (Entity entity : chunk.getEntities()) {
+            if (entity instanceof ItemDisplay display && isFurniture(display)) {
+                pieces.add(piece(display));
+            }
+        }
+        if (furniture.see(spot.chunk, List.copyOf(pieces))) {
+            this.toPlace.add(spot);
+        }
+        return true;
+    }
+
+    private static boolean isFurniture(@NotNull Entity entity) {
+        return entity.getPersistentDataContainer().has(KEY);
+    }
+
+    private @NotNull Piece piece(@NotNull ItemDisplay entity) {
+        Location place = entity.getLocation();
+        Transformation own = entity.getTransformation();
+        try {
+            return new Piece(place.x(), place.y(), place.z(), place.getYaw(), place.getPitch(),
+                    new Pose(own.getTranslation(), own.getLeftRotation(), own.getScale(), own.getRightRotation()),
+                    Notes.of(entity.getPersistentDataContainer()));
+        } catch (IOException ex) {
+            throw new IllegalStateException("Could not read what is noted on furniture", ex);
+        }
+    }
+
+    /** @param near how many blocks around it may change as well */
+    private void watch(@NotNull Location place, int near, int ticks) {
+        World world = place.getWorld();
+        int x = place.getBlockX();
+        int z = place.getBlockZ();
+        for (int chunkZ = z - near >> 4; chunkZ <= z + near >> 4; chunkZ++) {
+            for (int chunkX = x - near >> 4; chunkX <= x + near >> 4; chunkX++) {
+                watch(new Spot(world, new ChunkPlace(chunkX, chunkZ)), ticks);
+            }
+        }
+    }
+
+    private void watch(@NotNull Spot spot, int ticks) {
+        if (this.worlds.containsKey(spot.world)) {
+            this.watched.merge(spot, new Watch(this.tick + 1, this.tick + ticks), Watch::and);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onAdd(@NotNull EntityAddToWorldEvent event) {
+        if (event.getEntity() instanceof ItemDisplay && isFurniture(event.getEntity())) {
+            watch(event.getEntity().getLocation(), 0, 1);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onRemove(@NotNull EntityRemoveFromWorldEvent event) {
+        // When the whole chunk goes, nobody can look at it any more, and all in it stays on the map
+        if (event.getEntity() instanceof ItemDisplay && isFurniture(event.getEntity())) {
+            watch(event.getEntity().getLocation(), 0, 1);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onEntitiesLoad(@NotNull EntitiesLoadEvent event) {
+        WorldFurniture furniture = this.worlds.get(event.getWorld());
+        ChunkPlace chunk = new ChunkPlace(event.getChunk().getX(), event.getChunk().getZ());
+        if (furniture != null && furniture.withPieces().contains(chunk)) {
+            watch(new Spot(event.getWorld(), chunk), 1);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlace(@NotNull NexoFurniturePlaceEvent event) {
+        watch(event.getBaseEntity().getLocation(), NEAR, WATCH);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBreak(@NotNull NexoFurnitureBreakEvent event) {
+        watch(event.getBaseEntity().getLocation(), NEAR, WATCH);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onInteract(@NotNull NexoFurnitureInteractEvent event) {
+        watch(event.getBaseEntity().getLocation(), NEAR, WATCH);
+    }
+
+    @EventHandler
+    public void onItems(@NotNull NexoItemsLoadedEvent event) {
+        onMain(this::readItems);
+    }
+
+    @EventHandler
+    public void onMechanics(@NotNull NexoMechanicsRegisteredEvent event) {
+        onMain(this::readItems);
+    }
+
+    private void readItems() {
+        this.looks.forget();
+        this.worlds.keySet().forEach(this::placeAll);
+    }
+
+    @EventHandler
+    public void onPack(@NotNull NexoPackFinishedEvent event) {
+        renewPack();
+    }
+
+    /** Any thread may call this. */
+    private void renewPack() {
+        if (!this.plugin.isEnabled()) {
+            return;
+        }
+        this.plugin.getServer().getScheduler().runTaskAsynchronously(this.plugin, () -> {
+            try {
+                Path file = this.pack.renew();
+                if (file != null) {
+                    onMain(() -> {
+                        if (!this.task.isCancelled()) {
+                            this.plugin.usePack("nexo", file);
+                        }
+                    });
+                }
+            } catch (IOException ex) {
+                this.plugin.getLogger().log(Level.FINE, "Nexo's resource pack cannot be read yet", ex);
+            }
+        });
+    }
+
+    /** Before the map hears of the world. */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onWorldLoad(@NotNull WorldLoadEvent event) {
+        add(event.getWorld());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onWorldUnload(@NotNull WorldUnloadEvent event) {
+        this.worlds.remove(event.getWorld());
+        this.almostReady.remove(event.getWorld());
+    }
+
+    @Override
+    public void close() {
+        this.task.cancel();
+        HandlerList.unregisterAll(this);
+        this.worlds.keySet().forEach(world -> this.plugin.showProps(world, null));
+        this.plugin.usePack("nexo", null);
+    }
+}

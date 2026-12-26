@@ -79,7 +79,7 @@ async function enter(id, place) {
 	wanted = world;
 	if (id !== city.about.id) {
 		const fetched = await city.fetch(world);
-		await takeShapes(fetched.shapes);
+		await takeShapes(fetched);
 		// Somebody may have chosen yet another one in the meantime
 		if (wanted !== world) return;
 		places.set(city.about.id, PLACE.map(key => camera[key]));
@@ -115,8 +115,9 @@ function takeBack() {
 	}
 }
 
-async function takeShapes(version) {
-	if (await city.refresh(version)) await sendShapes();
+async function takeShapes({ shapes, props }) {
+	city.about.props = props;
+	if (await city.refresh(shapes)) await sendShapes();
 }
 
 async function sendShapes() {
@@ -125,8 +126,13 @@ async function sendShapes() {
 }
 
 /** A worker has read the shapes. */
-async function showTable({ table, tints }) {
+async function showTable({ table, tints, isOther }) {
 	const [, pictures] = await city.shapes;
+	if (isOther) {
+		// With another resource pack the faces of all blocks have other numbers
+		pieces.forgetBlocks();
+		fader.clear();
+	}
 	painter.showShapes(table, tints, pictures);
 	touch();
 }
@@ -139,8 +145,8 @@ function renew(change) {
 	lastNews = lastNews.then(() => take(change, id)).catch(error => console.warn(error));
 }
 
-async function take({ shapes, files, version, tops }, id) {
-	await takeShapes(shapes);
+async function take({ shapes, props, files, version, tops }, id) {
+	await takeShapes({ shapes, props });
 	if (city.about.id !== id) return;
 	if (tops) city.changeTops(tops);
 	else await city.refreshTops();
@@ -193,7 +199,7 @@ function draw(dt, now) {
 	sharpness.count(now, pieces.coming > 0);
 	app?.drawn(camera.matrix, camera.eye);
 	window.onframe?.(camera.matrix, camera.eye, now);
-	window.stats = { fps: sharpness.framesPerSecond, sharp: sharpness.detail.blocks, faces: painter.faces, busy: pieces.coming,
+	window.stats = { fps: sharpness.framesPerSecond, sharp: sharpness.detail.blocks, faces: painter.faces, busy: pieces.coming + painter.coming,
 		near, tiles: pieces.count, bytes: pieces.measured.bytes };
 }
 
@@ -247,7 +253,7 @@ window.view = {
 	stop: () => controls.stop(),
 	heightAt: (x, z, plane) => city.heightAt(x, z, plane),
 	eye: () => camera.eye,
-	busy: () => pieces.coming,
+	busy: () => pieces.coming + painter.coming,
 	isComplete: () => pieces.isComplete,
 	faces: () => painter.faces,
 	script: () => scriptMs,

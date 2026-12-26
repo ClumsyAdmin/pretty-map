@@ -2,9 +2,13 @@ package com.minecraftcitiesnetwork.prettymap.build;
 
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
 import com.minecraftcitiesnetwork.prettymap.anvil.RegionFolder;
+import com.minecraftcitiesnetwork.prettymap.city.Looks;
 import com.minecraftcitiesnetwork.prettymap.city.Patch;
 import com.minecraftcitiesnetwork.prettymap.city.PatchBuilder;
 import com.minecraftcitiesnetwork.prettymap.city.PatchView;
+import com.minecraftcitiesnetwork.prettymap.city.Piece;
+import com.minecraftcitiesnetwork.prettymap.city.Prop;
+import com.minecraftcitiesnetwork.prettymap.city.PropWriter;
 import com.minecraftcitiesnetwork.prettymap.store.GroundMap;
 import com.minecraftcitiesnetwork.prettymap.store.Journal;
 import com.minecraftcitiesnetwork.prettymap.store.PieceStore;
@@ -87,6 +91,13 @@ final class WorldDrawing {
     /** All that are on the map. */
     private final List<ChunkLedger.Place> patches;
     private LandCut cut = LandCut.NONE;
+    private final PropFiles models;
+    private Props props = Props.NONE;
+    /** Whether nobody has looked yet what is different in all of them. */
+    private boolean arePropsNew = true;
+    private PropWriter propWriter;
+    /** Whether pages have to hear that blocks or props look different, even if nothing else changed. */
+    private boolean areLooksUnsent;
     private int left;
     private long lastSave = System.currentTimeMillis();
     private long lastShown;
@@ -96,11 +107,12 @@ final class WorldDrawing {
     private int missed;
 
     /** @param isStopped whether to leave everything as it is now, and only write it down */
-    WorldDrawing(@NotNull MapWorld world, @NotNull Path folder, @NotNull LiveChunks live,
+    WorldDrawing(@NotNull MapWorld world, @NotNull Path folder, @NotNull LiveChunks live, @NotNull PropFiles models,
                  @NotNull ReadThreads threads, @NotNull BooleanSupplier isStopped, @NotNull Logger logger) throws IOException {
         this.world = world;
         this.area = world.area();
         this.live = live;
+        this.models = models;
         this.regions = new RegionFolder(world.regions());
         this.readAhead = new ReadAhead(world.regions(), threads);
         this.folder = folder;
@@ -182,6 +194,85 @@ final class WorldDrawing {
         }
     }
 
+    /** Shows what stands in the world without being a block. Until it is ready, nothing is drawn. */
+    void showProps(@NotNull Props props) {
+        this.props = props;
+        this.arePropsNew = true;
+    }
+
+    /** Finds out where something else stands than when the patches were drawn, while the map was off or since. */
+    private void compareProps() {
+        this.arePropsNew = false;
+        // From now on only news count
+        this.props.changed();
+        Set<ChunkLedger.Place> chunks = new HashSet<>(this.ledger.withProps());
+        this.props.chunks().forEach(chunk -> chunks.add(new ChunkLedger.Place(chunk.x(), chunk.z())));
+        boolean isOther = false;
+        for (ChunkLedger.Place chunk : chunks) {
+            if (this.ledger.noteProps(chunk, numberOf(this.props.in(new ChunkPlace(chunk.x(), chunk.z()))))) {
+                ChunkLedger.Place patch = patchOf(chunk.x(), chunk.z());
+                this.ledger.drawn().remove(patch);
+                this.failed.remove(patch);
+                this.broken.remove(patch);
+                this.views.take(patch);
+                isOther = true;
+            }
+        }
+        if (isOther) {
+            // At once, so that no patch counts as drawn that shows something else
+            this.isUnsaved = true;
+            save(System.currentTimeMillis());
+        }
+    }
+
+    /** Stays the same as long as the same things stand at the same places, in whatever order they are named. */
+    private static int numberOf(@NotNull Collection<Props.Placed> props) {
+        int number = 0;
+        for (Props.Placed prop : props) {
+            int own = prop.hashCode() * 0x9e3779b9;
+            number += own ^ own >>> 15;
+        }
+        return props.isEmpty() ? 0 : number == 0 ? 1 : number;
+    }
+
+    private void noticeProps(long now) {
+        if (this.arePropsNew || !this.props.isReady()) {
+            return;
+        }
+        for (ChunkPlace chunk : this.props.changed()) {
+            int number = numberOf(this.props.in(chunk));
+            ChunkLedger.Place patch = patchOf(chunk.x(), chunk.z());
+            if (this.ledger.noteProps(new ChunkLedger.Place(chunk.x(), chunk.z()), number)) {
+                this.isUnsaved = true;
+                this.broken.remove(patch);
+                if (isShown(patch)) {
+                    this.waiting.add(patch, chunk, now, 0);
+                }
+            }
+        }
+    }
+
+    private @NotNull List<Piece> drawProps(@NotNull ChunkLedger.Place place, @NotNull PatchView view) {
+        List<Prop> all = new ArrayList<>();
+        for (int i = 0; i < CHUNKS * CHUNKS && this.ledger.cut(place) != LandCut.NOTHING; i++) {
+            for (Props.Placed prop : this.props.in(new ChunkPlace(place.x() * CHUNKS + i % CHUNKS,
+                    place.z() * CHUNKS + i / CHUNKS))) {
+                float[] turn = new float[Prop.TURN];
+                for (int k = 0; k < turn.length; k++) {
+                    turn[k] = prop.turn().get(k);
+                }
+                all.add(new Prop(this.models.numberOf(prop.model()), prop.x(), prop.y(), prop.z(), turn));
+            }
+        }
+        return this.propWriter.write(view, all);
+    }
+
+    /** Blocks or props look different from now on. */
+    void showLooks(@NotNull Looks looks) {
+        this.areLooksUnsent = this.propWriter != null;
+        this.propWriter = new PropWriter(looks);
+    }
+
     /** Whether blocks of the patch are on the map now. */
     private boolean isShown(@NotNull ChunkLedger.Place patch) {
         return this.ledger.drawn().contains(patch) && this.ledger.cut(patch) != LandCut.NOTHING;
@@ -194,6 +285,12 @@ final class WorldDrawing {
 
     /** What changed comes first, then what is nearest to the middle. Null when there is nothing to do yet. */
     @Nullable Task next(long now) {
+        if (this.arePropsNew && this.props.isReady()) {
+            compareProps();
+        }
+        if (this.arePropsNew) {
+            return null;
+        }
         List<ChunkLedger.Place> open = this.patches.stream().filter(this::isOpen).toList();
         this.left = open.size();
         ChunkLedger.Place built = this.waiting.first();
@@ -243,6 +340,7 @@ final class WorldDrawing {
 
     /** Asks the server which chunks in its memory are different. */
     void notice(long now) {
+        noticeProps(now);
         this.noticed.addAll(this.live.changed());
         // The server names each only once, so when one cannot be looked at, the others wait here for the next time
         while (!this.noticed.isEmpty()) {
@@ -436,9 +534,12 @@ final class WorldDrawing {
             this.logger.log(Level.WARNING, "Drawing the map without some chunks that cannot be read.", chunks.failure());
         }
         try {
+            List<Piece> stands = drawProps(place, view);
             shapes.noteNames();
+            this.models.noteNames();
             note(built);
             Collection<PieceStore.Key> changed = this.store.put(patch.pieces());
+            changed.addAll(this.store.put(stands));
             this.unsent.addAll(changed);
             this.isChangeUnsent |= isChange && !changed.isEmpty();
             patch.ground().forEach(ground -> this.ground.put(place.x(), place.z(), ground));
@@ -530,7 +631,7 @@ final class WorldDrawing {
         } catch (IOException ex) {
             this.logger.log(Level.WARNING, "Could not write the map from afar. Trying again later.", ex);
         }
-        if (this.unsentTops.isEmpty() && (this.unsent.isEmpty() || now < showDue())) {
+        if (!this.areLooksUnsent && this.unsentTops.isEmpty() && (this.unsent.isEmpty() || now < showDue())) {
             return;
         }
         this.lastShown = now;
@@ -540,6 +641,7 @@ final class WorldDrawing {
         this.unsent.clear();
         this.unsentTops.clear();
         this.isChangeUnsent = false;
+        this.areLooksUnsent = false;
     }
 
     private void drawGround() throws IOException {

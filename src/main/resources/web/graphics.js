@@ -83,18 +83,32 @@ export function loadTextures(gl, table, pictures) {
 	return [shapes, sheet];
 }
 
-/** The order of corners that makes two triangles of every four corners. All pieces share it. */
+/** Returns a function that gives a list for at least so many faces: the order that makes two triangles of four corners. */
+export function cornerOrder(gl) {
+	let buffer, size = 0;
+	return faces => {
+		if (faces <= size) return buffer;
+		size = faces;
+		const order = new Uint32Array(faces * 6);
+		for (let face = 0; face < faces; face++) {
+			[0, 1, 2, 2, 1, 3].forEach((corner, i) => {
+				order[face * 6 + i] = face * 4 + corner;
+			});
+		}
+		// Whoever draws with the last one keeps it alive
+		gl.deleteBuffer(buffer);
+		buffer = gl.createBuffer();
+		gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
+		gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, order, gl.STATIC_DRAW);
+		return buffer;
+	};
+}
+
+/** The order of corners for the faces of all pieces. */
 export function makeCorners(gl) {
-	const order = new Uint32Array(FACES_AT_ONCE * 6);
-	for (let face = 0; face < FACES_AT_ONCE; face++) {
-		[0, 1, 2, 2, 1, 3].forEach((corner, i) => {
-			order[face * 6 + i] = face * 4 + corner;
-		});
-	}
 	const corners = gl.createVertexArray();
 	gl.bindVertexArray(corners);
-	gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-	gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, order, gl.STATIC_DRAW);
+	cornerOrder(gl)(FACES_AT_ONCE);
 	gl.bindVertexArray(null);
 	return corners;
 }

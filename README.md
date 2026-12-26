@@ -11,7 +11,7 @@ A 3D web map of a Minecraft world, for Paper. One jar, no database and no other 
 5. Give it https, with Cloudflare, your own web server or your own certificate: [docs/https.md](docs/https.md). The map loads faster then, and Safari runs it several times slower without.
 6. Set `link` in `settings.yml` to the address of your map. `/map` then gives players a link to it.
 
-`resource-packs` takes your own packs, such as the one Nexo makes. Check that you may show their textures on a website.
+`resource-packs` takes your own packs. For Nexo, take the [module](#modules) `prettymap-nexo`, which follows its pack by itself. Check that you may show their textures on a website.
 
 ## Several worlds
 
@@ -38,10 +38,11 @@ Players on the map and everything about other plugins are modules: small jars th
 | `prettymap-directions` | Directions, WorldGuard | Stations, bus stops, and train lines, which are off at first and go straight from station to station |
 | `prettymap-chunkyborder` | Chunky, ChunkyBorder | The border of each world. Its name, colour, width and whether it is shown at first come from `map-options` in ChunkyBorder's `config.yml`. The map ends at the border, unless `show-beyond` in the module's `config.yml` is `true`. Give each world in `settings.yml` the middle and radius of its border, or there is empty sky around the land |
 | `prettymap-chestshop` | ChestShop and Treasury of [hibernia-economy](https://github.com/ParadauxIO/hibernia-economy) | Every shop with its item, prices, stock and owner, off at first. The search finds an item in all shops and lists the cheapest first. Shops that their owner has hidden from `/find` are left out |
+| `prettymap-nexo` | Nexo 1.31 | Furniture where it stands, with its colour, and lamps and doors as they are. Uses the resource pack that Nexo has made last, and changes the map when Nexo makes a new one, without a restart |
 
 Settings of a module are in `plugins/PrettyMap/modules/<name>/config.yml`, and `/prettymap reload` reads them again.
 
-A plot's new price or tenant shows within about a second. Every hour all plots are read again. A changed border shows at once too, and only the land where it was and where it is now is drawn again. All shops are read again every minute.
+A plot's new price or tenant shows within about a second. Every hour all plots are read again. A changed border shows at once too, and only the land where it was and where it is now is drawn again. All shops are read again every minute. Furniture shows in about half a second; lamps and doors that another plugin switches can take longer.
 
 Modules use [plugin-infrastructure](https://github.com/MCCitiesNetwork/plugin-infrastructure). To write one, start from a folder in `modules/`. A plugin of its own can put markers on the map as well: [docs/markers.md](docs/markers.md).
 

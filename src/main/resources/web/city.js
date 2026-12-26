@@ -1,8 +1,8 @@
 // What the server knows about the city: its place, the shapes of blocks, which files there are, and how high it is.
 import { load, loadChange } from './file.js';
+import { PROPS } from './levels.js';
 import { readAddress } from './worlds.js';
 
-const LEVELS = 7;
 /** Heights in tops.gz are halved to fit into a byte, and counted from the bottom of the world. */
 export const BOTTOM = -64;
 const SPOT_BITS = 3; // one height per 8 x 8 blocks
@@ -76,15 +76,15 @@ export class City {
 
 	/** Fetches what `show` needs to go over to another world. The shapes are the same for all, but may have grown. */
 	async fetch(world) {
-		const [{ shapes }, list, tops] = await Promise.all([json('map.json'), loadList(world), loadTops(world)]);
-		return { world, shapes, list, tops };
+		const [{ shapes, props }, list, tops] = await Promise.all([json('map.json'), loadList(world), loadTops(world)]);
+		return { world, shapes, props, list, tops };
 	}
 
 	show({ world, list, tops }) {
 		/** What the server says about the open world: where it lies, and what kind it is. */
 		this.about = { ...this.about, ...world };
 		this.tops = tops;
-		this.#pieces = Array.from({ length: LEVELS }, () => new Map());
+		this.#pieces = Array.from({ length: PROPS + 1 }, () => new Map());
 		this.#versions = new Map();
 		this.version = list.version ?? 0;
 		for (const file of filesIn(list)) this.note(file);
@@ -148,7 +148,7 @@ export class City {
 		const [about, list] = await Promise.all([json('map.json'), loadList(this.about)]);
 		const files = [...filesIn(list)].filter(([level, x, z, , version]) =>
 			this.#versions.get(`${level}/${x}_${z}`) !== version);
-		return { shapes: about.shapes, files, version: list.version };
+		return { shapes: about.shapes, props: about.props, files, version: list.version };
 	}
 
 	/** How high the roofs of a square reach, in blocks from the bottom of the world. Knows nothing of single masts. */

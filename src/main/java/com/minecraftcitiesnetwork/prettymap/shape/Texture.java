@@ -22,7 +22,13 @@ record Texture(byte @NotNull [] dots, boolean solid, boolean clear, int @NotNull
     static final int BYTES = SIZE * SIZE * 4;
     static final Texture EMPTY = new Texture(new byte[BYTES], false, false, new int[3]);
 
-    static @NotNull Texture read(byte @NotNull [] png, boolean moves) throws IOException {
+    static @NotNull Texture of(@NotNull Picture picture) {
+        boolean fits = picture.wide() == SIZE && picture.high() == SIZE;
+        return of(fits ? picture.dots() : Shrink.to(picture.dots(), picture.wide(), picture.high(), SIZE));
+    }
+
+    /** @param moves whether it holds many steps one below the other */
+    static @NotNull Picture picture(byte @NotNull [] png, boolean moves) throws IOException {
         // Straight from memory: ImageIO would otherwise write each picture to disk first
         ImageIO.setUseCache(false);
         BufferedImage image = ImageIO.read(new ByteArrayInputStream(png));
@@ -32,8 +38,7 @@ record Texture(byte @NotNull [] dots, boolean solid, boolean clear, int @NotNull
         int width = image.getWidth();
         // Pictures that move hold all their steps one below the other; the first will do
         int height = moves ? Math.min(width, image.getHeight()) : image.getHeight();
-        float[][] rgba = colours(image, width, height);
-        return of(width == SIZE && height == SIZE ? rgba : Shrink.to(rgba, width, height, SIZE));
+        return new Picture(width, height, colours(image, width, height));
     }
 
     private static @NotNull Texture of(float @NotNull [][] rgba) {

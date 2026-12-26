@@ -33,6 +33,8 @@ final class ChunkLedger {
     private final Set<Place> drawn = new HashSet<>();
     /** What was left out of patches when they were drawn, as {@link LandCut#number} has it. Whole ones are not in it. */
     private final Map<Place, Integer> cuts = new HashMap<>();
+    /** What stood in chunks when they were drawn, as a number. Those with nothing are not in it. */
+    private final Map<Place, Integer> props = new HashMap<>();
 
     ChunkLedger(@NotNull Path file) {
         this.file = file;
@@ -58,12 +60,26 @@ final class ChunkLedger {
                     region.fingerprints[i] = in.readInt();
                 }
             }
-            // Older files end here, and nothing was left out of their patches
-            for (int left = in.available() > 0 ? in.readInt() : 0; left > 0; left--) {
-                this.cuts.put(new Place(in.readInt(), in.readInt()), in.readInt());
-            }
+            // Older files end before one of these, and had nothing of the kind
+            read(in, this.cuts);
+            read(in, this.props);
         }
         return true;
+    }
+
+    private static void read(@NotNull DataInputStream in, @NotNull Map<Place, Integer> into) throws IOException {
+        for (int left = in.available() > 0 ? in.readInt() : 0; left > 0; left--) {
+            into.put(new Place(in.readInt(), in.readInt()), in.readInt());
+        }
+    }
+
+    private static void write(@NotNull DataOutputStream out, @NotNull Map<Place, Integer> from) throws IOException {
+        out.writeInt(from.size());
+        for (Map.Entry<Place, Integer> one : from.entrySet()) {
+            out.writeInt(one.getKey().x);
+            out.writeInt(one.getKey().z);
+            out.writeInt(one.getValue());
+        }
     }
 
     /** @param open patches that are drawn, but not with the latest blocks */
@@ -86,12 +102,8 @@ final class ChunkLedger {
                     out.writeInt(region.getValue().fingerprints[i]);
                 }
             }
-            out.writeInt(this.cuts.size());
-            for (Map.Entry<Place, Integer> cut : this.cuts.entrySet()) {
-                out.writeInt(cut.getKey().x);
-                out.writeInt(cut.getKey().z);
-                out.writeInt(cut.getValue());
-            }
+            write(out, this.cuts);
+            write(out, this.props);
         }
         Pack.write(this.file, Pack.zip(bytes.toByteArray()));
     }
@@ -134,6 +146,17 @@ final class ChunkLedger {
         } else {
             this.cuts.put(patch, number);
         }
+    }
+
+    /** The chunks that had something standing in them. */
+    @NotNull Set<Place> withProps() {
+        return Set.copyOf(this.props.keySet());
+    }
+
+    /** Returns whether something else stands there than before. @param number 0 for nothing */
+    boolean noteProps(@NotNull Place chunk, int number) {
+        Integer before = number == 0 ? this.props.remove(chunk) : this.props.put(chunk, number);
+        return (before == null ? 0 : before) != number;
     }
 
     @NotNull Set<Place> drawn() {

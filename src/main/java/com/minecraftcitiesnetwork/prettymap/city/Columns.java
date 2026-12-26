@@ -1,6 +1,7 @@
 package com.minecraftcitiesnetwork.prettymap.city;
 
 import java.util.Arrays;
+import java.util.function.IntPredicate;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -124,6 +125,30 @@ final class Columns {
             height = Math.max(height, end > tile.starts[Tile.column(x, z)] ? tile.runs[end - 1] : 0);
         }
         return height;
+    }
+
+    /** The kind of one cell. */
+    int at(int x, int y, int z) {
+        Tile tile = tile(x, z);
+        int column = Tile.column(x, z);
+        for (int run = tile.starts[column]; run < tile.starts[column + 1]; run += 2) {
+            if (y < tile.runs[run + 1]) {
+                return tile.runs[run];
+            }
+        }
+        return Looks.AIR;
+    }
+
+    /** The layer above the highest cell of a column that is of such a kind, or 0. */
+    int top(int x, int z, @NotNull IntPredicate kind) {
+        Tile tile = tile(x, z);
+        int column = Tile.column(x, z);
+        for (int run = tile.starts[column + 1] - 2; run >= tile.starts[column]; run -= 2) {
+            if (kind.test(tile.runs[run])) {
+                return tile.runs[run + 1];
+            }
+        }
+        return 0;
     }
 
     int bytes() {

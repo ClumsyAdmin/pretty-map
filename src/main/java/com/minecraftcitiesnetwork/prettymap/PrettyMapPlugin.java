@@ -3,6 +3,7 @@ package com.minecraftcitiesnetwork.prettymap;
 import com.minecraftcitiesnetwork.prettymap.build.LiveChunks;
 import com.minecraftcitiesnetwork.prettymap.build.Land;
 import com.minecraftcitiesnetwork.prettymap.build.MapWorld;
+import com.minecraftcitiesnetwork.prettymap.build.Props;
 import com.minecraftcitiesnetwork.prettymap.command.PrettyMapCommand;
 import com.minecraftcitiesnetwork.prettymap.marker.bukkit.MarkerService;
 import com.minecraftcitiesnetwork.prettymap.memory.BlockDefaults;
@@ -65,6 +66,9 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
     private final Set<String> shown = new HashSet<>();
     /** What modules want drawn, by the ids of worlds. Main thread only. */
     private final Map<String, Land> lands = new HashMap<>();
+    private final Map<String, Props> props = new HashMap<>();
+    /** Resource packs of modules, by the names of those. Main thread only. */
+    private final Map<String, Path> packs = new TreeMap<>();
 
     @Override
     public void onEnable() {
@@ -97,10 +101,11 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         this.defaults = BlockDefaults.ofServer();
         String minecraft = getServer().getMinecraftVersion();
-        // Downloading and reading thousands of models takes seconds, which the server must not wait for
-        getServer().getScheduler().runTaskAsynchronously(this, () -> start(minecraft));
+        // Before the map, so that it knows from the beginning what modules want
         this.modules = new Modules(this);
         this.modules.load();
+        // Downloading takes seconds, which the server must not wait for
+        getServer().getScheduler().runTaskAsynchronously(this, () -> start(minecraft));
     }
 
     private void register(@NotNull Commands registrar, @NotNull LiteralArgumentBuilder<CommandSourceStack> root) {
@@ -134,6 +139,49 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         }
     }
 
+    /**
+     * Shows what stands in a world without being a block, for a module that knows of it. Nothing of that world is drawn
+     * until {@link Props#isReady}. Main thread only.
+     *
+     * @param props null for nothing
+     */
+    public void showProps(@NotNull World world, @Nullable Props props) {
+        if (this.isStopped) {
+            return;
+        }
+        String id = Worlds.idOf(world);
+        if (props == null) {
+            this.props.remove(id);
+        } else {
+            this.props.put(id, props);
+        }
+        PrettyMap running = this.map;
+        if (running != null) {
+            running.worker().showProps(id, props);
+        }
+    }
+
+    /**
+     * Lays the resource pack of a module before those of the settings. When its content is another one, it has to be
+     * named again. The file must not change after that, so that calls for a new file. Main thread only.
+     *
+     * @param pack null for none
+     */
+    public void usePack(@NotNull String module, @Nullable Path pack) {
+        if (this.isStopped) {
+            return;
+        }
+        if (pack == null) {
+            this.packs.remove(module);
+        } else {
+            this.packs.put(module, pack);
+        }
+        PrettyMap running = this.map;
+        if (running != null) {
+            running.usePacks(List.copyOf(this.packs.values()));
+        }
+    }
+
     private void start(@NotNull String minecraft) {
         try {
             Path folder = getDataFolder().toPath();
@@ -161,6 +209,8 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
             // The server runs this after all plugins have started, so the worlds they make are there by then
             getServer().getScheduler().runTask(this, () -> {
                 this.lands.forEach(started.worker()::showOnly);
+                this.props.forEach(started.worker()::showProps);
+                started.start(List.copyOf(this.packs.values()));
                 addWorlds();
                 this.markers.readFiles(problems -> { });
                 this.missing.forEach((place, wanted) -> getLogger().severe("There is no world named " + wanted.world()

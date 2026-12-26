@@ -1,7 +1,9 @@
 package com.minecraftcitiesnetwork.prettymap.build;
 
 import com.minecraftcitiesnetwork.prettymap.city.PatchBuilder;
+import com.minecraftcitiesnetwork.prettymap.shape.Assets;
 import com.minecraftcitiesnetwork.prettymap.shape.BlockShapes;
+import com.minecraftcitiesnetwork.prettymap.shape.Packs;
 import com.minecraftcitiesnetwork.prettymap.store.GroundMap;
 import com.minecraftcitiesnetwork.prettymap.store.PieceStore;
 import java.io.IOException;
@@ -58,8 +60,11 @@ public final class MapWorker implements Runnable {
                          int version) {
     }
 
-    private final BlockShapes shapes;
+    private final Packs packs;
+    private Assets assets;
+    private BlockShapes shapes;
     private final ShapeFiles shapeFiles;
+    private final PropFiles propFiles;
     private final BooleanSupplier isServerBusy;
     private final IntSupplier share;
     private final Consumer<Change> listener;
@@ -77,6 +82,10 @@ public final class MapWorker implements Runnable {
     private final Map<String, Land> lands = new ConcurrentHashMap<>();
     /** Ids of worlds whose land is another one now. */
     private final Queue<String> landChanges = new ConcurrentLinkedQueue<>();
+    /** What modules put into worlds, by their ids. */
+    private final Map<String, Props> props = new ConcurrentHashMap<>();
+    /** Ids of worlds in which another module does so now. */
+    private final Queue<String> propChanges = new ConcurrentLinkedQueue<>();
     private final ReadThreads readers = new ReadThreads();
     private final ThreadMXBean clock = ManagementFactory.getThreadMXBean();
     private long readersWorked;
@@ -99,11 +108,12 @@ public final class MapWorker implements Runnable {
     private long lastDraw;
     private PatchBuilder builder;
 
-    public MapWorker(@NotNull BlockShapes shapes, @NotNull ShapeFiles shapeFiles,
+    public MapWorker(@NotNull Packs packs, @NotNull ShapeFiles shapeFiles, @NotNull PropFiles propFiles,
                      @NotNull BooleanSupplier isServerBusy, @NotNull IntSupplier share,
                      @NotNull Consumer<Change> listener, @NotNull Logger logger) {
-        this.shapes = shapes;
+        this.packs = packs;
         this.shapeFiles = shapeFiles;
+        this.propFiles = propFiles;
         this.isServerBusy = isServerBusy;
         this.share = share;
         this.listener = listener;
@@ -135,6 +145,20 @@ public final class MapWorker implements Runnable {
             this.lands.put(worldId, land);
         }
         this.landChanges.add(worldId);
+    }
+
+    /**
+     * Shows what stands in a world without being a block. The world may come later. Any thread may call this.
+     *
+     * @param props null for nothing
+     */
+    public void showProps(@NotNull String worldId, @Nullable Props props) {
+        if (props == null) {
+            this.props.remove(worldId);
+        } else {
+            this.props.put(worldId, props);
+        }
+        this.propChanges.add(worldId);
     }
 
     /** Draws everything anew, while the old map stays on show. */
@@ -182,7 +206,7 @@ public final class MapWorker implements Runnable {
     @Override
     public void run() {
         try {
-            this.isRedrawnAll = this.shapeFiles.start(this.shapes);
+            readPacks();
             while (!isStopped()) {
                 try {
                     turn();
@@ -201,15 +225,74 @@ public final class MapWorker implements Runnable {
             // The next start works out the shapes of blocks anyway, so the server need not wait for those
             saveWorlds();
             this.readers.close();
+            closeAssets();
+        }
+    }
+
+    /** Finds out how blocks look, and draws everything anew where that makes a difference. */
+    private void readPacks() throws IOException {
+        Assets next = this.packs.open();
+        BlockShapes read;
+        boolean isOther;
+        try {
+            read = this.packs.shapes(next, this.shapes == null ? this.shapeFiles.known() : this.shapes.names());
+            isOther = this.shapeFiles.start(read);
+            this.propFiles.start(next);
+        } catch (IOException | RuntimeException ex) {
+            next.close();
+            throw ex;
+        }
+        closeAssets();
+        this.assets = next;
+        this.shapes = read;
+        this.builder = null;
+        this.isRedrawnAll |= isOther;
+        for (WorldDrawing world : this.worlds) {
+            world.showLooks(read);
+            if (isOther) {
+                world.redraw();
+            }
+        }
+        if (isOther) {
+            // At once: the next start would not know that patches still have to be drawn
+            saveWorlds();
+        }
+    }
+
+    private void closeAssets() {
+        try {
+            if (this.assets != null) {
+                this.assets.close();
+            }
+        } catch (IOException ex) {
+            this.logger.log(Level.WARNING, "Could not close a resource pack.", ex);
+        }
+    }
+
+    private void readPacksAgain() {
+        try {
+            readPacks();
+        } catch (IOException | RuntimeException ex) {
+            this.logger.log(Level.WARNING, "Could not read the new resource pack. Drawing with the old one.", ex);
         }
     }
 
     private void turn() throws InterruptedException {
+        if (this.packs.isOther()) {
+            readPacksAgain();
+        }
         openAdded();
         for (String id = this.landChanges.poll(); id != null; id = this.landChanges.poll()) {
             for (WorldDrawing world : this.worlds) {
                 if (world.id().equals(id)) {
                     world.showOnly(this.lands.get(id));
+                }
+            }
+        }
+        for (String id = this.propChanges.poll(); id != null; id = this.propChanges.poll()) {
+            for (WorldDrawing world : this.worlds) {
+                if (world.id().equals(id)) {
+                    world.showProps(this.props.getOrDefault(id, Props.NONE));
                 }
             }
         }
@@ -295,12 +378,15 @@ public final class MapWorker implements Runnable {
     private void openAdded() {
         for (Added next = this.added.poll(); next != null; next = this.added.poll()) {
             try {
-                WorldDrawing drawing = new WorldDrawing(next.world, next.folder, next.live, this.readers,
-                        this::isStopped, this.logger);
+                WorldDrawing drawing = new WorldDrawing(next.world, next.folder, next.live, this.propFiles,
+                        this.readers, this::isStopped, this.logger);
+                drawing.showLooks(this.shapes);
+                drawing.showProps(this.props.getOrDefault(next.world.id(), Props.NONE));
                 // Also when all of it is drawn, as that may have been otherwise before
                 drawing.showOnly(this.lands.get(next.world.id()));
                 if (this.isRedrawnAll) {
                     drawing.redraw();
+                    drawing.save(System.currentTimeMillis());
                 }
                 this.worlds.add(drawing);
                 next.whenOpen.accept(drawing.store(), drawing.ground());

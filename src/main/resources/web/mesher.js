@@ -1,5 +1,5 @@
 // Runs beside the page: fetches one file of the map and turns its four pieces into faces for the graphics chip.
-import { BlockShapes, ShapeTables } from './block-shapes.js';
+import { BlockShapes, goesOn, ShapeTables } from './block-shapes.js';
 import { load, loadChange } from './file.js';
 import { free } from './free.js';
 import { meshBlocks } from './mesh-blocks.js';
@@ -10,6 +10,8 @@ import { tableOf } from './quad-table.js';
 const HEAD = 16;
 /** What is known about blocks, or a promise of it. */
 let shapes, showShapes;
+/** Those that this worker has read last. */
+let read;
 expectShapes();
 
 /**
@@ -24,7 +26,8 @@ onmessage = async ({ data: message }) => {
 	if (message.shapes) {
 		const about = JSON.parse(new TextDecoder().decode(message.shapes));
 		const tables = new ShapeTables(about), table = tableOf(about.quads);
-		postMessage({ tables: { ...tables }, table, tints: about.tints }, [table.buffer]);
+		postMessage({ tables: { ...tables }, table, tints: about.tints, isOther: !!read && !goesOn(read, tables) }, [table.buffer]);
+		read = tables;
 		learn(tables);
 		return;
 	}

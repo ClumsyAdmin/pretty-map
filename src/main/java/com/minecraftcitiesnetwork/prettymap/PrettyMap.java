@@ -7,10 +7,10 @@ import com.minecraftcitiesnetwork.prettymap.build.LiveChunks;
 import com.minecraftcitiesnetwork.prettymap.build.MapArea;
 import com.minecraftcitiesnetwork.prettymap.build.MapWorker;
 import com.minecraftcitiesnetwork.prettymap.build.MapWorld;
+import com.minecraftcitiesnetwork.prettymap.build.PropFiles;
 import com.minecraftcitiesnetwork.prettymap.build.ShapeFiles;
 import com.minecraftcitiesnetwork.prettymap.settings.PrettyMapSettings;
-import com.minecraftcitiesnetwork.prettymap.shape.Assets;
-import com.minecraftcitiesnetwork.prettymap.shape.BlockShapes;
+import com.minecraftcitiesnetwork.prettymap.shape.Packs;
 import com.minecraftcitiesnetwork.prettymap.store.GroundMap;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
 import com.minecraftcitiesnetwork.prettymap.store.MapFolders;
@@ -45,7 +45,7 @@ public final class PrettyMap implements AutoCloseable {
     private static final long STOP_WITHIN = 20_000;
     /** Pages load the heights anew rather than hear of more changes than this. */
     private static final int MOST_TOPS = 1000;
-    private static final Pattern PIECE = Pattern.compile("([0-6])/(-?\\d{1,7})_(-?\\d{1,7})\\.gz");
+    private static final Pattern PIECE = Pattern.compile("([0-7])/(-?\\d{1,7})_(-?\\d{1,7})\\.gz");
 
     /**
      * @param path   where its map lies in the folder
@@ -62,8 +62,9 @@ public final class PrettyMap implements AutoCloseable {
     private final AtomicReference<PrettyMapSettings> settings;
     private final Path folder;
     private final MapFolders folders;
-    private final Assets assets;
+    private final Packs packs;
     private final ShapeFiles shapes;
+    private final PropFiles props;
     private final MapWorker worker;
     private final Thread thread;
     private final MapServer server;
@@ -83,7 +84,7 @@ public final class PrettyMap implements AutoCloseable {
                                @NotNull BooleanSupplier isServerBusy, @NotNull People people) {
     }
 
-    /** Starts without any world. {@link #add} brings them in. */
+    /** Opens the pages. {@link #start} has to follow before anything is drawn, and {@link #add} brings worlds in. */
     public PrettyMap(@NotNull AtomicReference<PrettyMapSettings> settings, @NotNull Path folder,
                    @NotNull Surroundings around, @NotNull MapServer.Extras extras, @NotNull Logger logger) throws IOException {
         this.settings = settings;
@@ -91,11 +92,10 @@ public final class PrettyMap implements AutoCloseable {
         this.logger = logger;
         Files.createDirectories(folder);
         this.folders = new MapFolders(folder);
-        this.assets = new Assets(around.packs(), logger);
+        this.packs = new Packs(around.packs(), around.defaults(), logger);
         this.shapes = new ShapeFiles(folder);
-        this.worker = new MapWorker(
-                new BlockShapes(this.assets, around.defaults(), ShapeFiles.known(folder)), this.shapes,
-                around.isServerBusy(), () -> settings.get().corePercent(), this::tell, logger);
+        this.props = new PropFiles(folder);
+        this.worker = new MapWorker(this.packs, this.shapes, this.props, around.isServerBusy(), () -> settings.get().corePercent(), this::tell, logger);
         this.people = around.people();
         PrettyMapSettings now = settings.get();
         this.server = new MapServer(this::read, this::about, this::feedFor, this.people, extras, logger);
@@ -108,7 +108,21 @@ public final class PrettyMap implements AutoCloseable {
         }
         this.thread = Thread.ofPlatform().name("PrettyMap").priority(Thread.MIN_PRIORITY).daemon()
                 .unstarted(this.worker);
+    }
+
+    /**
+     * Starts drawing.
+     *
+     * @param packs resource packs that lie before those of the settings
+     */
+    public void start(@NotNull List<Path> packs) {
+        this.packs.add(packs);
         this.thread.start();
+    }
+
+    /** Goes by other resource packs before those of the settings from now on, or by new content of the same ones. */
+    public void usePacks(@NotNull List<Path> packs) {
+        this.packs.add(packs);
     }
 
     /**
@@ -133,6 +147,9 @@ public final class PrettyMap implements AutoCloseable {
     private @Nullable MapFile read(@NotNull String path, long wanted, long has) throws IOException {
         if (path.equals("shapes.json.gz") || path.equals("textures.gz")) {
             return this.shapes.read(path, wanted, has);
+        }
+        if (path.equals("props.gz")) {
+            return this.props.read(wanted, has);
         }
         String name = path.replaceFirst("^worlds/[^/]+/", "");
         String folder = path.substring(0, path.length() - name.length());
@@ -162,9 +179,10 @@ public final class PrettyMap implements AutoCloseable {
         }
     }
 
-    private long shapesVersion() {
+    private void addVersions(@NotNull JsonObject json) {
         try {
-            return this.shapes.version();
+            json.addProperty("shapes", this.shapes.version());
+            json.addProperty("props", this.props.version());
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
@@ -175,9 +193,10 @@ public final class PrettyMap implements AutoCloseable {
         JsonObject json = new JsonObject();
         json.addProperty("title", this.settings.get().title());
         json.addProperty("players", this.people.areShown());
-        json.addProperty("shapes", shapesVersion());
+        addVersions(json);
         JsonArray list = new JsonArray();
-        this.worlds.values().forEach(shown -> list.add(about(shown)));
+        this.worlds.values().stream().filter(shown -> shown.files.get() != null)
+                .forEach(shown -> list.add(about(shown)));
         json.add("worlds", list);
         return json.toString();
     }
@@ -206,7 +225,7 @@ public final class PrettyMap implements AutoCloseable {
                     file.pieces(), file.version()}));
         }
         JsonObject json = new JsonObject();
-        json.addProperty("shapes", shapesVersion());
+        addVersions(json);
         json.add("files", files);
         json.addProperty("version", change.version());
         // Without them the page loads all heights again
@@ -249,11 +268,8 @@ public final class PrettyMap implements AutoCloseable {
             if (this.thread.isAlive()) {
                 this.logger.severe("The map did not stop drawing in time.");
             }
-            this.assets.close();
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-        } catch (IOException ex) {
-            this.logger.warning("Could not close a resource pack: " + ex.getMessage());
         }
     }
 }

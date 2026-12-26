@@ -46,6 +46,14 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   `prettymap-shared-relocation`, and the `-unshaded` jars are no use to anybody. Markers go through `api`.
 - `Land` says which columns of a world are drawn; a module gives it to `PrettyMapPlugin.showLand`. `LandCut` turns it into a
   number for each patch, and the ledger keeps those, so only patches with another number are drawn again.
+- `Props` is what stands in a world without being a block; the module `nexo` gives its furniture to `PrettyMapPlugin.showProps`.
+  The files of level 7 say where they stand, `PropShapes` makes the models for `props.gz`, and `web/props.js`, which loads
+  only once it is needed, draws all of one kind in one go. `ItemLook` is a line of `props.txt`, so its text must not change.
+- `Packs` can change while the map runs (`PrettyMapPlugin.usePack`). `MapWorker` then reads all shapes again, and draws anew
+  only when blocks look different. `PackLayers` picks the files for this version of the game, `Sprites` makes the pictures
+  that have no file of their own.
+- The module `nexo` works at most about a millisecond in each tick (`FurnitureMap`). Nexo answers only questions about
+  entities in a world, so `FurnitureLooks` asks with a stand-in, and `Notes` leaves out what changes without being seen.
 - `PlayerSlot` is where the module `players` puts players on the map. Without it pages have no button for them.
 - Ask other plugins only for what is shown: Realty's lists look up the names of all owners.
 - `search.js` finds things, and `markers.js` shows what was found, also when its layer is off. `travel.js` glides the camera

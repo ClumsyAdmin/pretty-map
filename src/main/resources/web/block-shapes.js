@@ -21,6 +21,16 @@ export const COVERS = 16;
 /** Water and coloured glass, drawn after everything else. */
 export const CLEAR = 32;
 
+/** Whether newer tables only add to older ones, so that whatever was made with those stays right. */
+export function goesOn(old, now) {
+	const kinds = old.firstFace.length - 1;
+	return Object.entries(old).every(([name, list]) => {
+		const isPerKind = list.length === 65536, end = isPerKind ? kinds : list.length;
+		for (let i = 0; i < end; i++) if (!Object.is(list[i], now[name][i])) return false;
+		return true;
+	});
+}
+
 /**
  * Works out the tables from shapes.json.gz. They hold only lists of numbers, so that one worker can do this for all.
  */

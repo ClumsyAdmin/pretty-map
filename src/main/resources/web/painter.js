@@ -1,6 +1,7 @@
 // Draws the chosen pieces.
 import { drawFaces, FACES_UNIT, loadTextures, makeCorners, makeProgram } from './graphics.js';
-import { BLOCKS, LAST_CELLS, widthOf } from './levels.js';
+import { BLOCKS, LAST_CELLS, PROPS, widthOf } from './levels.js';
+import { touch } from './redraw.js';
 import { BLOCKS as BLOCK_SHADERS, CELLS, COLUMNS, SEA } from './shaders.js';
 import { LOOKS } from './worlds.js';
 
@@ -17,6 +18,8 @@ export class Painter {
 	#corners;
 	#textures = [];
 	#tints;
+	/** Draws furniture and the like, once there is any in the picture. */
+	#props;
 	/** Faces in the last picture. */
 	faces = 0;
 	/** For measuring: 'near' or 'far' draws only those pieces, and `all` also what lies outside the picture. */
@@ -58,6 +61,7 @@ export class Painter {
 		const blocks = seen.filter(({ piece }) => piece.level === BLOCKS);
 		if (this.only !== 'far') this.#drawBlocks(blocks, camera);
 		if (this.only !== 'near') this.#drawCells(seen, camera);
+		if (this.only !== 'far') this.#drawProps(blocks, camera);
 		this.#drawColumns(seen, camera);
 		if (this.#city.about.kind === 'land') this.#drawSea(camera);
 		this.#drawClear(blocks.reverse(), camera);
@@ -106,6 +110,29 @@ export class Painter {
 			this.#drawSides(piece, groups * 7, 7, at, camera);
 		}
 		gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+	}
+
+	#drawProps(items, camera) {
+		if (this.#props === undefined) {
+			if (items.some(({ piece }) => this.#city.has(PROPS, piece.x, piece.z))) this.#loadProps();
+			return;
+		}
+		if (!this.#props) return;
+		this.faces += this.#props.draw(items, camera, program => this.#use(program, camera));
+		this.#gl.activeTexture(this.#gl.TEXTURE0 + FACES_UNIT);
+		this.#gl.bindVertexArray(this.#corners);
+	}
+
+	async #loadProps() {
+		this.#props = null;
+		const { Props } = await import('./props.js');
+		this.#props = new Props(this.#gl, this.#city);
+		touch();
+	}
+
+	/** Files of furniture that are on their way. */
+	get coming() {
+		return this.#props === null ? 1 : this.#props?.coming ?? 0;
 	}
 
 	#drawCells(items, camera) {

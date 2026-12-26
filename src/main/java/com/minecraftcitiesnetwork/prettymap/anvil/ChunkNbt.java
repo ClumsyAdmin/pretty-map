@@ -3,6 +3,7 @@ package com.minecraftcitiesnetwork.prettymap.anvil;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +48,50 @@ final class ChunkNbt {
             }
         }
         return sections;
+    }
+
+    /** @param nbt starts with a chunk of a folder of entities, which are few enough to be read as a whole */
+    @NotNull List<SavedEntity> entities(@NotNull ByteBuffer nbt) {
+        this.in = nbt;
+        this.in.get();
+        string();
+        List<SavedEntity> entities = new ArrayList<>();
+        for (int type = this.in.get(); type != 0; type = this.in.get()) {
+            if (string().equals("Entities") && type == LIST) {
+                int kind = this.in.get();
+                for (int left = this.in.getInt(); left > 0; left--) {
+                    if (kind == COMPOUND) {
+                        entities.add(entity());
+                    } else {
+                        skip(kind);
+                    }
+                }
+            } else {
+                skip(type);
+            }
+        }
+        return entities;
+    }
+
+    private @NotNull SavedEntity entity() {
+        Map<String, Object> facts = new HashMap<>();
+        byte[] values = new byte[0];
+        for (int type = this.in.get(); type != 0; type = this.in.get()) {
+            String name = string();
+            if (name.equals("BukkitValues") && type == COMPOUND) {
+                int from = this.in.position();
+                skip(type);
+                // As a whole of its own: what it is, and an empty name
+                values = new byte[3 + this.in.position() - from];
+                values[0] = COMPOUND;
+                this.in.get(from, values, 3, values.length - 3);
+            } else if (SavedEntity.FACTS.contains(name)) {
+                facts.put(name, value(type));
+            } else {
+                skip(type);
+            }
+        }
+        return new SavedEntity(facts, values);
     }
 
     private @Nullable ChunkSection section() {
