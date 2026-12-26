@@ -21,7 +21,7 @@ val modules: Configuration by configurations.creating {
 val apiJar = tasks.register<Jar>("apiJar") {
     archiveBaseName = "prettymap-api"
     from(sourceSets.main.get().output)
-    include("com/minecraftcitiesnetwork/prettymap/api/")
+    include("com/minecraftcitiesnetwork/prettymap/api/", "META-INF/LICENSE", "LICENSE")
     includeEmptyDirs = false
 }
 
@@ -29,7 +29,7 @@ val apiSources = tasks.register<Jar>("apiSourcesJar") {
     archiveBaseName = "prettymap-api"
     archiveClassifier = "sources"
     from(sourceSets.main.get().allJava)
-    include("com/minecraftcitiesnetwork/prettymap/api/")
+    include("com/minecraftcitiesnetwork/prettymap/api/", "META-INF/LICENSE", "LICENSE")
     includeEmptyDirs = false
 }
 

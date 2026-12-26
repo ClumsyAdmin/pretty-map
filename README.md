@@ -129,6 +129,10 @@ The other columns come from each project's own documentation and files. Tell us 
 - Heights from -64 to 319.
 - Not drawn yet: banners, text on signs, night.
 
+## Licence
+
+PrettyMap is free software under the [GNU General Public License, version 3](LICENSE). You may use, change and share it. Whoever shares a changed version shares its code under the same licence.
+
 ## Libraries
 
 The jar contains Jetty, Configurate, GeAnTyRef, option and plugin-infrastructure. Their licences are in `META-INF/licenses` inside it.

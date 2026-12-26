@@ -47,3 +47,10 @@ tasks {
         options.isDeprecation = true
     }
 }
+
+// Whoever gets a jar gets the licence with it
+tasks.withType<Jar>().configureEach {
+    from(rootProject.file("LICENSE")) {
+        into("META-INF")
+    }
+}

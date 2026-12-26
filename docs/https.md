@@ -22,7 +22,15 @@ For servers whose website is on Cloudflare already, also when your host runs not
 4. Under Rules, Origin Rules, send `map.example.com` to the port of the map, 8110.
 5. Under SSL/TLS, set the encryption to Full (strict).
 
-Cloudflare then also keeps copies of the map's files, so your server sends out less.
+6. Under Caching, Cache Rules, create a rule, so that Cloudflare keeps copies of the map's files. They then come from near the visitor, and your server sends out less. Edit the expression:
+
+   ```
+   (http.host eq "map.example.com" and (starts_with(http.request.uri.path, "/data/") or starts_with(http.request.uri.path, "/page/") or starts_with(http.request.uri.path, "/faces/")))
+   ```
+
+   Choose "Eligible for cache", and as Edge TTL "Use cache-control header if present, bypass cache if not". Put the rule last.
+
+What changes on the map still shows up at once: a new version of a file has a new address. Markers, and where players are, never come from a copy.
 
 ## Caddy
 

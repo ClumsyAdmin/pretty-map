@@ -20,6 +20,12 @@ publishing {
     publications.withType<MavenPublication>().configureEach {
         pom {
             url = "https://github.com/MCCitiesNetwork/pretty-map"
+            licenses {
+                license {
+                    name = "GPL-3.0-only"
+                    url = "https://www.gnu.org/licenses/gpl-3.0.txt"
+                }
+            }
             organization {
                 name = "MCCitiesNetwork"
                 url = "https://github.com/MCCitiesNetwork"
