@@ -80,6 +80,16 @@ class PieceStoreTest {
     }
 
     @Test
+    void theOldestListsDoNotNameTheHighestVersion() throws IOException {
+        Files.write(this.folder.resolve("list.gz"),
+                Pack.zip("{\"0\":[-4,12,1,7],\"2\":[-1,3,1,5]}".getBytes(StandardCharsets.UTF_8)));
+        PieceStore store = new PieceStore(this.folder);
+        Assertions.assertEquals(7, store.version());
+        store.put(patch(0, 0, 1));
+        Assertions.assertTrue(store.stateOf(NEAR).version() > 7);
+    }
+
+    @Test
     void aVersionIsNeverUsedAgainWhenItsFileIsGone() throws IOException {
         PieceStore store = new PieceStore(this.folder);
         store.put(patch(0, 0, 1));

@@ -147,7 +147,9 @@ public final class PieceStore {
 
     private void read(@NotNull String text) {
         JsonObject list = JsonParser.parseString(text).getAsJsonObject();
-        this.version = list.get(VERSION).getAsInt();
+        if (list.has(VERSION)) {
+            this.version = list.get(VERSION).getAsInt();
+        }
         if (!list.has(FILES)) {
             readRows(list);
             return;
@@ -167,7 +169,10 @@ public final class PieceStore {
         }
     }
 
-    /** The list as it was written before it had columns: all numbers of a file, and then those of the next. */
+    /**
+     * The list as it was written before it had columns: all numbers of a file, and then those of the next. The oldest
+     * ones do not say which version was the highest.
+     */
     private void readRows(@NotNull JsonObject list) {
         for (Map.Entry<String, JsonElement> level : list.entrySet()) {
             if (level.getKey().equals(VERSION)) {
@@ -177,6 +182,7 @@ public final class PieceStore {
             for (int i = 0; i + NUMBERS <= numbers.length; i += NUMBERS) {
                 this.entries.put(new Key(Integer.parseInt(level.getKey()), numbers[i], numbers[i + 1]),
                         new Entry(numbers[i + 2], numbers[i + 3], true));
+                this.version = Math.max(this.version, numbers[i + 3]);
             }
         }
     }
