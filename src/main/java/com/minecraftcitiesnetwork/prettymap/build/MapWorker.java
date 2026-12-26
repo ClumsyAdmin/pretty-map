@@ -230,6 +230,7 @@ public final class MapWorker implements Runnable {
         } finally {
             this.hasEnded = true;
             // The next start works out the shapes of blocks anyway, so the server need not wait for those
+            saveLooks();
             saveWorlds();
             this.builders.close();
             this.readers.close();
@@ -490,6 +491,16 @@ public final class MapWorker implements Runnable {
             this.logger.log(Level.WARNING, "Could not save the shapes of blocks. Trying again later.", ex);
         }
         saveWorlds();
+    }
+
+    private void saveLooks() {
+        try {
+            if (this.shapes != null) {
+                this.shapeFiles.saveLooks(this.shapes);
+            }
+        } catch (IOException | RuntimeException ex) {
+            this.logger.log(Level.WARNING, "Could not save how blocks look.", ex);
+        }
     }
 
     private void saveWorlds() {

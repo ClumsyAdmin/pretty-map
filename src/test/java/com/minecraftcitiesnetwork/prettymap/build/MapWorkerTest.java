@@ -173,6 +173,28 @@ class MapWorkerTest {
     }
 
     @Test
+    void allIsDrawnAnewWhenBlocksLookDifferentAfterAStart() throws IOException, InterruptedException {
+        TestWorld.write(this.folder.resolve("region"), 100, "minecraft:stone", "minecraft:gold_block");
+        run(worker -> Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS), "the first drawing"));
+        Path looks = this.folder.resolve("map/looks.txt");
+        List<String> was = Files.readAllLines(looks);
+        Assertions.assertTrue(Integer.parseInt(was.get(0)) > 2, "knows of stone and gold, though it ran only for a moment");
+        run(worker -> {
+            Assertions.assertNull(this.changes.poll(3, TimeUnit.SECONDS));
+            Assertions.assertEquals(0, worker.done());
+        });
+        // As the versions before wrote it, which drew the same blocks in another way
+        Files.writeString(looks, was.get(0) + "\n" + was.get(1));
+        run(worker -> {
+            for (int i = 0; i < 400 && worker.done() < 1; i++) {
+                Thread.sleep(50);
+            }
+            Assertions.assertEquals(1, worker.done());
+        });
+        Assertions.assertEquals(was, Files.readAllLines(looks));
+    }
+
+    @Test
     void anotherPackIsUsedWithoutARestart() throws IOException, InterruptedException {
         TestWorld.write(this.folder.resolve("region"), 100, "minecraft:stone", "minecraft:stone");
         run(worker -> {
@@ -265,7 +287,7 @@ class MapWorkerTest {
     void itIsKnownWhenTheThreadHasEnded() throws IOException, InterruptedException {
         TestWorld.write(this.folder.resolve("region"), 100, "minecraft:stone", "minecraft:stone");
         Files.createDirectories(this.folder.resolve("map"));
-        Files.writeString(this.folder.resolve("map/looks.txt"), "not\na number");
+        Files.writeString(this.folder.resolve("map/looks.txt"), "not\na number\n1");
         run(worker -> {
             for (int i = 0; i < 500 && !worker.hasEnded(); i++) {
                 Thread.sleep(10);

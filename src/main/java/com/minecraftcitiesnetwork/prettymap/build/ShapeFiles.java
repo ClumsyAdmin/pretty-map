@@ -21,6 +21,9 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class ShapeFiles {
 
+    /** Raise it when the same blocks are drawn in another way, such as in other colours from afar: then all is drawn anew. */
+    private static final int STYLE = 1;
+
     private final Path folder;
     private final GrowingFile shapesFile;
     private final GrowingFile texturesFile;
@@ -63,7 +66,7 @@ public final class ShapeFiles {
             this.shown = 0;
             save(shapes);
         }
-        if (was.size() < 2) {
+        if (was.size() < 3 || Integer.parseInt(was.get(2)) != STYLE) {
             return true;
         }
         int count = Integer.parseInt(was.get(0));
@@ -108,9 +111,15 @@ public final class ShapeFiles {
         if (!this.isSaved) {
             this.shapesFile.save();
             this.texturesFile.save();
-            Pack.write(looks(), (this.shown + "\n" + shapes.fingerprint(this.shown)).getBytes(StandardCharsets.UTF_8));
+            saveLooks(shapes);
             this.isSaved = true;
         }
+    }
+
+    /** Writes only how blocks look, which is quick, so that the next start knows whether they still do. */
+    synchronized void saveLooks(@NotNull BlockShapes shapes) throws IOException {
+        // Of those with a name on disk: the next start knows of no others
+        Pack.write(looks(), (this.noted + "\n" + shapes.fingerprint(this.noted) + "\n" + STYLE).getBytes(StandardCharsets.UTF_8));
     }
 
     /** Is another number when the shapes are others. Those that any piece needs so far are in the files then. */
