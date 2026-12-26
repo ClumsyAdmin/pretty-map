@@ -2,7 +2,9 @@ package com.minecraftcitiesnetwork.prettymap.memory;
 
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -18,6 +20,9 @@ class ChunkCopiesTest {
 
     private @NotNull List<ChunkSection> read(@NotNull String copy) {
         this.meanwhile.run();
+        if (copy.equals("bad")) {
+            throw new IllegalStateException("made up by a test");
+        }
         return List.of(new ChunkSection(0, new String[] {copy}, null));
     }
 
@@ -30,8 +35,8 @@ class ChunkCopiesTest {
     void aCopyIsReadOnceAndKept() {
         this.copies.add(CHUNK, "stone");
         Assertions.assertEquals("file", kind(CHUNK));
-        Assertions.assertEquals(List.of(CHUNK), this.copies.read());
-        Assertions.assertEquals(List.of(), this.copies.read());
+        Assertions.assertEquals(List.of(CHUNK), List.copyOf(this.copies.read()));
+        Assertions.assertEquals(List.of(), List.copyOf(this.copies.read()));
         Assertions.assertEquals("stone", kind(CHUNK));
         this.copies.forget(CHUNK);
         Assertions.assertEquals("file", kind(CHUNK));
@@ -41,7 +46,7 @@ class ChunkCopiesTest {
     void aChunkThatIsUnloadedWhileItIsReadStaysAway() {
         this.copies.add(CHUNK, "stone");
         this.meanwhile = () -> this.copies.forget(CHUNK);
-        Assertions.assertEquals(List.of(), this.copies.read());
+        Assertions.assertEquals(List.of(), List.copyOf(this.copies.read()));
         Assertions.assertEquals("file", kind(CHUNK));
     }
 
@@ -67,5 +72,21 @@ class ChunkCopiesTest {
         Assertions.assertNotEquals("stone", kind(CHUNK));
         this.copies.read();
         Assertions.assertEquals("gold", kind(CHUNK));
+    }
+
+    /** Whichever comes first: there are good ones before and after the bad one. */
+    @Test
+    void whatWasReadIsStillNamedWhenAnotherCannotBeRead() {
+        Set<ChunkPlace> good = new HashSet<>();
+        for (int i = 0; i < 20; i++) {
+            good.add(new ChunkPlace(i, i));
+            this.copies.add(new ChunkPlace(i, i), "stone");
+        }
+        this.copies.add(CHUNK, "bad");
+        Assertions.assertThrows(IllegalStateException.class, this.copies::read);
+        Assertions.assertEquals(good, Set.copyOf(this.copies.read()));
+        Assertions.assertEquals(List.of(), List.copyOf(this.copies.read()));
+        good.forEach(place -> Assertions.assertEquals("stone", kind(place)));
+        Assertions.assertEquals("file", kind(CHUNK));
     }
 }

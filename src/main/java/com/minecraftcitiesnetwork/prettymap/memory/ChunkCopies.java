@@ -2,9 +2,11 @@ package com.minecraftcitiesnetwork.prettymap.memory;
 
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
-import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import org.jetbrains.annotations.NotNull;
@@ -22,6 +24,8 @@ final class ChunkCopies<C> {
     private final Map<ChunkPlace, C> unread = new ConcurrentHashMap<>();
     /** What the copies showed, for as long as the chunk is loaded and newer than its file. */
     private final Map<ChunkPlace, List<ChunkSection>> newest = new ConcurrentHashMap<>();
+    /** Places that were read and not handed out yet. Only the thread of the map uses it. */
+    private Set<ChunkPlace> read = new LinkedHashSet<>();
 
     /** @param reader takes a while, and runs on the thread of the map */
     ChunkCopies(@NotNull Function<C, List<ChunkSection>> reader) {
@@ -39,9 +43,8 @@ final class ChunkCopies<C> {
         this.newest.remove(place);
     }
 
-    /** Reads all copies that are new, and returns their places. */
-    @NotNull List<ChunkPlace> read() {
-        List<ChunkPlace> read = new ArrayList<>();
+    /** Reads all copies that are new, and returns their places. When it throws, the next call returns them. */
+    @NotNull Collection<ChunkPlace> read() {
         this.unread.forEach((place, copy) -> {
             List<ChunkSection> sections;
             try {
@@ -58,11 +61,13 @@ final class ChunkCopies<C> {
                 }
                 // While this runs, nobody can forget the chunk. If that has happened already, this does not run
                 this.newest.put(place, sections);
-                read.add(place);
+                this.read.add(place);
                 return null;
             });
         });
-        return read;
+        Collection<ChunkPlace> all = this.read;
+        this.read = new LinkedHashSet<>();
+        return all;
     }
 
     /** Null when there is no copy, or nobody has read it yet. */
