@@ -1,6 +1,6 @@
 # PrettyMap
 
-A 3D web map of a Minecraft world, for Paper. One jar, no database and no other program.
+A 3D web map of a Minecraft world, for Paper. One jar, no database and no other program. How it does next to BlueMap, squaremap, Pl3xMap and dynmap is [further down](#compared-with-other-maps).
 
 ## Install
 
@@ -53,6 +53,46 @@ Operators have `prettymap.admin`, everybody has `prettymap.hide`.
 Players are on the map of the world they are in, with their name and face. Spectators, invisible players, players hidden by a vanish plugin and those who used `/prettymap hide` are not. `show-players: false` leaves everybody out.
 
 For the faces your server gets the skins of players on the map from `textures.minecraft.net`, once for each skin, and keeps the 8 x 8 dots of the face in `plugins/PrettyMap/faces/`. The browsers of visitors only ever ask your server. `player-faces: false` turns this off.
+
+## Compared with other maps
+
+### Drawing the same city
+
+One world, a circle of 6 km across with a large city, drawn from nothing on the same computer (Apple M4, Paper 26.3, 3 GB of memory for the server), in December 2026.
+
+| | PrettyMap | BlueMap 5.31 | squaremap 1.4.4 |
+| --- | --- | --- | --- |
+| View | 3D | 3D | Flat |
+| Time | 1 min 27 s | 1 h 16 min | 20 s |
+| Processor time | 1.3 min | 153 min | 1.1 min |
+| Space on disk | 66 MB | 2.2 GB | 16 MB |
+
+- PrettyMap was allowed one whole processor core. Its default is half a core, which takes about twice as long.
+- BlueMap used its default of one thread. Other work ran on the computer at the same time, so its time would be somewhat shorter on a quiet one. Processor time is the fairer figure.
+- squaremap used several cores, which is its default.
+- Pl3xMap ran out of memory with 3 GB, and we did not try it with more. We did not measure dynmap.
+- We measured this ourselves on one world. Yours will give other figures.
+
+### What they do
+
+| | PrettyMap | BlueMap | squaremap | Pl3xMap | dynmap |
+| --- | --- | --- | --- | --- | --- |
+| View | 3D, angled, flat | 3D, flat, free flight | Flat | Flat | Flat, or angled pictures |
+| A changed block shows | In less than a second | Each region file at most once a minute, by default | About a second after its picture is saved | Not checked | Live, no time stated |
+| Players with faces | Yes | Yes | Yes | Yes | Yes |
+| Follow a player | Yes | Yes | Yes | Yes | Not checked |
+| Search | Players, places, coordinates | Markers | No | No | Not checked |
+| Markers from plugins | Yes | Yes | Yes | Yes | Yes |
+| Runs on | Paper 26.3 | Paper, Folia, Spigot, Fabric, Forge, NeoForge, Sponge, or without a server | Paper, Fabric, NeoForge, Sponge | Paper, Spigot, Fabric | Paper, Spigot, Fabric, Forge |
+| Stores the map in | Files | Files or SQL | Files | Files | Files, SQL or S3 |
+
+The other columns come from each project's own documentation and files. Tell us if something is wrong or out of date.
+
+### When another one suits you better
+
+- **BlueMap** if you need another platform than Paper, an older Minecraft version, a night view, or the map in an SQL database.
+- **squaremap** if a flat map is enough. It draws faster and takes less space.
+- **dynmap** if you need an older Minecraft version or storage in S3.
 
 ## How it works
 
