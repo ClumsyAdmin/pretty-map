@@ -28,6 +28,13 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - `choose.js` decides which pieces are drawn, `pieces.js` fetches only those and then what lies around the picture. Pieces
   of which only the underground is in the picture come last. `fade.js` lets fine pieces replace rough ones, and
   `sharpness.js` picks how much detail a computer gets.
+- `PageFiles` names the scripts by a folder that changes with any of them, so browsers keep them for good. It finds them by
+  their names in quotes. It also writes into `index.html` what the page would have to ask first (`known`). Without that,
+  as when the page comes straight from the sources, the page asks.
+- What the first picture needs comes before all else on the line: `index.html` sends for the coarsest pieces and a few
+  heights, and the shapes of blocks wait until a worker has begun. Nothing large may be asked for before that.
+- The page never gives up: whatever does not come is asked for again.
+- `PieceStore` packs quickly at first, and `tidy` makes files small while there is nothing to draw. Content and version stay.
 - The page sleeps while nothing changes. Call `touch()` when the picture is another one, `wake()` when it may soon be.
 - Memory: give large arrays back with `free()` when done. Shaders hand as little as possible from corners to pixels,
   since the graphics chip keeps that for millions of corners. Upload a texture in one call.

@@ -26,4 +26,19 @@ class ChunkSectionTest {
             }
         }
     }
+
+    @Test
+    void daylightChangesNothing() {
+        String detector = "minecraft:daylight_detector";
+        ChunkSection night = new ChunkSection(4, new String[] {"minecraft:air", detector}, new long[256]);
+        for (int power = 0; power < 16; power++) {
+            String day = detector + "[inverted=false,power=" + power + "]";
+            ChunkSection now = new ChunkSection(4, new String[] {"minecraft:air", day}, new long[256]);
+            Assertions.assertEquals(night.fingerprint(), now.fingerprint());
+        }
+        ChunkSection inverted = new ChunkSection(4, new String[] {"minecraft:air", detector + "[inverted=true,power=3]"},
+                new long[256]);
+        Assertions.assertEquals(detector + "[inverted=true,power=0]", inverted.kinds()[1]);
+        Assertions.assertNotEquals(night.fingerprint(), inverted.fingerprint());
+    }
 }

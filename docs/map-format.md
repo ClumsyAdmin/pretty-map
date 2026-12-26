@@ -2,8 +2,12 @@
 
 Everything the page loads lies in `plugins/PrettyMap/map/` as plain files packed with gzip. The files of the levels are
 always up to date there. `list.gz`, `tops.gz`, `shapes.json.gz`, `textures.gz` and `props.gz` are up to a minute old,
-as the plugin answers for them from memory: a web server in front has to pass those five on, and everything with `from=` in its
-address. All numbers are little endian.
+as the plugin answers for them from memory. `rough.gz` and the files in `tops/` are nowhere on disk. A web server in front
+has to pass all of those on, and everything with `from=` in its address.
+
+`rough.gz` holds the same as `tops.gz` for squares of 8 x 8 heights: the highest roof of each, and then the lowest ground.
+`tops/<x>_<z>.gz` holds the exact heights of 64 x 64 spots, first roofs and then ground; x and z are blocks divided by 512.
+The first picture needs only those, and `tops.gz` follows. All numbers are little endian.
 
 ## Worlds
 
@@ -144,6 +148,7 @@ eighth bit says that more follow.
 - `blocks.txt`: the kinds of block by number. New ones are added at the end, before any piece uses them.
 - `props.txt`: the looks of props by number, as `blocks.txt` for blocks.
 - `chunks.gz`: how each chunk looked when it was drawn, with its props, and which patches are drawn. `ground.gz`: levels 3 and up.
+- `loose.txt`: files that were packed in a hurry. They are packed again, as small as they get, while there is nothing to draw.
 - `list.log` and `chunks.log`: what changed since `list.gz` and `chunks.gz` were written. After the server was killed,
   the plugin goes on from there. It draws again what may show blocks that the server has lost.
 
