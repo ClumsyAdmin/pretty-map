@@ -4,7 +4,7 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 
 - `./gradlew build` builds, tests and checks the style. The jar is `build/libs/prettymap-<version>.jar`.
 - `anvil` reads region files, `city` finds out what can be seen, `shape` reads models and textures, `store` writes the
-  files, `build` is the thread that keeps them up to date, `skin` gets the faces of players, `web` serves it all. The
+  files, `build` is the thread that keeps them up to date, `web` serves it all. The
   page is in `src/main/resources/web`.
 - `MapWorker` is the one thread that draws all worlds; `WorldDrawing` is the state of one of them.
 - `api` is what other plugins use: change it only so that they keep working. `marker` keeps what they add and tells pages
@@ -14,7 +14,7 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - An update must give the same bytes as a full drawing: `PatchUpdateTest` and `MapUpdateTest` compare them after random
   changes. `-Dprettymap.changes`, `-Dprettymap.rounds` and `-Dprettymap.seed` make them longer or different.
 - Browsers keep each version of a file for good, so a version must never be used for other content.
-- Only `PrettyMapPlugin`, `Worlds`, `player`, `command`, `api`, `memory` and `marker.bukkit` may use Bukkit. Everything else runs and
+- Only `PrettyMapPlugin`, `Modules`, `Worlds`, `player`, `command`, `api`, `memory` and `marker.bukkit` may use Bukkit. Everything else runs and
   tests without a server.
 - `KnownCityTest` and `KnownShapesTest` compare with a map made by other means. They run only when `PRETTYMAP_KNOWN` and
   `PRETTYMAP_WORLD` name its folders.
@@ -40,8 +40,12 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - `panel.js` opens and closes the one panel of the page: search, players, worlds, layers, or the marker that was clicked. A new
   part is a button and an element in `index.html`; nothing opens anywhere else. Whoever takes a click on the map calls
   `preventDefault()` on its `pointerup`, or the panel closes.
-- `modules/*` are jars of their own that show things of other plugins. They use `api` and nothing else of PrettyMap, and
-  PrettyMap knows nothing of them. Ask other plugins only for what is shown: Realty's lists look up the names of all owners.
+- `modules/*` are modules of plugin-infrastructure, loaded from `plugins/PrettyMap/modules/`. `Modules` owns their lifecycle:
+  jars are read in `onEnable`, and start in the first tick, after commands are registered. PrettyMap knows nothing of them.
+  The entry class names no type of another plugin; a second class does. Their jars have to go through
+  `prettymap-shared-relocation`, and the `-unshaded` jars are no use to anybody. Markers go through `api`.
+- `PlayerSlot` is where the module `players` puts players on the map. Without it pages have no button for them.
+- Ask other plugins only for what is shown: Realty's lists look up the names of all owners.
 - `search.js` finds things, and `markers.js` shows what was found, also when its layer is off. `travel.js` glides the camera
   to a place; whatever moves the camera otherwise has to stop it.
 - `marker-shapes.js` makes areas only once their layer is shown, as a layer can hold thousands.

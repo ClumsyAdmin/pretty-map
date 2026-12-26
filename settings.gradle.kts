@@ -1,7 +1,7 @@
 rootProject.name = "prettymap"
 
-// Small plugins of their own that put things of other plugins on the map. They use PrettyMap's api like anybody else.
-for (name in listOf("realty", "directions")) {
+// Modules put things of other plugins on the map. PrettyMap loads them from its folder and knows nothing about them.
+for (name in listOf("players", "realty", "directions", "chunkyborder")) {
     include("prettymap-$name")
     project(":prettymap-$name").projectDir = file("modules/$name")
 }

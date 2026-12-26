@@ -1,5 +1,6 @@
 plugins {
     `java-library`
+    `java-test-fixtures`
     id("prettymap-conventions")
     id("com.gradleup.shadow")
     id("prettymap-shared-relocation")
@@ -11,7 +12,13 @@ val sample: SourceSet = sourceSets.create("sample") {
     compileClasspath += sourceSets.main.get().output
 }
 
+val modules: Configuration by configurations.creating {
+    isCanBeConsumed = false
+}
+
 dependencies {
+    testFixturesCompileOnly(libs.annotations)
+    listOf("players", "realty", "directions", "chunkyborder").forEach { modules(project(":prettymap-$it", "moduleJar")) }
     "sampleCompileOnly"(libs.paper.api)
     compileOnly(libs.paper.api)
     // The server brings it along, for its own files
@@ -19,6 +26,7 @@ dependencies {
     compileOnly(libs.log4j.core)
     testImplementation(libs.lz4)
     implementation(libs.configurate.yaml)
+    implementation(libs.plugin.infrastructure)
     implementation(libs.jetty.server)
     implementation(libs.jetty.http2)
     implementation(libs.jetty.alpn)
@@ -78,7 +86,18 @@ tasks {
         providers.environmentVariable("PRETTYMAP_PROFILE").orNull?.let { jvmArgs("-XX:StartFlightRecording=filename=$it,settings=profile") }
     }
 
+    /** Puts the modules into the test server, and leaves their settings alone. */
+    val installModules = register<Sync>("installModules") {
+        from(modules)
+        into(layout.projectDirectory.dir("run/plugins/PrettyMap/modules"))
+        preserve {
+            include("**")
+            exclude("*.jar")
+        }
+    }
+
     runServer {
+        dependsOn(installModules)
         minecraftVersion(libs.versions.minecraft.get())
     }
 }

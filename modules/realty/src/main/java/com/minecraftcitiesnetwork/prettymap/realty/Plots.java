@@ -12,6 +12,7 @@ import io.github.md5sha256.realty.database.entity.LeaseholdContractEntity;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.bukkit.World;
@@ -30,11 +31,11 @@ final class Plots {
     private final RegionContainer regions;
     private final MarkerLayer forSale;
     private final MarkerLayer forRent;
-    private final Listing listing;
+    private final Supplier<Listing> listing;
     private final Logger logger;
 
     Plots(@NotNull RealtyBackend realty, @NotNull RegionContainer regions, @NotNull MarkerLayer forSale,
-          @NotNull MarkerLayer forRent, @NotNull Listing listing,
+          @NotNull MarkerLayer forRent, @NotNull Supplier<Listing> listing,
           @NotNull Logger logger) {
         this.realty = realty;
         this.regions = regions;
@@ -113,7 +114,7 @@ final class Plots {
     private @Nullable Marker marker(@NotNull World world, @NotNull ProtectedRegion region, @NotNull Offer offer) {
         Marker.Builder marker = PlotShape.of(region);
         return marker == null ? null : marker.label(region.getId())
-                .detail(offer.text() + this.listing.text(world.getName(), region.getId()))
+                .detail(offer.text() + this.listing.get().text(world.getName(), region.getId()))
                 .colour(offer.isRent() ? BLUE : GREEN).distance(0, FARTHEST).build();
     }
 }

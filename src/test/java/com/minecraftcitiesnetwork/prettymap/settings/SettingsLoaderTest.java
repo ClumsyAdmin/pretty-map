@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.logging.Logger;
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,8 +26,7 @@ class SettingsLoaderTest {
         Assertions.assertEquals(3000, settings.worlds().getFirst().radius());
         Assertions.assertEquals(new WebAddress("0.0.0.0", 8110, null), settings.webAddress());
         Assertions.assertEquals(1, settings.resourcePacks().size());
-        Assertions.assertTrue(settings.showPlayers());
-        Assertions.assertTrue(settings.playerFaces());
+        Assertions.assertEquals(List.of("map"), settings.aliases());
     }
 
     @Test
@@ -40,8 +40,23 @@ class SettingsLoaderTest {
         PrettyMapSettings settings = new SettingsLoader(this.folder, logger).load();
         Assertions.assertEquals(List.of(new WorldSettings("world", null, 0, 0, 3000)), settings.worlds());
         Assertions.assertNull(settings.webAddress().certificate());
+        Assertions.assertEquals(List.of("map"), settings.aliases());
         // Settings that came later may be missed, but nothing about worlds
         Assertions.assertTrue(warnings.stream().noneMatch(warning -> warning.contains("world")), warnings.toString());
+    }
+
+    @Test
+    void theCommandHasTheNamesTheOwnerWants() throws IOException {
+        Assertions.assertEquals(List.of("karte", "worldmap"), aliases("['/Karte', world map, karte, '']"));
+        Assertions.assertEquals(List.of(), aliases("[]"));
+    }
+
+    private @NotNull List<String> aliases(@NotNull String written) throws IOException {
+        SettingsLoader loader = new SettingsLoader(this.folder, Logger.getLogger("test"));
+        loader.load();
+        Path file = this.folder.resolve("settings.yml");
+        Files.writeString(file, Files.readString(file).replaceFirst("(?s)aliases:.*", "aliases: " + written + "\n"));
+        return loader.load().aliases();
     }
 
     @Test

@@ -1,6 +1,5 @@
-package com.minecraftcitiesnetwork.prettymap.player;
+package com.minecraftcitiesnetwork.prettymap.players;
 
-import com.minecraftcitiesnetwork.prettymap.skin.FaceStore;
 import java.util.Map;
 import java.util.Objects;
 import java.util.WeakHashMap;
@@ -10,7 +9,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /** Knows which face belongs to a player. Runs on the main thread, so it reads a profile only now and then. */
-public final class PlayerFaces {
+final class PlayerFaces {
 
     /** Plugins can change a skin while somebody plays, so profiles are read again after this many ticks. */
     private static final int LOOK_AGAIN = 1200;
@@ -27,7 +26,7 @@ public final class PlayerFaces {
     private record Look(@Nullable String texture, int until) {
     }
 
-    public PlayerFaces(@NotNull FaceStore store) {
+    PlayerFaces(@NotNull FaceStore store) {
         this.store = store;
     }
 

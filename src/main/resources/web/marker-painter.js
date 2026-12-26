@@ -64,10 +64,10 @@ export class MarkerPainter {
 	}
 
 	/** Takes the lines and areas of a layer. */
-	take({ id, markers }, middle, groundAt) {
+	take({ id, markers }, middle, land) {
 		const shapes = [];
 		for (const marker of markers.values()) {
-			if (!marker.point) shapes.push(marker.shape ??= buildShape(marker, middle, groundAt));
+			if (!marker.point) shapes.push(marker.shape ??= buildShape(marker, middle, land));
 		}
 		if (!shapes.length) return this.drop(id);
 		let lists = this.#layers.get(id);

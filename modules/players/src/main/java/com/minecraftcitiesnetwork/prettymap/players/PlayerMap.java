@@ -1,0 +1,50 @@
+package com.minecraftcitiesnetwork.prettymap.players;
+
+import com.minecraftcitiesnetwork.prettymap.player.PlayerSource;
+import com.minecraftcitiesnetwork.prettymap.web.LiveFeed;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+import org.bukkit.World;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.scheduler.BukkitTask;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+/** Looks where players are, for every world on the map, until {@link #close}. */
+final class PlayerMap implements PlayerSource, AutoCloseable {
+
+    private static final long SECOND = 20;
+    private static final Duration SKIN_WITHIN = Duration.ofSeconds(10);
+
+    private final Plugin plugin;
+    private final FaceStore store;
+    private final BooleanSupplier hasFaces;
+    private final List<BukkitTask> watches = new ArrayList<>();
+
+    PlayerMap(@NotNull Plugin plugin, @NotNull Path faces, @NotNull BooleanSupplier hasFaces) {
+        this.plugin = plugin;
+        this.store = new FaceStore(faces, FaceStore.MOJANG, SKIN_WITHIN, plugin.getLogger());
+        this.hasFaces = hasFaces;
+    }
+
+    @Override
+    public void open(@NotNull World world, @NotNull LiveFeed feed) {
+        this.watches.add(this.plugin.getServer().getScheduler().runTaskTimer(this.plugin, new PlayerWatch(world, feed,
+                new HiddenPlayers(this.plugin), new PlayerFaces(this.store), this.hasFaces), SECOND, SECOND));
+    }
+
+    @Override
+    public byte @Nullable [] face(@NotNull String key) throws IOException {
+        return this.store.read(key);
+    }
+
+    @Override
+    public void close() {
+        this.watches.forEach(BukkitTask::cancel);
+        this.store.close();
+    }
+}

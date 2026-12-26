@@ -1,6 +1,5 @@
 package com.minecraftcitiesnetwork.prettymap.web;
 
-import com.minecraftcitiesnetwork.prettymap.skin.FaceStore;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
 import com.minecraftcitiesnetwork.prettymap.store.Pack;
 import java.io.IOException;
@@ -61,7 +60,7 @@ public final class MapServer implements AutoCloseable {
     private final MapFiles files;
     private final Supplier<String> about;
     private final Function<String, LiveFeed> feeds;
-    private final FaceStore faces;
+    private final People people;
     private final Logger logger;
     private final Extras extras;
     /** The files of the page, packed once. */
@@ -85,12 +84,12 @@ public final class MapServer implements AutoCloseable {
      * @param feeds   finds the news of a world by its name, which is empty when the page did not name one
      */
     public MapServer(@NotNull MapFiles files, @NotNull Supplier<String> about,
-                     @NotNull Function<String, LiveFeed> feeds, @NotNull FaceStore faces, @NotNull Extras extras,
+                     @NotNull Function<String, LiveFeed> feeds, @NotNull People people, @NotNull Extras extras,
                      @NotNull Logger logger) throws IOException {
         this.files = files;
         this.about = about;
         this.feeds = feeds;
-        this.faces = faces;
+        this.people = people;
         this.extras = extras;
         this.logger = logger;
         this.server = new WebServer(new Answers(), RENEWAL, logger);
@@ -226,7 +225,7 @@ public final class MapServer implements AutoCloseable {
     }
 
     private void face(@NotNull Exchange exchange, @NotNull Matcher path) throws IOException {
-        byte[] face = path.matches() ? this.faces.read(path.group(1)) : null;
+        byte[] face = path.matches() ? this.people.face(path.group(1)) : null;
         if (face == null) {
             empty(exchange, 404);
         } else {

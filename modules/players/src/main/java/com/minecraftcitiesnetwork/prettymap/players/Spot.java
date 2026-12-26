@@ -1,4 +1,4 @@
-package com.minecraftcitiesnetwork.prettymap.player;
+package com.minecraftcitiesnetwork.prettymap.players;
 
 import java.util.Objects;
 import java.util.UUID;

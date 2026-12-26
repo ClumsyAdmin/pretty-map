@@ -36,10 +36,10 @@ function take() {
  *
  * All places are counted from the middle of the world, as the graphics chip has few digits.
  *
- * @param groundAt tells how high the ground is at x and z, for areas that lie on it
+ * @param land for areas that lie on the ground: `heightAt` tells how high it is at x and z, and `radius` how far there is any
  */
-export function buildShape(marker, middle, groundAt) {
-	const parts = partsOf(marker, middle, groundAt);
+export function buildShape(marker, middle, land) {
+	const parts = partsOf(marker, middle, land);
 	const reach = reachOf(parts.lines), end = [...reach, marker.nearest ?? 0, marker.farthest ?? ANY_DISTANCE];
 	writeColour(marker.fill, marker.opacity);
 	write(...end);
@@ -52,10 +52,11 @@ export function buildShape(marker, middle, groundAt) {
 	return { corners: Float32Array.from(parts.corners.flat()), order: Uint32Array.from(parts.order), about, lines: take(), reach };
 }
 
-function partsOf(marker, middle, groundAt) {
+function partsOf(marker, middle, land) {
 	if (marker.line) return lineParts(marker.line, middle);
 	if (marker.circle || marker.heights) return areaParts(marker, middle);
-	return layOnGround(areaParts({ ...marker, heights: [0, 0] }, middle), (x, z) => groundAt(x + middle[0], z + middle[1]));
+	return layOnGround(areaParts({ ...marker, heights: [0, 0] }, middle),
+		(x, z) => land.heightAt(x + middle[0], z + middle[1]), land.radius);
 }
 
 /** Notes every place once, however many triangles meet there. */
@@ -77,17 +78,18 @@ function lineParts(numbers, [middleX, middleZ]) {
 	return { corners: [], order: [], lines: points.slice(1).map((point, i) => [points[i], point]) };
 }
 
-function areaParts({ area, circle, heights: [from, to] }, [middleX, middleZ]) {
+/** What nobody could see is left out, so that a click goes through an area that is only an outline. */
+function areaParts({ area, circle, opacity, heights: [from, to] }, [middleX, middleZ]) {
 	const rings = circle ? [ringOf(circle)] : area.map(pairs);
 	const [outline, ...holes] = rings.map(ring => ring.map(([x, z]) => [x - middleX, z - middleZ]));
 	const at = height => ([x, z]) => [x, height, z], top = at(to), bottom = at(from);
-	const fills = triangles(outline, holes).map(top), lines = [];
+	const fills = opacity ? triangles(outline, holes).map(top) : [], lines = [];
 	for (const ring of [outline, ...holes]) {
 		ring.forEach((a, i) => {
 			const b = ring[(i + 1) % ring.length];
 			lines.push([top(a), top(b)]);
 			if (from === to) return;
-			fills.push(bottom(a), bottom(b), top(b), bottom(a), top(b), top(a));
+			if (opacity) fills.push(bottom(a), bottom(b), top(b), bottom(a), top(b), top(a));
 			lines.push([bottom(a), bottom(b)]);
 			if (!circle) lines.push([bottom(a), top(a)]);
 		});

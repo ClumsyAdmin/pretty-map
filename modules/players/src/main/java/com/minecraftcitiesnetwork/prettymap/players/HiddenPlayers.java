@@ -1,4 +1,4 @@
-package com.minecraftcitiesnetwork.prettymap.player;
+package com.minecraftcitiesnetwork.prettymap.players;
 
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
@@ -7,11 +7,11 @@ import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
 
 /** Who wants to stay off the map. The server keeps the choice with the player's own data. Main thread only. */
-public final class HiddenPlayers {
+final class HiddenPlayers {
 
     private final NamespacedKey key;
 
-    public HiddenPlayers(@NotNull Plugin plugin) {
+    HiddenPlayers(@NotNull Plugin plugin) {
         this.key = new NamespacedKey(plugin, "hidden");
     }
 

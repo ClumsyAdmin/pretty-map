@@ -1,0 +1,5 @@
+module-name: players
+entry-class: com.minecraftcitiesnetwork.prettymap.players.PlayersModule
+author: MCCitiesNetwork
+expected-plugin-class: com.minecraftcitiesnetwork.prettymap.PrettyMapPlugin
+reloadable: true

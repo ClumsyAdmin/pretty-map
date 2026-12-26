@@ -11,18 +11,17 @@ import com.minecraftcitiesnetwork.prettymap.build.ShapeFiles;
 import com.minecraftcitiesnetwork.prettymap.settings.PrettyMapSettings;
 import com.minecraftcitiesnetwork.prettymap.shape.Assets;
 import com.minecraftcitiesnetwork.prettymap.shape.BlockShapes;
-import com.minecraftcitiesnetwork.prettymap.skin.FaceStore;
 import com.minecraftcitiesnetwork.prettymap.store.GroundMap;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
 import com.minecraftcitiesnetwork.prettymap.store.MapFolders;
 import com.minecraftcitiesnetwork.prettymap.store.PieceStore;
 import com.minecraftcitiesnetwork.prettymap.web.LiveFeed;
 import com.minecraftcitiesnetwork.prettymap.web.MapServer;
+import com.minecraftcitiesnetwork.prettymap.web.People;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -47,7 +46,6 @@ public final class PrettyMap implements AutoCloseable {
     /** Pages load the heights anew rather than hear of more changes than this. */
     private static final int MOST_TOPS = 1000;
     private static final Pattern PIECE = Pattern.compile("([0-6])/(-?\\d{1,7})_(-?\\d{1,7})\\.gz");
-    private static final Duration SKIN_WITHIN = Duration.ofSeconds(10);
 
     /**
      * @param path   where its map lies in the folder
@@ -69,8 +67,7 @@ public final class PrettyMap implements AutoCloseable {
     private final MapWorker worker;
     private final Thread thread;
     private final MapServer server;
-    private final FaceStore faces;
-    private final boolean hasPlayers;
+    private final People people;
     /** By their place in the settings, whenever they were added. */
     private final Map<Integer, Shown> worlds = new ConcurrentSkipListMap<>();
     private final Logger logger;
@@ -80,9 +77,10 @@ public final class PrettyMap implements AutoCloseable {
      *
      * @param packs    where textures come from, the winning pack first
      * @param defaults the properties of a block when nothing else is said
+     * @param people   who is on the map
      */
     public record Surroundings(@NotNull List<Path> packs, @NotNull Function<String, Map<String, String>> defaults,
-                               @NotNull BooleanSupplier isServerBusy) {
+                               @NotNull BooleanSupplier isServerBusy, @NotNull People people) {
     }
 
     /** Starts without any world. {@link #add} brings them in. */
@@ -98,10 +96,9 @@ public final class PrettyMap implements AutoCloseable {
         this.worker = new MapWorker(
                 new BlockShapes(this.assets, around.defaults(), ShapeFiles.known(folder)), this.shapes,
                 around.isServerBusy(), () -> settings.get().corePercent(), this::tell, logger);
-        this.faces = new FaceStore(folder.resolveSibling("faces"), FaceStore.MOJANG, SKIN_WITHIN, logger);
+        this.people = around.people();
         PrettyMapSettings now = settings.get();
-        this.hasPlayers = now.showPlayers();
-        this.server = new MapServer(this::read, this::about, this::feedFor, this.faces, extras, logger);
+        this.server = new MapServer(this::read, this::about, this::feedFor, this.people, extras, logger);
         try {
             this.server.moveTo(now.webAddress());
         } catch (IOException ex) {
@@ -177,7 +174,7 @@ public final class PrettyMap implements AutoCloseable {
     private @NotNull String about() {
         JsonObject json = new JsonObject();
         json.addProperty("title", this.settings.get().title());
-        json.addProperty("players", this.hasPlayers);
+        json.addProperty("players", this.people.areShown());
         json.addProperty("shapes", shapesVersion());
         JsonArray list = new JsonArray();
         this.worlds.values().forEach(shown -> list.add(about(shown)));
@@ -228,10 +225,6 @@ public final class PrettyMap implements AutoCloseable {
         return this.worlds.values().stream().mapToInt(shown -> shown.feed.pages()).sum();
     }
 
-    public @NotNull FaceStore faces() {
-        return this.faces;
-    }
-
     /** The port that is open, or -1. */
     public int port() {
         return this.server.port();
@@ -251,7 +244,6 @@ public final class PrettyMap implements AutoCloseable {
         this.worker.stop();
         this.worlds.values().forEach(shown -> shown.feed.closeAll());
         this.server.close();
-        this.faces.close();
         try {
             this.thread.join(STOP_WITHIN);
             if (this.thread.isAlive()) {

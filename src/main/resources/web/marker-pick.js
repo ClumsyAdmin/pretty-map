@@ -13,10 +13,10 @@ export function pick(x, y, slack, { signs, shapes, camera, middle, canvas }) {
 		const { shape: { reach: [cx, cy, cz, r], lines: parts, corners, order }, line, nearest = 0, farthest = Infinity } = marker;
 		const far = Math.max(0, Math.hypot(cx + at[0], cy + at[1], cz + at[2]) - r) * lens;
 		if (far < nearest || far > farthest) continue;
-		if (line) {
+		if (line || !corners.length) {
 			const off = distanceToLine(parts, at, camera.matrix, x, y, width, height) - (marker.width ?? 0) / 2;
 			if (off <= slack) lines.push([marker, off]);
-		} else if (isHit(corners, order, at, ray)) {
+		} else if (corners.length && isHit(corners, order, at, ray)) {
 			areas.push([marker, r]);
 		}
 	}

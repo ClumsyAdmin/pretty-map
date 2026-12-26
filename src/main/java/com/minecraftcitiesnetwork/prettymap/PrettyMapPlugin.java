@@ -6,14 +6,15 @@ import com.minecraftcitiesnetwork.prettymap.command.PrettyMapCommand;
 import com.minecraftcitiesnetwork.prettymap.marker.bukkit.MarkerService;
 import com.minecraftcitiesnetwork.prettymap.memory.BlockDefaults;
 import com.minecraftcitiesnetwork.prettymap.memory.WorldWatch;
-import com.minecraftcitiesnetwork.prettymap.player.HiddenPlayers;
-import com.minecraftcitiesnetwork.prettymap.player.PlayerFaces;
-import com.minecraftcitiesnetwork.prettymap.player.PlayerWatch;
+import com.minecraftcitiesnetwork.prettymap.player.PlayerSlot;
 import com.minecraftcitiesnetwork.prettymap.settings.PrettyMapSettings;
 import com.minecraftcitiesnetwork.prettymap.settings.SettingsLoader;
 import com.minecraftcitiesnetwork.prettymap.settings.WorldSettings;
 import com.minecraftcitiesnetwork.prettymap.shape.ClientJar;
 import com.minecraftcitiesnetwork.prettymap.web.LiveFeed;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -48,12 +49,15 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
     private static final int MOST_PROBLEMS = 5;
 
     private final AtomicReference<PrettyMapSettings> settings = new AtomicReference<>();
+    private final PlayerSlot players = new PlayerSlot();
     private volatile PrettyMap map;
     private volatile boolean isBusy;
     private volatile boolean isStopped;
     private SettingsLoader loader;
     private BlockDefaults defaults;
     private MarkerService markers;
+    /** Null while there is no map for them to show anything on. */
+    private Modules modules;
     /** The worlds of the settings that are not on the map, by their place in the list. Main thread only. */
     private final Map<Integer, WorldSettings> missing = new TreeMap<>();
     private final Set<String> shown = new HashSet<>();
@@ -72,9 +76,9 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         Configurator.setLevel(JETTY, org.apache.logging.log4j.Level.WARN);
         this.markers = new MarkerService(this);
         this.markers.start();
-        PrettyMapCommand command = new PrettyMapCommand(() -> this.map, this::reload, new HiddenPlayers(this));
+        PrettyMapCommand command = new PrettyMapCommand(() -> this.map, this::reload);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS,
-                event -> event.registrar().register(command.node(), "Looks after the web map"));
+                event -> register(event.registrar(), command.root()));
         PrettyMapSettings now = this.settings.get();
         if (!now.acceptMojangDownload()) {
             getLogger().warning("The map needs Minecraft's textures. Set accept-mojang-download to true in"
@@ -91,6 +95,20 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         String minecraft = getServer().getMinecraftVersion();
         // Downloading and reading thousands of models takes seconds, which the server must not wait for
         getServer().getScheduler().runTaskAsynchronously(this, () -> start(minecraft));
+        this.modules = new Modules(this);
+        this.modules.load();
+    }
+
+    private void register(@NotNull Commands registrar, @NotNull LiteralArgumentBuilder<CommandSourceStack> root) {
+        if (this.modules != null) {
+            this.modules.addCommands(registrar, root);
+        }
+        registrar.register(root.build(), "Looks after the web map", this.settings.get().aliases());
+    }
+
+    /** Where a module puts players on the map. Main thread only. */
+    public @NotNull PlayerSlot players() {
+        return this.players;
     }
 
     private void start(@NotNull String minecraft) {
@@ -106,7 +124,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
             }
             packs.add(ClientJar.get(folder.resolve("cache"), minecraft));
             PrettyMap started = new PrettyMap(this.settings, folder.resolve("map"),
-                    new PrettyMap.Surroundings(packs, this.defaults, () -> this.isBusy), this.markers, getLogger());
+                    new PrettyMap.Surroundings(packs, this.defaults, () -> this.isBusy, this.players), this.markers, getLogger());
             synchronized (this) {
                 if (this.isStopped) {
                     started.close();
@@ -164,10 +182,8 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         try {
             LiveFeed feed = running.add(shown, place, live);
             this.markers.open(shown.id(), feed);
-            if (this.settings.get().showPlayers() && isEnabled()) {
-                PlayerFaces faces = this.settings.get().playerFaces() ? new PlayerFaces(running.faces()) : null;
-                getServer().getScheduler().runTaskTimer(this,
-                        new PlayerWatch(world, feed, new HiddenPlayers(this), faces), SECOND, SECOND);
+            if (isEnabled()) {
+                getServer().getScheduler().runTask(this, () -> this.players.open(world, feed));
             }
         } catch (IOException ex) {
             getLogger().log(Level.SEVERE, "Could not put " + shown.id() + " on the map.", ex);
@@ -187,6 +203,9 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
                 said.forEach(answer);
                 if (isRead) {
                     this.markers.readFiles(problems -> answer.accept(aboutMarkers(problems)));
+                    if (this.modules != null) {
+                        this.modules.reload(answer);
+                    }
                 }
             });
         });
@@ -201,7 +220,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
             said.add("Could not read settings.yml, so the old settings and markers stay. The server's log says why.");
             return false;
         }
-        said.add("Read the settings again. Worlds, packs and players change with the next restart.");
+        said.add("Read the settings again. Worlds, packs and aliases change with the next restart.");
         PrettyMap running = this.map;
         if (running == null) {
             return true;
@@ -232,6 +251,9 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (this.modules != null) {
+            this.modules.stop();
+        }
         PrettyMap running;
         synchronized (this) {
             this.isStopped = true;

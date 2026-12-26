@@ -5,11 +5,14 @@ const SPOT = 8;
 /** Above the ground, as heights are only known roughly. */
 const LIFT = 1.5;
 
-/** @param parts corners, the order in which they make triangles, and pieces of line, as marker-shapes.js makes them */
-export function layOnGround({ corners, order, lines }, groundAt) {
+/**
+ * @param parts corners, the order in which they make triangles, and pieces of line, as marker-shapes.js makes them
+ * @param radius how far from the middle there is ground. Lines farther out stay whole, as they may be endless
+ */
+export function layOnGround({ corners, order, lines }, groundAt, radius) {
 	const lift = ([x, , z]) => [x, between(groundAt, x, z) + LIFT, z], cutter = new Cutter(corners);
 	for (let i = 0; i < order.length; i += 3) cutter.cut(order[i], order[i + 1], order[i + 2]);
-	return { corners: cutter.corners.map(lift), order: cutter.order, lines: lines.flatMap(split).map(ends => ends.map(lift)) };
+	return { corners: cutter.corners.map(lift), order: cutter.order, lines: lines.flatMap(line => split(line, radius)).map(ends => ends.map(lift)) };
 }
 
 const lengthOf = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
@@ -48,10 +51,11 @@ class Cutter {
 	}
 }
 
-function split([a, b]) {
-	if (lengthOf(a, b) <= SPOT) return [[a, b]];
+function split([a, b], radius) {
+	const isOutside = i => Math.min(a[i], b[i]) > radius || Math.max(a[i], b[i]) < -radius;
+	if (lengthOf(a, b) <= SPOT || isOutside(0) || isOutside(2)) return [[a, b]];
 	const middle = halfway(a, b);
-	return [...split([a, middle]), ...split([middle, b])];
+	return [...split([a, middle], radius), ...split([middle, b], radius)];
 }
 
 /** The height at a place, from the four known around it, so that there are no steps. */

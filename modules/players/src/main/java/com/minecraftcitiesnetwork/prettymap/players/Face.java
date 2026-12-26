@@ -1,4 +1,4 @@
-package com.minecraftcitiesnetwork.prettymap.skin;
+package com.minecraftcitiesnetwork.prettymap.players;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;

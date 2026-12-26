@@ -6,8 +6,9 @@ A 3D web map of a Minecraft world, for Paper. One jar, no database and no other 
 
 1. Put the jar into `plugins/` and start the server once.
 2. Open `plugins/PrettyMap/settings.yml`. Set the worlds with their middle and radius, and set `accept-mojang-download` to `true`. The map needs Minecraft's textures. They belong to Mojang and are not in this plugin, so your server downloads its own copy.
-3. Restart the server. The map is on port 8110 and fills up from the middle outwards.
-4. Give it https, with Cloudflare, your own web server or your own certificate: [docs/https.md](docs/https.md). The map loads faster then, and Safari runs it several times slower without.
+3. Put the [modules](#modules) you want into `plugins/PrettyMap/modules/`, such as the one that shows players.
+4. Restart the server. The map is on port 8110 and fills up from the middle outwards.
+5. Give it https, with Cloudflare, your own web server or your own certificate: [docs/https.md](docs/https.md). The map loads faster then, and Safari runs it several times slower without.
 
 `resource-packs` takes your own packs, such as the one Nexo makes. Check that you may show their textures on a website.
 
@@ -25,16 +26,22 @@ People can search for players, for the names of markers in all layers of the ope
 
 Plugins can put points, lines and areas on the map, and `markers.yml` takes your own without a plugin. See [docs/markers.md](docs/markers.md).
 
-## Add-ons for other plugins
+## Modules
 
-Each is a small jar of its own that goes into `plugins/` next to PrettyMap. PrettyMap does not need them. Each layer has its switch under Layers on the page.
+Players on the map and everything about other plugins are modules: small jars that go into `plugins/PrettyMap/modules/`. Take only those you want, and restart the server. A module whose plugin is missing says so in the log and does nothing.
 
-| Jar | Needs | Layers |
+| Jar | Needs | What it adds |
 | --- | --- | --- |
+| `prettymap-players` | | Players with their names and faces, the list of players, and `/prettymap hide` and `show` |
 | `prettymap-realty` | Realty, WorldGuard | Plots for sale and plots for rent, both off at first. They say the price, never whose the plot is. With `listing` in its `config.yml` each links to its page on your website |
 | `prettymap-directions` | Directions, WorldGuard | Stations, bus stops, and train lines, which are off at first and go straight from station to station |
+| `prettymap-chunkyborder` | Chunky, ChunkyBorder | The border of each world. Its name, colour, width and whether it is shown at first come from `map-options` in ChunkyBorder's `config.yml` |
 
-A plot's new price or tenant shows within about a second. Every hour all plots are read again.
+Settings of a module are in `plugins/PrettyMap/modules/<name>/config.yml`, and `/prettymap reload` reads them again.
+
+A plot's new price or tenant shows within about a second. Every hour all plots are read again. A changed border shows at once too.
+
+Modules use [plugin-infrastructure](https://github.com/MCCitiesNetwork/plugin-infrastructure). To write one, start from a folder in `modules/`. A plugin of its own can put markers on the map as well: [docs/markers.md](docs/markers.md).
 
 ## Commands
 
@@ -42,17 +49,19 @@ A plot's new price or tenant shows within about a second. Every hour all plots a
 | --- | --- | --- |
 | `/prettymap status` | Says how much is left to draw and how many pages are open | `prettymap.admin` |
 | `/prettymap redraw` | Draws everything again; the old map stays on show | `prettymap.admin` |
-| `/prettymap reload` | Reads the title, the drawing speed, the address, port and certificate, `markers.yml` and the icons again; worlds, packs and players need a restart | `prettymap.admin` |
-| `/prettymap hide` | Takes you off the map, also after a restart | `prettymap.hide` |
-| `/prettymap show` | Brings you back | `prettymap.hide` |
+| `/prettymap reload` | Reads the title, the drawing speed, the address, port and certificate, `markers.yml`, the icons and the settings of modules again; worlds, packs and aliases need a restart | `prettymap.admin` |
+| `/prettymap hide` | Takes you off the map, also after a restart. Needs the module players | `prettymap.hide` |
+| `/prettymap show` | Brings you back. Needs the module players | `prettymap.hide` |
+
+`/map` does the same as `/prettymap`. `aliases` in `settings.yml` changes that name or adds more.
 
 Operators have `prettymap.admin`, everybody has `prettymap.hide`.
 
 ## Players
 
-Players are on the map of the world they are in, with their name and face. Spectators, invisible players, players hidden by a vanish plugin and those who used `/prettymap hide` are not. `show-players: false` leaves everybody out.
+With the module players, players are on the map of the world they are in, with their name and face. Spectators, invisible players, players hidden by a vanish plugin and those who used `/prettymap hide` are not. Without the module nobody is on it.
 
-For the faces your server gets the skins of players on the map from `textures.minecraft.net`, once for each skin, and keeps the 8 x 8 dots of the face in `plugins/PrettyMap/faces/`. The browsers of visitors only ever ask your server. `player-faces: false` turns this off.
+For the faces your server gets the skins of players on the map from `textures.minecraft.net`, once for each skin, and keeps the 8 x 8 dots of the face in `plugins/PrettyMap/modules/players/faces/`. The browsers of visitors only ever ask your server. `faces: false` in the module's `config.yml` turns this off.
 
 ## Compared with other maps
 
@@ -79,7 +88,7 @@ One world, a circle of 6 km across with a large city, drawn from nothing on the 
 | --- | --- | --- | --- | --- | --- |
 | View | 3D, angled, flat | 3D, flat, free flight | Flat | Flat | Flat, or angled pictures |
 | A changed block shows | In less than a second | Each region file at most once a minute, by default | About a second after its picture is saved | Not checked | Live, no time stated |
-| Players with faces | Yes | Yes | Yes | Yes | Yes |
+| Players with faces | Yes, a module | Yes | Yes | Yes | Yes |
 | Follow a player | Yes | Yes | Yes | Yes | Not checked |
 | Search | Players, places, coordinates | Markers | No | No | Not checked |
 | Markers from plugins | Yes | Yes | Yes | Yes | Yes |

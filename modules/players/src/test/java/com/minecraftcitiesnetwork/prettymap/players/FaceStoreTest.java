@@ -1,4 +1,4 @@
-package com.minecraftcitiesnetwork.prettymap.skin;
+package com.minecraftcitiesnetwork.prettymap.players;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;

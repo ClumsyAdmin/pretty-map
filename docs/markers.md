@@ -63,6 +63,8 @@ public void onEnable() {
 | A town with many corners | `Marker.area`, with `hole` for what does not belong to it |
 | An area around a place | `Marker.circle` |
 
+For a border or an outline alone, use `Marker.ground` with `fill(colour, 0)`. A click inside it then goes to what lies there.
+
 `Marker.area` with one height is flat and does not follow hills, `Marker.ground` does. What lies behind a building shines through faintly.
 
 ## Text

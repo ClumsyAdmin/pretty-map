@@ -44,7 +44,8 @@ final class RealtyChanges {
     private RealtyChanges() {
     }
 
-    static void follow(@NotNull Plugin plugin, @NotNull Executor worker, @NotNull Plots plots) {
+    /** @return what to unregister in the end */
+    static @NotNull Listener follow(@NotNull Plugin plugin, @NotNull Executor worker, @NotNull Plots plots) {
         Listener listener = new Listener() {
         };
         for (Class<? extends RealtyRegionEvent> kind : KINDS) {
@@ -60,5 +61,6 @@ final class RealtyChanges {
                 }
             }, plugin);
         }
+        return listener;
     }
 }

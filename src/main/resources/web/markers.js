@@ -1,5 +1,5 @@
 // Points, lines and areas on the map. Loaded once there are any.
-import { GROUND } from './city.js';
+import { BOTTOM, GROUND } from './city.js';
 import { book } from './marker-book.js';
 import { Card } from './marker-card.js';
 import { isShown, listLayers } from './marker-layers.js';
@@ -30,7 +30,12 @@ const unmade = new Set();
 let shownLayers = [], camera, hand, lastClick, guest = null;
 
 const middle = () => view.about.middle;
-const groundAt = (x, z) => view.heightAt(x, z, GROUND);
+/** Where nothing is drawn, as around the round piece of a world, the sea goes on. */
+const groundAt = (x, z) => {
+	const height = view.heightAt(x, z, GROUND);
+	return height > BOTTOM ? height : view.about.sea;
+};
+const land = () => ({ heightAt: groundAt, radius: view.about.radius });
 const shapesShown = () => shownLayers.flatMap(({ markers }) => [...markers.values()].filter(marker => marker.shape));
 const hasSomethingToSay = ({ label, detail }) => label || detail;
 
@@ -56,10 +61,10 @@ function showLayers() {
 	painter.drop(GUEST);
 	if (guest && !shownLayers.some(({ id }) => id === card.layer)) {
 		const layer = { id: GUEST, markers: new Map([[guest.id, guest]]) };
-		painter.take(layer, middle(), groundAt);
+		painter.take(layer, middle(), land());
 		shownLayers.push(layer);
 	}
-	for (const layer of shownLayers) if (unmade.delete(layer.id)) painter.take(layer, middle(), groundAt);
+	for (const layer of shownLayers) if (unmade.delete(layer.id)) painter.take(layer, middle(), land());
 	signs.take(shownLayers.flatMap(({ markers }) => [...markers.values()].filter(({ point }) => point)));
 	touch();
 }

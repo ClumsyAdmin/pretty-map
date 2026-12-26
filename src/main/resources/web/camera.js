@@ -1,8 +1,7 @@
 // Looks at a place on the ground from a distance, and works out what that means for the picture.
-import { GROUND, ROOFS } from './city.js';
+import { BOTTOM, GROUND, ROOFS } from './city.js';
 import { touch } from './redraw.js';
 
-const BOTTOM = -64;
 /** Where the camera looks between islands, until it has been over one. */
 const ISLANDS = 64;
 export const NEAREST = 12, FARTHEST = 9000;

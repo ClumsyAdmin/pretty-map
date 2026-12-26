@@ -13,40 +13,49 @@ import java.util.Objects;
 import java.util.logging.Level;
 import org.bukkit.World;
 import org.bukkit.configuration.InvalidConfigurationException;
-import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/** Shows the stops and train lines of Directions on PrettyMap. */
-public final class DirectionsMap extends JavaPlugin {
+/** The stops and train lines of Directions on the map, from {@link #start} until {@link #close}. */
+final class DirectionsMap implements AutoCloseable {
 
     /** Directions does not tell when its files are read again, so they are looked at once a minute. */
     private static final long TICKS_BETWEEN = 1200;
 
-    private Stops stops;
-    private Path folder;
+    private final Plugin plugin;
+    private final PrettyMapApi map;
+    private final Stops stops;
+    private final Path folder;
+    private final BukkitTask rounds;
     private String lastProblem = "";
+    /** Guarded by this. */
+    private boolean isClosed;
 
-    @Override
-    public void onEnable() {
-        PrettyMapApi map = getServer().getServicesManager().load(PrettyMapApi.class);
-        if (map == null) {
-            getLogger().severe("PrettyMap is not running, so there is nothing to show.");
-            getServer().getPluginManager().disablePlugin(this);
-            return;
-        }
-        this.folder = getDataFolder().toPath().resolveSibling("Directions");
-        this.stops = new Stops((id, name) -> map.layer(this, id, name), kind -> icon(map, kind));
-        getServer().getScheduler().runTaskTimer(this, this::lookAgain, 0, TICKS_BETWEEN);
+    private DirectionsMap(@NotNull Plugin plugin, @NotNull PrettyMapApi map) {
+        this.plugin = plugin;
+        this.map = map;
+        this.folder = plugin.getDataFolder().toPath().resolveSibling("Directions");
+        this.stops = new Stops((id, name) -> map.layer(plugin, "directions." + id, name), this::icon);
+        this.rounds = plugin.getServer().getScheduler().runTaskTimer(plugin, this::lookAgain, 0, TICKS_BETWEEN);
+    }
+
+    static @NotNull DirectionsMap start(@NotNull Plugin plugin) {
+        return new DirectionsMap(plugin,
+                Objects.requireNonNull(plugin.getServer().getServicesManager().load(PrettyMapApi.class)));
     }
 
     /** Bukkit lists the worlds only on the main thread. Reading files and looking up regions is not for that thread. */
     private void lookAgain() {
-        List<World> worlds = List.copyOf(getServer().getWorlds());
-        getServer().getScheduler().runTaskAsynchronously(this, () -> show(worlds));
+        List<World> worlds = List.copyOf(this.plugin.getServer().getWorlds());
+        this.plugin.getServer().getScheduler().runTaskAsynchronously(this.plugin, () -> show(worlds));
     }
 
-    private void show(@NotNull List<World> worlds) {
+    private synchronized void show(@NotNull List<World> worlds) {
+        if (this.isClosed) {
+            return;
+        }
         try {
             this.stops.show(Network.read(this.folder), regionId -> place(worlds, regionId), worlds);
             this.lastProblem = "";
@@ -54,7 +63,7 @@ public final class DirectionsMap extends JavaPlugin {
             // Said once, not every minute
             if (!this.lastProblem.equals(ex.toString())) {
                 this.lastProblem = ex.toString();
-                getLogger().log(Level.WARNING, "Could not read the lines of Directions. The map keeps those it has.", ex);
+                this.plugin.getLogger().log(Level.WARNING, "Could not read the lines of Directions. The map keeps those it has.", ex);
             }
         }
     }
@@ -74,16 +83,24 @@ public final class DirectionsMap extends JavaPlugin {
     }
 
     /** The picture for a kind of transport, or a dot where there is none. */
-    private @NotNull String icon(@NotNull PrettyMapApi map, @NotNull String kind) {
+    private @NotNull String icon(@NotNull String kind) {
         if (!List.of("bus", "train").contains(kind)) {
             return "dot";
         }
-        try (InputStream picture = Objects.requireNonNull(getResource(kind + ".png"))) {
-            return map.addIcon(this, kind, picture.readAllBytes());
+        try (InputStream picture = Objects.requireNonNull(
+                DirectionsMap.class.getResourceAsStream("/" + kind + ".png"))) {
+            return this.map.addIcon(this.plugin, "directions-" + kind, picture.readAllBytes());
         } catch (IOException ex) {
-            getLogger().log(Level.WARNING, "Could not read the picture " + kind + ".png", ex);
+            this.plugin.getLogger().log(Level.WARNING, "Could not read the picture " + kind + ".png", ex);
             return "dot";
         }
+    }
+
+    @Override
+    public synchronized void close() {
+        this.isClosed = true;
+        this.rounds.cancel();
+        this.stops.close();
     }
 
     record Place(@NotNull World world, double x, double y, double z) {

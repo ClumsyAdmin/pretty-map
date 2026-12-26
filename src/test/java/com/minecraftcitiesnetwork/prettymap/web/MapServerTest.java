@@ -1,6 +1,5 @@
 package com.minecraftcitiesnetwork.prettymap.web;
 
-import com.minecraftcitiesnetwork.prettymap.skin.FaceStore;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -13,7 +12,6 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -31,7 +29,6 @@ class MapServerTest {
     private Path folder;
     private final LiveFeed feed = new LiveFeed();
     private final HttpClient client = HttpClient.newHttpClient();
-    private FaceStore faces;
     private MapServer server;
 
     @BeforeEach
@@ -43,13 +40,8 @@ class MapServerTest {
         Files.writeString(this.folder.resolve("map/worlds/the_end/0/1_1.gz"), "end");
         Files.writeString(this.folder.resolve("map/worlds/the_end/chunks.gz"), "private");
         Files.writeString(this.folder.resolve("secret.gz"), "private");
-        Files.createDirectories(this.folder.resolve("faces"));
-        Files.writeString(this.folder.resolve("faces/0a1b.png"), "face");
-        Files.writeString(this.folder.resolve("faces/0a1b.new"), "half");
-        this.faces = new FaceStore(this.folder.resolve("faces"), URI.create("http://127.0.0.1:1/"),
-                Duration.ofSeconds(1), Logger.getLogger("test"));
         this.server = new MapServer(this::read, () -> "{}",
-                world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, this.faces, new NoExtras(),
+                world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, new OneFace(), new NoExtras(),
                 Logger.getLogger("test"));
         this.server.moveTo(new WebAddress("127.0.0.1", 0, null));
     }
@@ -57,6 +49,19 @@ class MapServerTest {
     private @Nullable MapFile read(@NotNull String path, long wanted, long has) throws IOException {
         Path file = this.folder.resolve("map").resolve(path);
         return Files.exists(file) ? new MapFile(Files.readAllBytes(file), wanted == 5) : null;
+    }
+
+    private static final class OneFace implements People {
+
+        @Override
+        public boolean areShown() {
+            return true;
+        }
+
+        @Override
+        public byte @Nullable [] face(@NotNull String key) {
+            return key.equals("0a1b") ? "face".getBytes(StandardCharsets.UTF_8) : null;
+        }
     }
 
     private static final class NoExtras implements MapServer.Extras {
@@ -75,7 +80,6 @@ class MapServerTest {
     @AfterEach
     void stop() {
         this.server.close();
-        this.faces.close();
         this.client.close();
     }
 

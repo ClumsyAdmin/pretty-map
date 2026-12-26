@@ -1,32 +1,34 @@
-package com.minecraftcitiesnetwork.prettymap.player;
+package com.minecraftcitiesnetwork.prettymap.players;
 
 import com.minecraftcitiesnetwork.prettymap.web.LiveFeed;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.metadata.MetadataValue;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 /** Tells open pages once a second where players are. Runs on the main thread, and only while somebody looks. */
-public final class PlayerWatch implements Runnable {
+final class PlayerWatch implements Runnable {
 
     private final World world;
     private final LiveFeed feed;
     private final HiddenPlayers hidden;
     private final PlayerFaces faces;
+    private final BooleanSupplier hasFaces;
     private final PlayerNews news;
 
-    /** @param faces null when the map shows no faces */
-    public PlayerWatch(@NotNull World world, @NotNull LiveFeed feed, @NotNull HiddenPlayers hidden,
-                       @Nullable PlayerFaces faces) {
+    /** @param hasFaces whether names have a face beside them. May change at any time */
+    PlayerWatch(@NotNull World world, @NotNull LiveFeed feed, @NotNull HiddenPlayers hidden,
+                       @NotNull PlayerFaces faces, @NotNull BooleanSupplier hasFaces) {
         this.world = world;
         this.feed = feed;
         this.hidden = hidden;
         this.faces = faces;
+        this.hasFaces = hasFaces;
         this.news = new PlayerNews(feed);
     }
 
@@ -41,7 +43,7 @@ public final class PlayerWatch implements Runnable {
             if (isShown(player)) {
                 Location at = player.getLocation();
                 spots.add(Spot.of(player.getUniqueId(), player.getName(),
-                        this.faces == null ? null : this.faces.of(player), at.getX(), at.getY(), at.getZ(), at.getYaw()));
+                        this.hasFaces.getAsBoolean() ? this.faces.of(player) : null, at.getX(), at.getY(), at.getZ(), at.getYaw()));
             }
         }
         this.news.tell(spots);

@@ -4,7 +4,7 @@ import { readAddress } from './worlds.js';
 
 const LEVELS = 7;
 /** Heights in tops.gz are halved to fit into a byte, and counted from the bottom of the world. */
-const BOTTOM = -64;
+export const BOTTOM = -64;
 const SPOT_BITS = 3; // one height per 8 x 8 blocks
 
 export const ROOFS = 0, GROUND = 1;

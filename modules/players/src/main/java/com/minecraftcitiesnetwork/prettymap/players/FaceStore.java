@@ -1,4 +1,4 @@
-package com.minecraftcitiesnetwork.prettymap.skin;
+package com.minecraftcitiesnetwork.prettymap.players;
 
 import java.io.IOException;
 import java.net.URI;
@@ -33,7 +33,7 @@ import org.jetbrains.annotations.Nullable;
  * Gets the faces of players from Mojang's skins, and keeps them in memory and on disk. Visitors get them from here, so
  * their browsers never ask Mojang. Only players on the map start a download, never a visitor.
  */
-public final class FaceStore implements AutoCloseable {
+final class FaceStore implements AutoCloseable {
 
     public static final URI MOJANG = URI.create("https://textures.minecraft.net/texture/");
 
@@ -71,7 +71,7 @@ public final class FaceStore implements AutoCloseable {
      * @param skins    where skins come from; the id of a texture is added
      * @param patience how long one download may take in all
      */
-    public FaceStore(@NotNull Path folder, @NotNull URI skins, @NotNull Duration patience, @NotNull Logger logger) {
+    FaceStore(@NotNull Path folder, @NotNull URI skins, @NotNull Duration patience, @NotNull Logger logger) {
         this.folder = folder;
         this.skins = skins;
         this.patience = patience;

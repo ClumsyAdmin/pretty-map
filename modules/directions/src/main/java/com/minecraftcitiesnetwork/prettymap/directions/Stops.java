@@ -52,6 +52,11 @@ final class Stops {
         });
     }
 
+    void close() {
+        this.shown.values().forEach(MarkerLayer::delete);
+        this.shown.clear();
+    }
+
     private @NotNull MarkerLayer makeLayer(@NotNull String kind) {
         MarkerLayer layer = this.layers.apply(kind.replaceAll("[^a-z0-9._-]", "-"), switch (kind) {
             case TRAIN -> "Stations";

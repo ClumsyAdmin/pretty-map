@@ -1,0 +1,3 @@
+# Whether names have the player's face beside them. Your server gets the skins from Mojang and passes the faces on, so
+# visitors never ask Mojang themselves.
+faces: true

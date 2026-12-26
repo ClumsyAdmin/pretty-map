@@ -3,6 +3,7 @@ package com.minecraftcitiesnetwork.prettymap.settings;
 import com.minecraftcitiesnetwork.prettymap.web.WebAddress;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.configurate.objectmapping.ConfigSerializable;
@@ -21,8 +22,7 @@ public record PrettyMapSettings(
         @Setting("certificate-key") @Nullable String certificateKey,
         @Setting("core-percent") int corePercent,
         @Setting("resource-packs") @Required @NotNull List<String> resourcePacks,
-        @Setting("show-players") boolean showPlayers,
-        @Setting("player-faces") boolean playerFaces
+        @Setting("aliases") @Required @NotNull List<String> aliases
 ) {
 
     private static final int DEFAULT_PORT = 8110;
@@ -36,6 +36,13 @@ public record PrettyMapSettings(
         corePercent = corePercent <= 0 ? DEFAULT_PERCENT : Math.min(MOST_PERCENT, corePercent);
         worlds = List.copyOf(worlds);
         resourcePacks = List.copyOf(resourcePacks);
+        aliases = aliases.stream().map(PrettyMapSettings::commandName)
+                .filter(name -> !name.isEmpty()).distinct().toList();
+    }
+
+    /** What people type after the slash, which some will write as well. A command cannot have spaces. */
+    private static @NotNull String commandName(@NotNull String written) {
+        return written.replaceAll("^/+|\\s", "").toLowerCase(Locale.ROOT);
     }
 
     /** Where the map can be opened. Without a certificate that is plain http. */

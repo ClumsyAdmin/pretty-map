@@ -1,4 +1,4 @@
-package com.minecraftcitiesnetwork.prettymap.player;
+package com.minecraftcitiesnetwork.prettymap.players;
 
 import com.google.gson.JsonArray;
 import com.minecraftcitiesnetwork.prettymap.web.LiveFeed;
