@@ -10,8 +10,10 @@ import { FADE, FRAGMENT_START, LIGHT } from './shaders.js';
 const HEAD = 16, PER_MODEL = 12, PER_CORNER = 16;
 /** Numbers in a file for each that stands somewhere: place 3, turn 9, model, light. */
 const NUMBERS = 14;
-/** The same on the graphics chip: place 3, how much of it is shown, turn 9, light, and two that make the row even. */
+/** The same on the graphics chip: place 3, the number of its piece, turn 9, light, and two that make the row even. */
 const PIXELS = 4, IN_ROW = 256;
+/** The first row holds how much is shown of each piece, as that changes with every picture while pieces fade in. */
+const MOST_PIECES = IN_ROW * PIXELS;
 /** Rooms and small things are left out beyond these distances, in blocks. painter.js does the same with blocks. */
 const ROOMS_UNTIL = 150, SMALL_UNTIL = 220;
 /** What reaches less than this from its middle counts as small, in blocks. */
@@ -45,7 +47,7 @@ ${LIGHT}
 
 void main() {
 	int i = (first + gl_InstanceID) * ${PIXELS};
-	ivec2 from = ivec2(i % ${IN_ROW * PIXELS}, i / ${IN_ROW * PIXELS});
+	ivec2 from = ivec2(i % ${IN_ROW * PIXELS}, 1 + i / ${IN_ROW * PIXELS});
 	vec4 a = texelFetch(places, from, 0), b = texelFetch(places, from + ivec2(1, 0), 0);
 	vec4 c = texelFetch(places, from + ivec2(2, 0), 0), d = texelFetch(places, from + ivec2(3, 0), 0);
 	mat3 turn = mat3(b.xyz, vec3(b.w, c.xy), vec3(c.zw, d.x));
@@ -54,7 +56,7 @@ void main() {
 	vec3 size = vec3(dot(turn[0], turn[0]), dot(turn[1], turn[1]), dot(turn[2], turn[2]));
 	vec3 n = normalize(turn * (normal / max(size, vec3(1e-9))));
 	float direction = dot(n * n, vec3(n.x < 0. ? .66 : .78, n.y < 0. ? .55 : 1., n.z < 0. ? .72 : .9));
-	kind = vec4(tint * lightFrom(direction, 1., d.y), a.w);
+	kind = vec4(tint * lightFrom(direction, 1., d.y), texelFetch(places, ivec2(int(a.w), 0), 0).x);
 	uv = place;
 }`,
 	fragment: FRAGMENT_START + FADE.replace('uniform float amount;', '') + `
@@ -84,6 +86,8 @@ export class Props {
 	/** What is drawn now, as [model, first, count], and out of what that was made. */
 	#calls = [];
 	#madeOf;
+	#amounts = new Float32Array(MOST_PIECES * 4);
+	#shown = '';
 	#origin = [0, 0];
 	/** By their place without a version: { url, parts, used }. While `url` is not the newest, a newer one is on its way. */
 	#files = new Map();
@@ -106,7 +110,7 @@ export class Props {
 	draw(items, camera, use) {
 		this.#frame++;
 		this.#refreshModels();
-		const parts = items.map(item => this.#partOf(item)).filter(Boolean);
+		const parts = items.map(item => this.#partOf(item)).filter(Boolean).slice(0, MOST_PIECES);
 		if (!this.#models || !parts.length) return 0;
 		this.#place(parts, camera);
 		if (!this.#calls.length) return 0;
@@ -118,6 +122,7 @@ export class Props {
 		gl.bindTexture(gl.TEXTURE_2D, this.#models.sheet);
 		gl.activeTexture(gl.TEXTURE0 + PLACES_UNIT);
 		gl.bindTexture(gl.TEXTURE_2D, this.#places);
+		this.#fade(parts);
 		gl.bindVertexArray(this.#models.corners);
 		gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
 		let faces = 0;
@@ -140,7 +145,7 @@ export class Props {
 		if (file.url !== url && !file.isComing) this.#fetch(file, url);
 		const numbers = file.parts[x & 1 | (z & 1) << 1];
 		const reach = distance < ROOMS_UNTIL ? 2 : distance < SMALL_UNTIL ? 1 : 0;
-		return numbers && { id: `${file.url} ${x} ${z} ${reach} ${amount}`, x, z, amount, reach, ...numbers };
+		return numbers && { id: `${file.url} ${x} ${z} ${reach}`, x, z, amount, reach, ...numbers };
 	}
 
 	async #fetch(file, url) {
@@ -240,13 +245,13 @@ export class Props {
 		this.#origin = origin;
 		const { counts, reaches } = this.#models, tally = new Map();
 		const each = visit => {
-			for (const part of parts) {
+			for (const [piece, part] of parts.entries()) {
 				// Those in rooms come last in the list
 				const end = part.reach === 2 ? part.numbers.length : part.outside * NUMBERS;
 				for (let i = 0; i < end; i += NUMBERS) {
 					const model = part.models[i + 12];
 					// One that is not known yet comes with the next models
-					if (counts[model] && (part.reach || reaches[model] >= SMALL)) visit(model, part, i);
+					if (counts[model] && (part.reach || reaches[model] >= SMALL)) visit(model, part, i, piece);
 				}
 			}
 		};
@@ -255,18 +260,27 @@ export class Props {
 		this.#calls = [...tally].map(([model, count]) => [model, (total += count) - count, count]);
 		const next = new Map(this.#calls.map(([model, first]) => [model, first]));
 		const rows = Math.ceil(total / IN_ROW), all = new Float32Array(rows * IN_ROW * PIXELS * 4);
-		each((model, { x, z, amount, numbers }, i) => {
+		each((model, { x, z, numbers }, i, piece) => {
 			const to = next.get(model) * PIXELS * 4;
 			next.set(model, next.get(model) + 1);
 			all[to] = numbers[i] + x * 64 - origin[0];
 			all[to + 1] = numbers[i + 1];
 			all[to + 2] = numbers[i + 2] + z * 64 - origin[1];
-			all[to + 3] = amount;
+			all[to + 3] = piece;
 			for (let k = 0; k < 9; k++) all[to + 4 + k] = numbers[i + 3 + k];
 			all[to + 13] = numbers[i + 13];
 		});
 		if (total) this.#sendPlaces(all, rows);
 		free(all);
+	}
+
+	/** Notes how much is shown of each piece. Its texture is the active one. */
+	#fade(parts) {
+		const shown = parts.map(part => part.amount).join();
+		if (shown === this.#shown) return;
+		this.#shown = shown;
+		parts.forEach(({ amount }, i) => this.#amounts[i * 4] = amount);
+		this.#gl.texSubImage2D(this.#gl.TEXTURE_2D, 0, 0, 0, parts.length, 1, this.#gl.RGBA, this.#gl.FLOAT, this.#amounts);
 	}
 
 	#sendPlaces(all, rows) {
@@ -276,12 +290,13 @@ export class Props {
 			gl.deleteTexture(this.#places);
 			this.#places = gl.createTexture();
 			this.#rows = Math.ceil(rows * 1.5);
+			this.#shown = '';
 			gl.bindTexture(kind, this.#places);
-			gl.texStorage2D(kind, 1, gl.RGBA32F, IN_ROW * PIXELS, this.#rows);
+			gl.texStorage2D(kind, 1, gl.RGBA32F, IN_ROW * PIXELS, this.#rows + 1);
 			gl.texParameteri(kind, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
 			gl.texParameteri(kind, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 		}
 		gl.bindTexture(kind, this.#places);
-		gl.texSubImage2D(kind, 0, 0, 0, IN_ROW * PIXELS, rows, gl.RGBA, gl.FLOAT, all);
+		gl.texSubImage2D(kind, 0, 0, 1, IN_ROW * PIXELS, rows, gl.RGBA, gl.FLOAT, all);
 	}
 }

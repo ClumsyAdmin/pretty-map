@@ -8,6 +8,8 @@ import { LOOKS } from './worlds.js';
 /** Rooms and small parts are left out beyond these distances, in blocks. */
 const ROOMS_UNTIL = 150, SMALL_UNTIL = 220;
 
+const TRY_AGAIN = 5000;
+
 export class Painter {
 	#gl;
 	#city;
@@ -125,8 +127,14 @@ export class Painter {
 
 	async #loadProps() {
 		this.#props = null;
-		const { Props } = await import('./props.js');
-		this.#props = new Props(this.#gl, this.#city);
+		try {
+			const { Props } = await import('./props.js');
+			this.#props = new Props(this.#gl, this.#city);
+		} catch (error) {
+			console.warn(error);
+			await new Promise(done => setTimeout(done, TRY_AGAIN));
+			this.#props = undefined;
+		}
 		touch();
 	}
 
