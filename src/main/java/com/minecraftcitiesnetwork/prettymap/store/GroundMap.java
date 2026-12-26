@@ -49,6 +49,10 @@ public final class GroundMap {
     private volatile Packed packedTops;
     private volatile Packed packedRough;
 
+    /** Where 64 x 64 heights lie: blocks divided by 512. */
+    public record Place(int x, int z) {
+    }
+
     private record Packed(int version, byte @NotNull [] content) {
     }
 
@@ -290,18 +294,20 @@ public final class GroundMap {
         return packed.content;
     }
 
-    /** One of the files in tops/, or null when that place is not on the map. Any thread may ask. */
-    public byte @Nullable [] topsAt(int x, int z) throws IOException {
-        byte[] tile = this.tops.tile(x - this.spotX / GroundTops.WIDE, z - this.spotZ / GroundTops.WIDE);
-        return tile == null ? null : Pack.zip(tile);
+    /** One of the files in tops/: the heights of these places one after the other. Any thread may ask. */
+    public byte @NotNull [] topsAt(@NotNull List<Place> places) throws IOException {
+        ByteBuffer all = ByteBuffer.allocate(places.size() * GroundTops.WIDE * GroundTops.WIDE * 2);
+        for (Place place : places) {
+            this.tops.writeTile(place.x() - this.spotX / GroundTops.WIDE, place.z() - this.spotZ / GroundTops.WIDE, all);
+        }
+        return Pack.zip(all.array());
     }
 
     /** Writes everything down for the next start. */
-    public void save(@NotNull Path topsFile) throws IOException {
+    public void save() throws IOException {
         if (this.isSaved) {
             return;
         }
-        Pack.write(topsFile, tops());
         Pack.write(this.file, Pack.zip(this.levels[0]::writeTo));
         this.isSaved = true;
     }

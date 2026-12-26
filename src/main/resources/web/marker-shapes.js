@@ -1,5 +1,5 @@
 // Turns lines, areas and circles into what the graphics chip draws: triangles, and pieces of line.
-import { layOnGround } from './marker-ground.js';
+import { blocksAround, blocksUnder, cutForGround, layOnGround } from './marker-ground.js';
 import { triangles } from './triangles.js';
 
 /** Numbers for each piece of line: from 3, to 3, colour 1, width 1, reach 4, limits 2. */
@@ -31,15 +31,29 @@ function take() {
 }
 
 /**
- * Returns `corners`, three numbers each, and the `order` in which they make triangles; `lines`; `reach`, the ball around
- * it; and `about`, what every corner has to know as well: colour 1, reach 4, limits 2.
+ * Cuts a marker into parts. Returns `blocks`, x and z of all whose height has to be known, and `build`, which gets a
+ * function that tells the height at x and z. That returns `corners`, three numbers each, and the `order` in which they
+ * make triangles; `lines`; `reach`, the ball around it; and `about`, what every corner has to know as well: colour 1,
+ * reach 4, limits 2.
  *
  * All places are counted from the middle of the world, as the graphics chip has few digits.
  *
- * @param land for areas that lie on the ground: `heightAt` tells how high it is at x and z, and `radius` how far there is any
+ * @param radius how far from the middle there is ground
  */
-export function buildShape(marker, middle, land) {
-	const parts = partsOf(marker, middle, land);
+export function cutShape(marker, middle, radius) {
+	if (marker.line || marker.circle || marker.heights) {
+		return { blocks: [], build: () => writeShape(marker, marker.line ? lineParts(marker.line, middle) : areaParts(marker, middle)) };
+	}
+	const cut = () => cutForGround(areaParts({ ...marker, heights: [0, 0] }, middle), radius);
+	const lift = (parts, heightAt) => writeShape(marker, layOnGround(parts, (x, z) => heightAt(x + middle[0], z + middle[1])));
+	// Nearly all are small, and there can be thousands of them
+	const blocks = blocksAround(marker.area[0]);
+	if (blocks) return { blocks, build: heightAt => lift(cut(), heightAt) };
+	const parts = cut();
+	return { blocks: blocksUnder(parts, middle), build: heightAt => lift(parts, heightAt) };
+}
+
+function writeShape(marker, parts) {
 	const reach = reachOf(parts.lines), end = [...reach, marker.nearest ?? 0, marker.farthest ?? ANY_DISTANCE];
 	writeColour(marker.fill, marker.opacity);
 	write(...end);
@@ -50,13 +64,6 @@ export function buildShape(marker, middle, land) {
 		write(marker.width, ...end);
 	}
 	return { corners: Float32Array.from(parts.corners.flat()), order: Uint32Array.from(parts.order), about, lines: take(), reach };
-}
-
-function partsOf(marker, middle, land) {
-	if (marker.line) return lineParts(marker.line, middle);
-	if (marker.circle || marker.heights) return areaParts(marker, middle);
-	return layOnGround(areaParts({ ...marker, heights: [0, 0] }, middle),
-		(x, z) => land.heightAt(x + middle[0], z + middle[1]), land.radius);
 }
 
 /** Notes every place once, however many triangles meet there. */

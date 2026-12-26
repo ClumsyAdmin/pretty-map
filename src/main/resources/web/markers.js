@@ -4,6 +4,7 @@ import { book } from './marker-book.js';
 import { Card } from './marker-card.js';
 import { isShown, listLayers } from './marker-layers.js';
 import { MarkerPainter } from './marker-painter.js';
+import { cutShape } from './marker-shapes.js';
 import { pick } from './marker-pick.js';
 import { Signs } from './marker-signs.js';
 import { panel } from './panel.js';
@@ -23,21 +24,22 @@ const NEAR = 250, AROUND = 3, LEAST = 120;
 const GUEST = 'found', SPOT = 'spot';
 
 const { canvas, gl } = view;
-// Areas lie on the ground
-await view.heights;
 const painter = new MarkerPainter(gl), signs = new Signs(gl);
 const card = new Card(), part = document.querySelector('#card');
 /** Ids of layers whose lines and areas have to be made before they can be seen. */
 const unmade = new Set();
 let shownLayers = [], camera, hand, lastClick, guest = null;
+/** The guest that the camera goes to as soon as its shape is made. */
+let coming = null;
 
 const middle = () => view.about.middle;
 /** Where nothing is drawn, as around the round piece of a world, the sea goes on. */
-const groundAt = (x, z) => {
-	const height = view.heightAt(x, z, GROUND);
+const groundOf = heights => (x, z) => {
+	const height = heights.at(x, z, GROUND);
 	return height > BOTTOM ? height : view.about.sea;
 };
-const land = () => ({ heightAt: groundAt, radius: view.about.radius });
+/** By the ids of layers: for whom their shapes are being made. Whoever comes later takes the place. */
+const making = new Map();
 const shapesShown = () => shownLayers.flatMap(({ markers }) => [...markers.values()].filter(marker => marker.shape));
 const hasSomethingToSay = ({ label, detail }) => label || detail;
 
@@ -45,28 +47,51 @@ const hasSomethingToSay = ({ label, detail }) => label || detail;
 function take(changes) {
 	if (!changes) {
 		painter.keepOnly(new Set());
+		making.clear();
 		// Coordinates mean another place in another world
 		if (card.layer === SPOT) card.hide();
 	}
 	for (const [id, haveShapes] of changes ?? [...book.layers.keys()].map(id => [id, true])) {
 		const layer = book.layers.get(id);
-		if (!layer) painter.drop(id);
+		if (!layer) forget(id);
 		else if (haveShapes) unmade.add(id);
 	}
 	listLayers(book.layers.values(), showLayers);
 	showLayers();
 }
 
+function forget(id) {
+	painter.drop(id);
+	making.delete(id);
+}
+
+/** Makes the lines and areas of a layer. Those on the ground have to wait until it is known how high that is there. */
+function make(layer) {
+	const shapes = [...layer.markers.values()].filter(({ point, shape }) => !point && !shape);
+	const cut = shapes.map(marker => [marker, cutShape(marker, middle(), view.about.radius)]), me = {};
+	making.set(layer.id, me);
+	view.whenHeights(cut.flatMap(([, { blocks }]) => blocks), heights => {
+		if (making.get(layer.id) !== me) return;
+		making.delete(layer.id);
+		for (const [marker, { build }] of cut) marker.shape = build(groundOf(heights));
+		painter.take(layer);
+		touch();
+		if (!coming?.shape) return;
+		if (coming === guest) arrive(coming);
+		coming = null;
+	});
+}
+
 function showLayers() {
 	refreshCard();
 	shownLayers = [...book.layers.values()].filter(isShown).sort((a, b) => a.order - b.order);
-	painter.drop(GUEST);
+	forget(GUEST);
 	if (guest && !shownLayers.some(({ id }) => id === card.layer)) {
 		const layer = { id: GUEST, markers: new Map([[guest.id, guest]]) };
-		painter.take(layer, middle(), land());
+		make(layer);
 		shownLayers.push(layer);
 	}
-	for (const layer of shownLayers) if (unmade.delete(layer.id)) painter.take(layer, middle(), land());
+	for (const layer of shownLayers) if (unmade.delete(layer.id)) make(layer);
 	signs.take(shownLayers.flatMap(({ markers }) => [...markers.values()].filter(({ point }) => point)));
 	touch();
 }
@@ -93,7 +118,10 @@ export function showFound(layer, id) {
 
 /** Shows a place of which only the coordinates are known. */
 export function showSpot(x, z) {
-	goTo(SPOT, { id: SPOT, colour: 0x0063C0, point: [x + .5, groundAt(x, z) + 1, z + .5] });
+	const { id } = view.about;
+	view.whenHeights([[x, z]], heights => {
+		if (id === view.about.id) goTo(SPOT, { id: SPOT, colour: 0x0063C0, point: [x + .5, groundOf(heights)(x, z) + 1, z + .5] });
+	});
 }
 
 function goTo(layer, marker) {
@@ -101,6 +129,11 @@ function goTo(layer, marker) {
 	card.layer = layer;
 	showLayers();
 	// Shapes know their size only once they are made
+	coming = marker.point || marker.shape ? null : marker;
+	if (!coming) arrive(marker);
+}
+
+function arrive(marker) {
 	const { point, shape, nearest = 0, farthest = Infinity } = marker, now = view.cam;
 	const [x, y, z, size] = point ?? [shape.reach[0] + middle()[0], shape.reach[1], shape.reach[2] + middle()[1], shape.reach[3]];
 	const wanted = point ? Math.min(now.d, NEAR) : Math.max(LEAST, size * AROUND);

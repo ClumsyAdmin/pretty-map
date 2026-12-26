@@ -673,7 +673,7 @@ final class WorldDrawing {
         try {
             // Nobody would know after a restart which of the files from afar are behind
             drawGround();
-            this.ground.save(this.folder.resolve("tops.gz"));
+            this.ground.save();
             this.store.save();
             // Last, so that nothing counts as drawn that is not on disk yet
             this.ledger.save(this.waiting.patches());

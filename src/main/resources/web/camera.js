@@ -14,6 +14,9 @@ const LEAST_PITCH = 20;
 
 const radians = degrees => degrees * Math.PI / 180;
 
+/** The place from which all of a world is in the picture: x, z, distance, pitch, turn. */
+export const homeOf = ({ middle, radius }) => [...middle, Math.min(FARTHEST, radius * 1.6), 48, 0];
+
 export class Camera {
 	#city;
 
@@ -25,13 +28,9 @@ export class Camera {
 
 	/** Goes where all of the open world is in the picture. */
 	home() {
-		const { middle, sea, radius, kind } = this.#city.about;
-		this.x = middle[0];
+		const { sea, kind } = this.#city.about;
+		[this.x, this.z, this.d, this.p, this.r] = homeOf(this.#city.about);
 		this.y = kind === 'floating' ? ISLANDS : sea + 3;
-		this.z = middle[1];
-		this.d = Math.min(FARTHEST, radius * 1.6);
-		this.p = 48;
-		this.r = 0;
 		/** The height of what it looks at when that is above the ground, or null. */
 		this.lookUp = null;
 		/** The pitch it really has: it looks more steeply where a building would be in the way. */
@@ -40,6 +39,8 @@ export class Camera {
 
 	/** Follows the ground, and stays above ground and roofs. */
 	stand(dt) {
+		const [backX, backZ] = this.#behind(this.shownPitch ?? this.p);
+		this.#city.heights.keepAround([[this.x, this.z], [backX, backZ]]);
 		const ground = Math.max(this.#floor(), this.lookUp ?? BOTTOM) + 2;
 		const isFirst = this.shownPitch === undefined;
 		if (Math.abs(ground - this.y) > .05) {
@@ -60,22 +61,28 @@ export class Camera {
 
 	#floor() {
 		const { kind, sea } = this.#city.about, height = this.#city.heights.at(this.x, this.z, GROUND);
+		// Stays as high as it is until that is here
+		if (height === null) return this.y - 2;
 		// Between islands there is nothing to stand on: stays as high as it is
 		if (kind === 'floating') return height > BOTTOM ? height : this.y - 2;
 		return Math.max(sea - 1, height);
 	}
 
+	/** Over which block it stands when it looks down so steeply. */
+	#behind(degrees) {
+		const back = Math.sin(radians(degrees)) * this.d, turn = radians(this.r);
+		return [this.x - back * Math.sin(turn), this.z + back * Math.cos(turn)];
+	}
+
 	#isBlocked(degrees) {
-		const pitch = radians(degrees), turn = radians(this.r);
-		const x = this.x - Math.sin(pitch) * Math.sin(turn) * this.d;
-		const z = this.z + Math.sin(pitch) * Math.cos(turn) * this.d;
-		const lowest = Math.max(this.#groundAround(x, z) + 5, this.#city.heights.at(x, z, ROOFS) + 3);
+		const pitch = radians(degrees), [x, z] = this.#behind(degrees);
+		const lowest = Math.max(this.#groundAround(x, z) + 5, this.#city.heights.atLeast(x, z, ROOFS) + 3);
 		return this.y + Math.cos(pitch) * this.d < lowest;
 	}
 
 	#groundAround(x, z) {
 		return Math.max(BOTTOM, ...[[0, 0], [-6, 0], [6, 0], [0, -6], [0, 6]].map(([dx, dz]) =>
-			this.#city.heights.at(x + dx, z + dz, GROUND)));
+			this.#city.heights.atLeast(x + dx, z + dz, GROUND)));
 	}
 
 	/** Works out the matrix, and what lies in the picture. Heights in here are counted from the bottom of the world. */
@@ -95,7 +102,7 @@ export class Camera {
 		Object.assign(this, { back, right, up, forward: [Math.sin(turn), 0, -Math.cos(turn)] });
 
 		const eye = [this.x + back[0] * this.reach, this.y - BOTTOM + back[1] * this.reach, this.z + back[2] * this.reach];
-		eye[1] = Math.max(eye[1], this.#city.heights.at(eye[0], eye[2], GROUND) - BOTTOM + 3);
+		eye[1] = Math.max(eye[1], this.#city.heights.atLeast(eye[0], eye[2], GROUND) - BOTTOM + 3);
 		this.eye = eye;
 
 		// Everything is drawn relative to the eye, so the matrix only turns and projects

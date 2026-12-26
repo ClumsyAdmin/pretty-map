@@ -45,7 +45,8 @@ public final class PrettyMap implements AutoCloseable {
     private static final long STOP_WITHIN = 20_000;
     /** Pages load the heights anew rather than hear of more changes than this. */
     private static final int MOST_TOPS = 1000;
-    private static final Pattern PIECE = Pattern.compile("([0-7]|tops)/(-?\\d{1,7})_(-?\\d{1,7})\\.gz");
+    private static final Pattern PIECE = Pattern.compile("([0-7])/(-?\\d{1,7})_(-?\\d{1,7})\\.gz");
+    private static final Pattern TOPS = Pattern.compile("(-?\\d{1,7})_(-?\\d{1,7})");
     /** The level that a page loads before all others, and the most files of it that index.html names. */
     private static final int COARSEST = 6;
     private static final int MOST_COARSE = 300;
@@ -162,9 +163,9 @@ public final class PrettyMap implements AutoCloseable {
             return null;
         }
         Matcher piece = PIECE.matcher(name);
-        if (piece.matches() && piece.group(1).equals("tops")) {
-            byte[] tops = files.ground.topsAt(Integer.parseInt(piece.group(2)), Integer.parseInt(piece.group(3)));
-            return tops == null ? null : new MapFile(tops, false);
+        if (name.startsWith("tops/")) {
+            return new MapFile(files.ground.topsAt(TOPS.matcher(name).results().map(place -> new GroundMap.Place(
+                    Integer.parseInt(place.group(1)), Integer.parseInt(place.group(2)))).toList()), false);
         }
         if (piece.matches()) {
             return files.store.read(new PieceStore.Key(Integer.parseInt(piece.group(1)),

@@ -33,6 +33,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   as when the page comes straight from the sources, the page asks.
 - What the first picture needs comes before all else on the line: `index.html` sends for the coarsest pieces and a few
   heights, and the shapes of blocks wait until a worker has begun. Nothing large may be asked for before that.
+- `heights.js` knows exact heights only of some places. `at` gives null and sends for them when they are not here, `atLeast`
+  something lower, and `when` waits for all that a marker needs. Never ask for all heights: large worlds have 134 MB.
 - The page never gives up: whatever does not come is asked for again.
 - `PieceStore` packs quickly at first, and `tidy` makes files small while there is nothing to draw. Content and version stay.
 - The page sleeps while nothing changes. Call `touch()` when the picture is another one, `wake()` when it may soon be.
