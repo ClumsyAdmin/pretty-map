@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.prettymap.city;
 
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
@@ -64,6 +65,50 @@ class PatchBuilderTest {
         Assertions.assertEquals(16, open.ground().getFirst().heights()[0], "the floor of the hall");
     }
 
+    /** 32 layers of floor, and something thin in the air above it. */
+    private static @NotNull List<ChunkSection> plane(int layer, @NotNull String kind) {
+        long[] data = new long[256];
+        Arrays.fill(data, (layer & 15) * 16, (layer & 15) * 16 + 16, 0x1111111111111111L);
+        return List.of(new ChunkSection(-4, new String[] {"stone"}, null), new ChunkSection(-3, new String[] {"stone"}, null),
+                new ChunkSection((layer >> 4) - 4, new String[] {"air", kind}, data));
+    }
+
+    @Test
+    void whatFloatsIsNoTower() {
+        // Two chunks wide
+        Patch high = new PatchBuilder(new TwoKinds()).build(new PatchView(0, 0, WorldKind.LAND),
+                (x, z) -> x < 2 && z >= 0 && z < 2 ? plane(103, "stone") : plane(103, "air"));
+        Assertions.assertEquals(32, high.ground().getFirst().heights()[0]);
+        long floating = high.ground().getFirst().floating()[0];
+        Assertions.assertEquals(104, Floating.top(floating));
+        Assertions.assertEquals(103, Floating.bottom(floating));
+        Assertions.assertEquals(0x646464, Floating.colour(floating));
+        Patch low = new PatchBuilder(new TwoKinds()).build(new PatchView(0, 0, WorldKind.LAND), (x, z) -> plane(40, "stone"));
+        Assertions.assertEquals(41, low.ground().getFirst().heights()[0], "a roof");
+        Assertions.assertEquals(0, low.ground().getFirst().floating()[0]);
+    }
+
+    @Test
+    void aRopeIsNotTheBottomOfABalloon() {
+        long balloon = Floating.of(120, 100, 0xff0000);
+        long rope = Floating.of(120, 40, 0xff0000);
+        Assertions.assertEquals(balloon, Floating.half(balloon, rope, balloon, 0));
+        Assertions.assertEquals(balloon, Floating.half(rope, balloon, 0, 0));
+        Assertions.assertEquals(rope, Floating.half(rope, balloon, rope, 0));
+        Assertions.assertEquals(0, Floating.half(0, rope, 0, 0));
+    }
+
+    @Test
+    void aRoofOfSlabsIsSeenFromAfar() {
+        Patch patch = new PatchBuilder(new TwoKinds()).build(new PatchView(0, 0, WorldKind.LAND), (x, z) -> plane(40, "slab"));
+        for (int level = 1; level <= 2; level++) {
+            int wanted = level;
+            PieceReader piece = new PieceReader(PieceReader.bytes(patch.pieces().stream().filter(one -> one.level() == wanted).findFirst()
+                    .orElseThrow().content()));
+            Assertions.assertNotEquals(0, piece.cell(8, 40 >> level, 8), "level " + level);
+        }
+    }
+
     @Test
     void rockWithoutAHallIsCutFlat() {
         Patch patch = new PatchBuilder(new TwoKinds()).build(new PatchView(0, 0, WorldKind.ROOFED), (x, z) -> hall(x, z).stream()
@@ -114,12 +159,12 @@ class PatchBuilderTest {
 
         @Override
         public int colour(int state) {
-            return state == 1 ? 0x646464 : 0;
+            return state > 0 ? 0x646464 : 0;
         }
 
         @Override
         public float fill(int state) {
-            return state == 1 ? 1 : 0;
+            return state == 1 ? 1 : state > 1 ? .6f : 0;
         }
     }
 }

@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.prettymap.store;
 
 import com.minecraftcitiesnetwork.prettymap.city.Bounds;
 import com.minecraftcitiesnetwork.prettymap.city.Box;
+import com.minecraftcitiesnetwork.prettymap.city.Floating;
 import com.minecraftcitiesnetwork.prettymap.city.Patch;
 import com.minecraftcitiesnetwork.prettymap.city.Piece;
 import java.io.BufferedInputStream;
@@ -109,7 +110,8 @@ public final class GroundMap {
         for (int i = 0; i < ground.heights().length; i++) {
             int x = west + i % wide;
             int z = north + i / wide;
-            if (this.levels[0].set(x, z, ground.heights()[i], ground.colours()[i])) {
+            if (this.levels[0].set(x, z, ground.heights()[i], ground.colours()[i])
+                    | this.levels[0].setFloating(x, z, ground.floating()[i])) {
                 different.add(x, z);
             }
         }
@@ -179,11 +181,18 @@ public final class GroundMap {
         int cells = WIDE * WIDE;
         byte[] out = new byte[cells * 5];
         boolean any = false;
+        List<int[]> floating = new ArrayList<>();
         for (int i = 0; i < cells; i++) {
             int x = fromX + i % WIDE - 1;
             int z = fromZ + i / WIDE - 1;
             if (x < 0 || z < 0 || x >= wide || z >= wide || spots.height(x, z) == 0) {
                 continue;
+            }
+            long above = spots.floating(x, z);
+            if (above != 0) {
+                int colour = Floating.colour(above);
+                floating.add(new int[] {i, i >> 8, Floating.top(above), Floating.top(above) >> 8, Floating.bottom(above),
+                    Floating.bottom(above) >> 8, colour >> 16, colour >> 8, colour});
             }
             int height = spots.height(x, z);
             int colour = spots.colour(x, z);
@@ -194,7 +203,20 @@ public final class GroundMap {
             out[i + 4 * cells] = (byte) colour;
             any |= i % WIDE > 0 && i % WIDE <= Piece.CELLS && i / WIDE > 0 && i / WIDE <= Piece.CELLS;
         }
-        return any ? ByteBuffer.wrap(out) : null;
+        return any ? ByteBuffer.wrap(floating.isEmpty() ? out : with(out, floating)) : null;
+    }
+
+    /** Adds what floats: one list for each of its numbers. */
+    private static byte @NotNull [] with(byte @NotNull [] piece, @NotNull List<int[]> floating) {
+        int count = floating.size();
+        byte[] all = Arrays.copyOf(piece, piece.length + count * floating.getFirst().length);
+        for (int i = 0; i < count; i++) {
+            int[] numbers = floating.get(i);
+            for (int k = 0; k < numbers.length; k++) {
+                all[piece.length + k * count + i] = (byte) numbers[k];
+            }
+        }
+        return all;
     }
 
     /** Works out a place of a level from the one before, which has twice as many spots to a side. */
@@ -221,6 +243,8 @@ public final class GroundMap {
             Arrays.sort(four);
             this.levels[level].set(x, z, four[2],
                     count == 0 ? 0 : red / count << 16 | green / count << 8 | blue / count);
+            this.levels[level].setFloating(x, z, Floating.half(from.floating(x * 2, z * 2), from.floating(x * 2 + 1, z * 2),
+                    from.floating(x * 2, z * 2 + 1), from.floating(x * 2 + 1, z * 2 + 1)));
         }
     }
 
@@ -241,7 +265,7 @@ public final class GroundMap {
                 while (left - near[height] >= 0) {
                     left -= near[height++];
                 }
-                int highest = this.levels[0].height(x, z);
+                int highest = Math.max(this.levels[0].height(x, z), Floating.top(this.levels[0].floating(x, z)));
                 if (this.tops.setHighest(x, z, highest)) {
                     isOther = true;
                     note(different, z * this.size + x, highest / 2);

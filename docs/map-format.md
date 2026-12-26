@@ -69,6 +69,10 @@ it is a colour plus 1, with five bits each for red, green and blue. Three number
 Five lists of 66 x 66 bytes: the low byte of the height, its high byte, red, green, blue. Height is counted from -64;
 0 means there is nothing.
 
+What floats with at least 12 blocks of air below it, such as a plane, is not part of that height. It comes after the five
+lists, in nine more with one byte for each spot where something floats: the low and the high byte of its place in the lists
+above, of the height where it ends, and of the height where it begins, and then red, green and blue. Most pieces have none.
+
 ## A piece of level 7
 
 Two numbers of four bytes: how many props are seen from outside, and how many stand in rooms. Then those props, first

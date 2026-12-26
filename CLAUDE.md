@@ -38,6 +38,9 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - `PageFiles` names the scripts by a folder that changes with any of them, so browsers keep them for good. It finds them by
   their names in quotes. It also writes into `index.html` what the page would have to ask first (`known`). Without that,
   as when the page comes straight from the sources, the page asks.
+- `CoarseCells` makes what is seen from afar, and `Floating` keeps what has much air below it apart from the land: as part of it
+  a plane would be a tower. What is thin or lies flat, such as snow and crops, only gives its colour (`Looks.cover`).
+- The page behind the canvas shines through wherever the canvas is not opaque, so `painter.js` never writes alpha.
 - What the first picture needs comes before all else on the line: `index.html` sends for the coarsest pieces and a few
   heights, and the shapes of blocks wait until a worker has begun. Nothing large may be asked for before that.
 - `heights.js` knows exact heights only of some places. `at` gives null and sends for them when they are not here, `atLeast`

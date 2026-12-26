@@ -91,7 +91,8 @@ class PatchUpdateTest {
         for (Patch.Ground ground : patch.ground()) {
             for (int i = 0; i < ground.heights().length; i++) {
                 drawn.put("ground " + (ground.x() + i % ground.wide()) + ", " + (ground.z() + i / ground.wide()),
-                        ground.heights()[i] + " " + Integer.toHexString(ground.colours()[i]));
+                        ground.heights()[i] + " " + Integer.toHexString(ground.colours()[i])
+                                + " " + ground.floating()[i]);
             }
         }
     }

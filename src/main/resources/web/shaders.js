@@ -198,6 +198,7 @@ void main() {
 	vec3 top = vec3(face.x & 63u, 0, face.x >> 6 & 63u) * cell + vec3(0, float(face.x >> 12 & 511u), 0);
 	vec3 corner;
 	if (side == 3) corner = vec3(s.x, 0, 1. - s.y) * cell;
+	else if (side == 2) corner = vec3(s.x, 0, s.y) * cell;
 	else if (side == 0) corner = vec3(0, down, s.x * cell);
 	else if (side == 1) corner = vec3(cell, down, (1. - s.x) * cell);
 	else if (side == 4) corner = vec3((1. - s.x) * cell, down, 0);

@@ -25,6 +25,8 @@ public final class BlockShapes implements Looks {
     private static final Pattern HEAD = Pattern.compile("head|skull");
     private static final Pattern THIN = Pattern.compile(
             "rail|torch|grass|flower|petals|button|pressure_plate|carpet|lantern|chain|rod");
+    /** So thin that it only paints what it lies on. */
+    private static final Pattern FLAT = Pattern.compile("(minecraft:)?(snow(\\[layers=[12]])?|\\w+_carpet(\\[.*)?)");
     private static final int DEEP_WATER = 37 << 16 | 104 << 8 | 114;
 
     private final Assets assets;
@@ -49,8 +51,9 @@ public final class BlockShapes implements Looks {
     private record Facts(byte @NotNull [] kinds, int @NotNull [] colours, float @NotNull [] fills) {
     }
 
+    /** @param hasTop whether it has a face that looks up, or is as simple as grass */
     private record Entry(@NotNull List<Face> faces, boolean solid, boolean merges, boolean fluid, int colour,
-                         boolean hasColour) {
+                         boolean hasTop) {
     }
 
     /** How a face lies, for the page: its side in the lowest three bits, and then these. */
@@ -63,6 +66,7 @@ public final class BlockShapes implements Looks {
     private static final int SOLID = 1;
     private static final int GLASS = 2;
     private static final int WATER = 4;
+    private static final int COVER = 8;
 
     /**
      * @param defaults the properties a block has when nothing else is said, by its name. Worlds leave those out
@@ -109,12 +113,12 @@ public final class BlockShapes implements Looks {
         Entry entry = read(name, plain, properties(name, state));
         this.names.add(state);
         this.entries.add(entry);
-        remember(number, name, plain, entry);
+        remember(number, name, FLAT.matcher(state).matches(), entry);
         this.numbers.put(state, number);
         return number;
     }
 
-    private void remember(int number, @NotNull String name, @NotNull String plain, @NotNull Entry entry) {
+    private void remember(int number, @NotNull String name, boolean flat, @NotNull Entry entry) {
         Facts old = this.facts;
         Facts now = old;
         if (number >= old.kinds.length) {
@@ -122,11 +126,11 @@ public final class BlockShapes implements Looks {
             now = new Facts(Arrays.copyOf(old.kinds, size), Arrays.copyOf(old.colours, size),
                     Arrays.copyOf(old.fills, size));
         }
-        boolean lava = plain.equals("lava");
+        boolean lava = name.equals("minecraft:lava");
         now.kinds[number] = (byte) ((entry.solid ? SOLID : 0) | (name.contains("glass") ? GLASS : 0)
-                | (name.startsWith("minecraft:water") ? WATER : 0));
+                | (name.startsWith("minecraft:water") ? WATER : 0) | (flat ? COVER : 0));
         now.colours[number] = entry.fluid && !lava ? DEEP_WATER : entry.colour;
-        now.fills[number] = entry.fluid ? 1 : !entry.hasColour ? 0 : entry.solid || entry.merges ? 1
+        now.fills[number] = entry.fluid ? 1 : flat || !entry.hasTop ? 0 : entry.solid || entry.merges ? 1
                 : entry.faces.size() > 4 && !THIN.matcher(name).find() ? .6f : 0;
         this.facts = now;
     }
@@ -198,12 +202,14 @@ public final class BlockShapes implements Looks {
         int covered = 0;
         double[] sum = new double[3];
         int count = 0;
+        // Crops have none, and are seen from the side
+        boolean hasTop = faces.size() < 5 && !faces.isEmpty() || faces.stream().anyMatch(face -> face.side() == 3);
         for (Face face : faces) {
             Texture texture = this.table.picture(face.texture());
             if (face.cube() && texture.solid()) {
                 covered |= 1 << face.side();
             }
-            if (face.side() == 3 || faces.size() < 5) {
+            if (face.side() == 3 || faces.size() < 5 || !hasTop) {
                 for (int i = 0; i < 3; i++) {
                     sum[i] += texture.mean()[i] * Tints.SHADES[face.tint()][i];
                 }
@@ -212,7 +218,7 @@ public final class BlockShapes implements Looks {
         }
         int colour = count == 0 ? 0 : (int) (sum[0] / count) << 16 | (int) (sum[1] / count) << 8
                 | (int) (sum[2] / count);
-        return new Entry(List.copyOf(faces), covered == 63, merges, fluid, colour, count > 0);
+        return new Entry(List.copyOf(faces), covered == 63, merges, fluid, colour, hasTop);
     }
 
     @Override
@@ -243,6 +249,11 @@ public final class BlockShapes implements Looks {
     @Override
     public float fill(int state) {
         return this.facts.fills[state];
+    }
+
+    @Override
+    public float cover(int state) {
+        return is(state, COVER) ? 1 : Looks.super.cover(state);
     }
 
     /** Changes when a kind of block fills its place, shines or is coloured in another way than before. */

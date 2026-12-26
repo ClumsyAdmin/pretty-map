@@ -10,6 +10,8 @@ final class GroundSums {
     private final Box box;
     private final int[] heights;
     private final float[][] sums;
+    /** What floats above each column. Null while nothing does, as almost everywhere. */
+    private long[] floating;
 
     GroundSums(@NotNull Box box) {
         this.box = box;
@@ -31,6 +33,31 @@ final class GroundSums {
         this.sums[3][spot]++;
     }
 
+    /** @param bottom the height where it begins; below that is air */
+    void addFloating(int x, int z, int top, int bottom, float red, float green, float blue) {
+        if (x < this.box.x() || z < this.box.z() || x >= this.box.endX() || z >= this.box.endZ()) {
+            return;
+        }
+        if (this.floating == null) {
+            this.floating = new long[this.box.columns()];
+        }
+        this.floating[(z - this.box.z()) * this.box.wide() + x - this.box.x()] = Floating.of(top, bottom,
+                Math.round(red) << 16 | Math.round(green) << 8 | Math.round(blue));
+    }
+
+    private long @NotNull [] floating() {
+        long[] now = this.floating;
+        for (int part = Patch.Ground.SPOT, wide = this.box.wide(); now != null && part > 1; part /= 2, wide /= 2) {
+            long[] half = new long[now.length / 4];
+            for (int i = 0; i < half.length; i++) {
+                int at = i / (wide / 2) * 2 * wide + i % (wide / 2) * 2;
+                half[i] = Floating.half(now[at], now[at + 1], now[at + wide], now[at + wide + 1]);
+            }
+            now = half;
+        }
+        return now == null ? new long[this.sums[0].length] : now;
+    }
+
     @NotNull Patch.Ground finish() {
         int[] now = this.heights;
         for (int part = Patch.Ground.SPOT, wide = this.box.wide(); part > 1; part /= 2, wide /= 2) {
@@ -45,7 +72,7 @@ final class GroundSums {
                     | Math.round(this.sums[1][i] / count) << 8 | Math.round(this.sums[2][i] / count);
         }
         return new Patch.Ground(this.box.x() / Patch.Ground.SPOT, this.box.z() / Patch.Ground.SPOT,
-                this.box.wide() / Patch.Ground.SPOT, heights, colours);
+                this.box.wide() / Patch.Ground.SPOT, heights, colours, floating());
     }
 
     /** The second highest of every four: a single mast does not make a tower, and a gap does not make a hole. */

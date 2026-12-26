@@ -1,20 +1,39 @@
-// The land from far away: a flat top for every column, and walls down to lower neighbours.
+// The land from far away: a flat top for every column, and walls down to lower neighbours. What floats has a bottom as well.
 import { SIZE, WIDE, readGround } from './piece.js';
-import { EAST, FaceList, isOnEdge, NORTH, SOUTH, UP, WEST } from './mesh-parts.js';
+import { DOWN, EAST, FaceList, isOnEdge, NORTH, SOUTH, UP, WEST } from './mesh-parts.js';
 
 const AROUND = [[-1, WEST], [1, EAST], [-WIDE, NORTH], [WIDE, SOUTH]];
 /** Where two versions of the land meet, walls go down this far, so that no gap shows. */
 const SKIRT = 12;
 
+const packed = (red, green, blue) => red >> 3 << 11 | green >> 2 << 5 | blue >> 3;
+
+function addFloating(list, { cells, tops, bottoms, red, green, blue }) {
+	const at = new Map(Array.from(cells, (cell, i) => [cell, i]));
+	for (const [cell, i] of at) {
+		const x = cell % WIDE, z = cell / WIDE | 0;
+		if (x < 1 || x > SIZE || z < 1 || z > SIZE) continue;
+		const colour = packed(red[i], green[i], blue[i]), top = tops[i], bottom = bottoms[i], place = x - 1 | z - 1 << 6;
+		list.add((place | top << 12 | UP << 21) >>> 0, colour);
+		list.add((place | bottom << 12 | DOWN << 21) >>> 0, colour);
+		for (const [step, side] of AROUND) {
+			const next = isOnEdge(side, x, z) ? undefined : at.get(cell + step);
+			// Where the next one hides only the lower part of the wall, that is left out
+			const low = next !== undefined && bottoms[next] <= bottom ? Math.max(bottom, tops[next]) : bottom;
+			if (low < top) list.add((place | top << 12 | side << 21) >>> 0, colour | top - low << 16);
+		}
+	}
+}
+
 export function meshGround(bytes) {
-	const { heights, red, green, blue } = readGround(bytes);
+	const { heights, red, green, blue, floating } = readGround(bytes);
 	const list = new FaceList();
 	for (let z = 1; z <= SIZE; z++) {
 		for (let x = 1; x <= SIZE; x++) {
 			const i = z * WIDE + x;
 			const y = heights[i];
 			if (!y) continue;
-			const colour = red[i] >> 3 << 11 | green[i] >> 2 << 5 | blue[i] >> 3;
+			const colour = packed(red[i], green[i], blue[i]);
 			const place = x - 1 | z - 1 << 6 | y << 12;
 			list.add((place | UP << 21) >>> 0, colour);
 			for (const [step, side] of AROUND) {
@@ -24,5 +43,6 @@ export function meshGround(bytes) {
 			}
 		}
 	}
+	if (floating.cells.length) addFloating(list, floating);
 	return { solid: list.finish(), clear: new Uint32Array(0) };
 }

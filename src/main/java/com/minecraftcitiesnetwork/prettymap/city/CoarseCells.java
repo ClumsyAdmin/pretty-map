@@ -19,8 +19,14 @@ final class CoarseCells {
      */
     private static final int QUARTERS = 4;
     private static final int SUMS = 6;
-    /** A cell shows when more than this many of its eight places are taken. */
-    private static final float ENOUGH = 2.9f;
+    /** A cell shows when more than this many of its eight places are taken. A roof of one layer of slabs has 2.4. */
+    private static final float ENOUGH = 2.3f;
+    /** With at least this much open air below it, something floats. */
+    private static final int FLOATS = 12;
+    /** From afar slopes show their sides too: so many blocks below the top of a column, each counting this much, and darker. */
+    private static final int SIDES = 4;
+    private static final float SIDE = .35f;
+    private static final float SHADE = .75f;
 
     private static final int OPEN = 1;
     private static final int FULL = 2;
@@ -48,6 +54,12 @@ final class CoarseCells {
     private float[] blue = new float[0];
     private float[] fill = new float[0];
     private boolean[] hidden = new boolean[0];
+    /** The colour of the last top, with what can be seen of its sides. */
+    private float topRed;
+    private float topGreen;
+    private float topBlue;
+    /** The lowest place of what floated last. */
+    private int under;
 
     CoarseCells(@NotNull Looks looks, @NotNull Spread spread) {
         this.looks = looks;
@@ -110,12 +122,69 @@ final class CoarseCells {
             int z = tileZ * 4 + (i >> 2);
             int top = column(blocks, (z * this.wide + x) * height + bottom, low, Math.min(high, reach), layers);
             if (top >= 0) {
+                int column = (z * this.wide + x) * height + bottom;
+                showSides(blocks, column, top, low);
+                int land = below(blocks, column, low, top);
+                if (land >= 0) {
+                    ground.addFloating(x + this.box.x() - PatchBuilder.MARGIN, z + this.box.z() - PatchBuilder.MARGIN,
+                            bottom + top + 1, bottom + this.under, this.topRed, this.topGreen, this.topBlue);
+                    top = land;
+                    showSides(blocks, column, top, low);
+                }
                 ground.add(x + this.box.x() - PatchBuilder.MARGIN, z + this.box.z() - PatchBuilder.MARGIN,
-                        bottom + top + 1, this.red[top], this.green[top], this.blue[top]);
+                        bottom + top + 1, this.topRed, this.topGreen, this.topBlue);
             }
             addUp((i >> 3) * 2 + (i >> 1 & 1), low, Math.min(high, reach));
         }
         mix(tileX, tileZ, low, high, layers);
+    }
+
+    /** Mixes what can be seen below the top of a column into the colour of the top. */
+    private void showSides(char @NotNull [] blocks, int from, int top, int low) {
+        float weight = 1;
+        float r = this.red[top];
+        float g = this.green[top];
+        float b = this.blue[top];
+        // Water has the colour of its depth already
+        int end = this.looks.isWater(visible(blocks[from + top])) ? top : Math.max(low, top - SIDES);
+        for (int y = top - 1; y >= end && this.fill[y] > 0; y--) {
+            weight += SIDE;
+            r += SIDE * SHADE * this.red[y];
+            g += SIDE * SHADE * this.green[y];
+            b += SIDE * SHADE * this.blue[y];
+        }
+        this.topRed = r / weight;
+        this.topGreen = g / weight;
+        this.topBlue = b / weight;
+    }
+
+    /** Returns the highest place below what floats at the top of a column, or -1 when nothing does. Notes where that ends. */
+    private int below(char @NotNull [] blocks, int from, int start, int top) {
+        int land = -1;
+        int air = 0;
+        this.under = top;
+        for (int y = top - 1; y >= start; y--) {
+            if (land >= 0 && blocks[from + y] == Looks.HIDDEN) {
+                // The inside of the land. What floats has one too
+                break;
+            }
+            // Far in under something wide the air counts as a room
+            if (blocks[from + y] == Looks.AIR || blocks[from + y] == Looks.ROOM) {
+                air++;
+            } else {
+                if (air >= FLOATS && this.fill[y] > 0) {
+                    // Something else may float below it, but only the first counts, and what the land is
+                    land = y;
+                    air = 0;
+                } else if (land < 0 && air < FLOATS) {
+                    this.under = y;
+                    air = 0;
+                } else if (this.fill[y] > 0) {
+                    air = 0;
+                }
+            }
+        }
+        return land;
     }
 
     /** Adds the column to the sums of the quarter of the tile it stands in. */
@@ -227,9 +296,10 @@ final class CoarseCells {
             if (share > 0 && above != 0 && this.looks.fill(above) == 0 && this.looks.colour(above) != 0) {
                 // A plant colours the ground it stands on
                 int plant = this.looks.colour(above);
-                r = .35f * r + .65f * (plant >> 16 & 255);
-                g = .35f * g + .65f * (plant >> 8 & 255);
-                b = .35f * b + .65f * (plant & 255);
+                float cover = this.looks.cover(above);
+                r = (1 - cover) * r + cover * (plant >> 16 & 255);
+                g = (1 - cover) * g + cover * (plant >> 8 & 255);
+                b = (1 - cover) * b + cover * (plant & 255);
             }
             boolean wet = this.looks.isWater(state);
             if (!wet && share > 0) {

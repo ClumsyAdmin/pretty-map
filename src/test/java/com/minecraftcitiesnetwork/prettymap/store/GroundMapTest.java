@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.prettymap.store;
 
+import com.minecraftcitiesnetwork.prettymap.city.Floating;
 import com.minecraftcitiesnetwork.prettymap.city.Patch;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -69,6 +70,29 @@ class GroundMapTest {
     }
 
     @Test
+    void whatFloatsIsThereAgainAfterAStart() throws IOException {
+        GroundMap ground = open(2);
+        Patch.Ground land = land();
+        land.floating()[0] = Floating.of(200, 190, 0xffffff);
+        land.floating()[1] = Floating.of(210, 180, 0xffffff);
+        ground.put(0, 0, land);
+        PieceStore store = new PieceStore(this.folder);
+        ground.draw(store);
+        ground.save();
+        GroundMap again = open(2);
+        byte[] tops = Pack.unzip(again.tops());
+        int spot = again.size() / 2 * again.size() + again.size() / 2;
+        Assertions.assertEquals(200 / 2, tops[spot]);
+        Assertions.assertEquals(210 / 2, tops[spot + 1] & 255);
+        Assertions.assertEquals(HIGH / 2, tops[spot + 2]);
+        Assertions.assertArrayEquals(Pack.unzip(ground.tops()), tops);
+        again.touch(0, 0);
+        Assertions.assertTrue(again.draw(store).files().isEmpty(), "the same files");
+        again.put(0, 0, land());
+        Assertions.assertFalse(again.draw(store).files().isEmpty(), "it is gone");
+    }
+
+    @Test
     void theFileOfAnotherAreaIsLeftAlone() throws IOException {
         GroundMap ground = open(2);
         ground.put(0, 0, land());
@@ -88,6 +112,6 @@ class GroundMapTest {
         int[] colours = new int[heights.length];
         Arrays.fill(heights, (short) HIGH);
         Arrays.fill(colours, 0x336699);
-        return new Patch.Ground(0, 0, Patch.Ground.SPOTS, heights, colours);
+        return new Patch.Ground(0, 0, Patch.Ground.SPOTS, heights, colours, new long[heights.length]);
     }
 }

@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.util.Map;
+import java.util.TreeMap;
 import org.jetbrains.annotations.NotNull;
 
 /**
@@ -14,11 +16,14 @@ final class GroundLevel {
 
     private static final int BITS = 6;
     private static final int WIDE = 1 << BITS;
+    private static final int FLOATING = Integer.BYTES + Long.BYTES;
 
     private final int size;
     private final int tiles;
     private final short[][] heights;
     private final int[][] colours;
+    /** What floats above a spot, by row and column. Few spots have any. */
+    private final Map<Integer, Long> floating = new TreeMap<>();
 
     /** @param size how many spots wide and long, a multiple of 64 */
     GroundLevel(int size) {
@@ -43,6 +48,20 @@ final class GroundLevel {
         return tile == null ? 0 : tile[spot(x, z)];
     }
 
+    /** As {@link com.minecraftcitiesnetwork.prettymap.city.Floating} packs it, or 0. */
+    long floating(int x, int z) {
+        return this.floating.isEmpty() ? 0 : this.floating.getOrDefault(z * this.size + x, 0L);
+    }
+
+    /** Returns whether something else floated there before. */
+    boolean setFloating(int x, int z, long floating) {
+        if (floating == 0) {
+            return !this.floating.isEmpty() && this.floating.remove(z * this.size + x) != null;
+        }
+        Long before = this.floating.put(z * this.size + x, floating);
+        return before == null || before != floating;
+    }
+
     /** Returns whether the spot was different before. */
     boolean set(int x, int z, int height, int colour) {
         if (height(x, z) == height && colour(x, z) == colour) {
@@ -58,7 +77,7 @@ final class GroundLevel {
         return true;
     }
 
-    /** Writes all heights, row by row, and then all colours. */
+    /** Writes all heights, row by row, then all colours, and then what floats. */
     void writeTo(@NotNull OutputStream out) throws IOException {
         ByteBuffer row = ByteBuffer.allocate(this.size * Integer.BYTES);
         for (int z = 0; z < this.size; z++) {
@@ -75,6 +94,35 @@ final class GroundLevel {
             }
             out.write(row.array(), 0, row.position());
         }
+        writeFloating(out);
+    }
+
+    private void writeFloating(@NotNull OutputStream out) throws IOException {
+        ByteBuffer all = ByteBuffer.allocate(Integer.BYTES + this.floating.size() * FLOATING);
+        all.putInt(this.floating.size());
+        this.floating.forEach((spot, floating) -> all.putInt(spot).putLong(floating));
+        out.write(all.array());
+    }
+
+    /** Older files end before it. */
+    private boolean readFloating(@NotNull InputStream in) throws IOException {
+        byte[] count = in.readNBytes(Integer.BYTES);
+        if (count.length < Integer.BYTES) {
+            return count.length == 0;
+        }
+        int left = ByteBuffer.wrap(count).getInt();
+        // Another number means that this is the file of a larger map
+        if (left < 0 || left > this.size * this.size) {
+            return false;
+        }
+        for (; left > 0; left--) {
+            byte[] one = in.readNBytes(FLOATING);
+            if (one.length < FLOATING) {
+                return false;
+            }
+            this.floating.put(ByteBuffer.wrap(one).getInt(), ByteBuffer.wrap(one).getLong(Integer.BYTES));
+        }
+        return in.read() < 0;
     }
 
     /** Returns whether it was one of this size. Otherwise some spots may be filled in all the same. */
@@ -96,7 +144,7 @@ final class GroundLevel {
                 set(x, z, height(x, z), row.getInt(x * Integer.BYTES));
             }
         }
-        return in.read() < 0;
+        return readFloating(in);
     }
 
     private int tile(int x, int z) {

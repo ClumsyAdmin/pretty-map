@@ -56,10 +56,16 @@ export function readCells(bytes) {
 	return { lowest, height, cells, filled: filled.subarray(0, used) };
 }
 
-/** Returns the heights and colours of a piece of level 3 to 6, west to east and then north to south. */
+/**
+ * Returns the heights and colours of a piece of level 3 to 6, west to east and then north to south. And what floats above
+ * them: lists of where that is, how high it ends and begins, and its colour.
+ */
 export function readGround(bytes) {
 	const list = i => bytes.subarray(i * COLUMNS, (i + 1) * COLUMNS);
 	const heights = new Uint16Array(COLUMNS);
 	for (let i = 0; i < COLUMNS; i++) heights[i] = bytes[i] | bytes[COLUMNS + i] << 8;
-	return { heights, red: list(2), green: list(3), blue: list(4) };
+	const from = 5 * COLUMNS, count = (bytes.length - from) / 9 | 0, part = i => bytes.subarray(from + i * count, from + (i + 1) * count);
+	const pairs = i => part(i).length ? Uint16Array.from(part(i), (low, k) => low | part(i + 1)[k] << 8) : new Uint16Array(0);
+	const floating = { cells: pairs(0), tops: pairs(2), bottoms: pairs(4), red: part(6), green: part(7), blue: part(8) };
+	return { heights, red: list(2), green: list(3), blue: list(4), floating };
 }

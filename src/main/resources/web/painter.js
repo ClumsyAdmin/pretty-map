@@ -52,7 +52,11 @@ export class Painter {
 		gl.clearColor(...this.#look.sky, 1);
 		gl.disable(gl.BLEND);
 		gl.depthMask(true);
+		gl.colorMask(true, true, true, true);
 		gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+		// Leaves and glass are half clear to what is drawn behind them, but the picture is not to the page behind it:
+		// that would shine through at every edge
+		gl.colorMask(true, true, true, false);
 		gl.enable(gl.DEPTH_TEST);
 		gl.enable(gl.CULL_FACE);
 		gl.depthFunc(gl.LEQUAL);
