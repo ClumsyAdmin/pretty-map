@@ -1,0 +1,123 @@
+package com.minecraftcitiesnetwork.prettymap.build;
+
+import com.minecraftcitiesnetwork.prettymap.anvil.RegionFolder;
+import com.minecraftcitiesnetwork.prettymap.store.Pack;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.jetbrains.annotations.NotNull;
+
+/** Remembers how every chunk looked when it was drawn, and which patches still have to be drawn. One thread only. */
+final class ChunkLedger {
+
+    /** Changes when the format of the drawn pieces changes, which makes everything be drawn anew. */
+    private static final int FORMAT = 2;
+
+    record Place(int x, int z) {
+    }
+
+    private record Region(int @NotNull [] savedAt, int @NotNull [] fingerprints) {
+    }
+
+    private final Path file;
+    private final Map<Place, Region> regions = new HashMap<>();
+    private final Set<Place> drawn = new HashSet<>();
+
+    ChunkLedger(@NotNull Path file) {
+        this.file = file;
+    }
+
+    /** Returns false when the map on disk is of another format, and has to go. */
+    boolean load() throws IOException {
+        if (Files.notExists(this.file)) {
+            return true;
+        }
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(
+                Pack.unzip(Files.readAllBytes(this.file))))) {
+            if (in.readInt() != FORMAT) {
+                return false;
+            }
+            for (int left = in.readInt(); left > 0; left--) {
+                this.drawn.add(new Place(in.readInt(), in.readInt()));
+            }
+            for (int left = in.readInt(); left > 0; left--) {
+                Region region = region(new Place(in.readInt(), in.readInt()));
+                for (int i = 0; i < RegionFolder.CHUNKS; i++) {
+                    region.savedAt[i] = in.readInt();
+                    region.fingerprints[i] = in.readInt();
+                }
+            }
+        }
+        return true;
+    }
+
+    /** @param open patches that are drawn, but not with the latest blocks */
+    void save(@NotNull Set<Place> open) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            out.writeInt(FORMAT);
+            List<Place> done = this.drawn.stream().filter(patch -> !open.contains(patch)).toList();
+            out.writeInt(done.size());
+            for (Place patch : done) {
+                out.writeInt(patch.x);
+                out.writeInt(patch.z);
+            }
+            out.writeInt(this.regions.size());
+            for (Map.Entry<Place, Region> region : this.regions.entrySet()) {
+                out.writeInt(region.getKey().x);
+                out.writeInt(region.getKey().z);
+                for (int i = 0; i < RegionFolder.CHUNKS; i++) {
+                    out.writeInt(region.getValue().savedAt[i]);
+                    out.writeInt(region.getValue().fingerprints[i]);
+                }
+            }
+        }
+        Pack.write(this.file, Pack.zip(bytes.toByteArray()));
+    }
+
+    private @NotNull Region region(@NotNull Place place) {
+        return this.regions.computeIfAbsent(place,
+                key -> new Region(new int[RegionFolder.CHUNKS], new int[RegionFolder.CHUNKS]));
+    }
+
+    /**
+     * When the chunk was saved as it was last looked at, in seconds. Zero: never looked at. Below zero: it came from the
+     * server's memory, that many seconds after the beginning of time.
+     */
+    int savedAt(int chunkX, int chunkZ) {
+        Region region = this.regions.get(new Place(chunkX >> 5, chunkZ >> 5));
+        return region == null ? 0 : region.savedAt[index(chunkX, chunkZ)];
+    }
+
+    /** Returns whether the blocks are others than when the chunk was last looked at, or whether it was not there then. */
+    boolean look(int chunkX, int chunkZ, int savedAt, int fingerprint) {
+        Region region = region(new Place(chunkX >> 5, chunkZ >> 5));
+        int i = index(chunkX, chunkZ);
+        boolean isChanged = region.savedAt[i] == 0 ? savedAt != 0 : region.fingerprints[i] != fingerprint;
+        region.savedAt[i] = savedAt;
+        region.fingerprints[i] = fingerprint;
+        return isChanged;
+    }
+
+    private static int index(int chunkX, int chunkZ) {
+        return (chunkX & 31) + (chunkZ & 31) * 32;
+    }
+
+    @NotNull Set<Place> drawn() {
+        return this.drawn;
+    }
+
+    int fingerprint(int chunkX, int chunkZ) {
+        Region region = this.regions.get(new Place(chunkX >> 5, chunkZ >> 5));
+        return region == null ? 0 : region.fingerprints[index(chunkX, chunkZ)];
+    }
+}

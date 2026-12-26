@@ -1,9 +1,9 @@
 package sample;
 
-import com.minecraftcitiesnetwork.livemap.api.LiveMapApi;
-import com.minecraftcitiesnetwork.livemap.api.Marker;
-import com.minecraftcitiesnetwork.livemap.api.MarkerLayer;
-import com.minecraftcitiesnetwork.livemap.api.Shape;
+import com.minecraftcitiesnetwork.prettymap.api.PrettyMapApi;
+import com.minecraftcitiesnetwork.prettymap.api.Marker;
+import com.minecraftcitiesnetwork.prettymap.api.MarkerLayer;
+import com.minecraftcitiesnetwork.prettymap.api.Shape;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
@@ -24,7 +24,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Tries out LiveMap's API with made-up markers. It is for testing only and not part of LiveMap.
+ * Tries out PrettyMap's API with made-up markers. It is for testing only and not part of PrettyMap.
  *
  * <p>/markersample crowd points areas, time, worlds, city, awkward, move times, off, clear, or world name
  */
@@ -37,7 +37,7 @@ public final class MarkerSample extends JavaPlugin {
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label,
                              @NotNull String @NotNull [] args) {
-        LiveMapApi map = Objects.requireNonNull(getServer().getServicesManager().load(LiveMapApi.class));
+        PrettyMapApi map = Objects.requireNonNull(getServer().getServicesManager().load(PrettyMapApi.class));
         World world = getServer().getWorlds().getFirst();
         long start = System.nanoTime();
         switch (args.length == 0 ? "" : args[0]) {
@@ -68,7 +68,7 @@ public final class MarkerSample extends JavaPlugin {
     }
 
     /** As many as asked for, all over a city of 6000 blocks. */
-    private void crowd(@NotNull LiveMapApi map, @NotNull World world, int points, int areas) {
+    private void crowd(@NotNull PrettyMapApi map, @NotNull World world, int points, int areas) {
         Map<String, Marker> all = new HashMap<>();
         for (int i = 0; i < points; i++) {
             all.put("p" + i, Marker.point(around(3000, 2800), 70, around(3000, 2800)).label("Shop " + i)
@@ -86,7 +86,7 @@ public final class MarkerSample extends JavaPlugin {
     }
 
     /** One of everything a city may want: places, plots, shops, a town and a railway with stations. */
-    private void city(@NotNull LiveMapApi map, @NotNull World world) {
+    private void city(@NotNull PrettyMapApi map, @NotNull World world) {
         String icon = map.addIcon(this, "shop", icon());
         MarkerLayer places = map.layer(this, "places", "Places");
         places.setOrder(1);
@@ -124,8 +124,8 @@ public final class MarkerSample extends JavaPlugin {
         }
     }
 
-    /** How long LiveMap itself takes to accept 15,000 markers that are ready. */
-    private void time(@NotNull LiveMapApi map, @NotNull World world) {
+    /** How long PrettyMap itself takes to accept 15,000 markers that are ready. */
+    private void time(@NotNull PrettyMapApi map, @NotNull World world) {
         Map<String, Marker> all = new HashMap<>();
         for (int i = 0; i < 15_000; i++) {
             all.put("t" + i, Marker.point(around(3000, 2800), 70, around(3000, 2800)).label("Timed " + i).build());
@@ -142,7 +142,7 @@ public final class MarkerSample extends JavaPlugin {
     }
 
     /** One of each kind in the middle of a world. */
-    private void shapes(@NotNull LiveMapApi map, @NotNull World world) {
+    private void shapes(@NotNull PrettyMapApi map, @NotNull World world) {
         MarkerLayer shapes = map.layer(this, "shapes", "Shapes");
         shapes.put(world, "point", Marker.point(0, 80, 0).label("Point in " + world.getName()).size(1.5).build());
         shapes.put(world, "line", Marker.line(List.of(new Shape.Point(-60, 75, -40), new Shape.Point(0, 80, 0),
@@ -152,7 +152,7 @@ public final class MarkerSample extends JavaPlugin {
     }
 
     /** Text that would do harm if a page took it for HTML. */
-    private void awkward(@NotNull LiveMapApi map, @NotNull World world) {
+    private void awkward(@NotNull PrettyMapApi map, @NotNull World world) {
         String html = "<img src=x onerror=\"window.hacked = true\"><b>not bold</b>";
         map.layer(this, "awkward", "<i>Awkward</i>").put(world, "html", Marker.point(2814, 100, 4152).label(html)
                 .detail(html + "\n[a](javascript:window.hacked=true) " + Marker.plain("**plain** [b](https://c.d)")
@@ -160,7 +160,7 @@ public final class MarkerSample extends JavaPlugin {
     }
 
     /** Lets a point walk, one step for each tick. */
-    private void move(@NotNull LiveMapApi map, @NotNull World world, int times) {
+    private void move(@NotNull PrettyMapApi map, @NotNull World world, int times) {
         MarkerLayer moving = map.layer(this, "moving", "Moving");
         int[] step = {0};
         getServer().getScheduler().runTaskTimerAsynchronously(this, task -> {

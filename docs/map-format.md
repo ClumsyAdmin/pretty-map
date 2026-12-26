@@ -1,6 +1,6 @@
 # The files of the map
 
-Everything the page loads lies in `plugins/LiveMap/map/` as plain files packed with gzip. The files of the levels are
+Everything the page loads lies in `plugins/PrettyMap/map/` as plain files packed with gzip. The files of the levels are
 always up to date there. `list.gz`, `tops.gz`, `shapes.json.gz` and `textures.gz` are up to a minute old, as the plugin
 answers for them from memory: a web server in front has to pass those four on, and everything with `from=` in its
 address. All numbers are little endian.
