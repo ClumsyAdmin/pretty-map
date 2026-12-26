@@ -206,6 +206,7 @@ function draw(dt, now) {
 	sharpness.count(now, pieces.coming > 0);
 	app?.drawn(camera.matrix, camera.eye);
 	window.onframe?.(camera.matrix, camera.eye, now);
+	window.view.afterPicture.forEach(tell => tell());
 	window.stats = { fps: sharpness.framesPerSecond, sharp: sharpness.detail.blocks, faces: painter.faces, busy: pieces.coming + painter.coming,
 		near, tiles: pieces.count, bytes: pieces.measured.bytes };
 }
@@ -249,6 +250,8 @@ window.view = {
 	get about() { return city.about; },
 	/** Draws over each picture: markers.js, once there are markers. */
 	overlay: null,
+	/** Called after each picture. */
+	afterPicture: [],
 	back, enter, cam: camera, canvas, gl, bench, renew, touch,
 	P: Object.defineProperties(measuring, {
 		only: { get: () => painter.only, set: value => { painter.only = value; } },

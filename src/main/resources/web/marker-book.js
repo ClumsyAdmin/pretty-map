@@ -2,7 +2,7 @@
 
 const LATER = 5000;
 /** What markers.js is made of. Sent for at once, not one after the other. */
-const PARTS = ['card', 'ground', 'layers', 'painter', 'pick', 'shaders', 'shapes', 'sheet', 'signs', 'text'].map(name => `marker-${name}`);
+const PARTS = ['card', 'ground', 'painter', 'pick', 'shaders', 'shapes', 'sheet', 'signs', 'text'].map(name => `marker-${name}`);
 
 export const book = {
 	/** By id: { id, name, order, shown, markers }, with the markers by their id. */

@@ -1,8 +1,8 @@
 // Points, lines and areas on the map. Loaded once there are any.
 import { BOTTOM, GROUND } from './heights.js';
+import { isShown, listLayers } from './layers.js';
 import { book } from './marker-book.js';
 import { Card } from './marker-card.js';
-import { isShown, listLayers } from './marker-layers.js';
 import { MarkerPainter } from './marker-painter.js';
 import { cutShape } from './marker-shapes.js';
 import { pick } from './marker-pick.js';
@@ -56,7 +56,7 @@ function take(changes) {
 		if (!layer) forget(id);
 		else if (haveShapes) unmade.add(id);
 	}
-	listLayers(book.layers.values(), showLayers);
+	listLayers('markers', book.layers.values(), showLayers);
 	showLayers();
 }
 

@@ -53,6 +53,9 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - `mesher.js` runs in workers and turns pieces into faces with `mesh-blocks.js`, `mesh-cells.js` and `mesh-ground.js`.
 - `roster.js` holds who is on the map. `players.js` draws the names, `player-list.js` the list, and `follow.js` moves the
   camera with a player. Changes that need no new picture must not call `touch()`.
+- `layers.js` is the list of what can be switched on and off. `markers.js` puts the layers of markers there, `players.js` the players.
+- `where.js` tells the coordinates under the mouse, or in the middle of the picture without one.
+  A right-click opens its own small box, the only thing besides the panel that opens.
 - `panel.js` opens and closes the one panel of the page: search, players, worlds, layers, or the marker that was clicked. A new
   part is a button and an element in `index.html`; nothing opens anywhere else. Whoever takes a click on the map calls
   `preventDefault()` on its `pointerup`, or the panel closes.

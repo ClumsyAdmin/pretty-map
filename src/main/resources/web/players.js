@@ -2,9 +2,10 @@
 //
 // No two names lie on top of each other. Where there is no room for a name only the face is shown, and where there is no
 // room for that either, nothing: the list has everybody, and coming closer makes room. Who is followed comes first, then
-// who is nearest.
+// who is nearest. Switched off in the list of layers, only who is followed has a name.
 import { showFace } from './faces.js';
 import { follow } from './follow.js';
+import { isShown, listLayers } from './layers.js';
 import { roster } from './roster.js';
 import './view.js';
 
@@ -24,6 +25,8 @@ const STEPS = 32;
 const NEAR_MOUSE = 1, NEAR_FINGER = 12;
 /** A click that moved further than this was meant for the map. */
 const STILL = 6;
+/** The first in the list of layers. No layer of markers can have this id. */
+const LAYER = { id: ':players', name: 'Players', order: -Infinity, shown: true };
 const GONE = 0, FACE = 1, NAME = 2;
 
 const box = document.querySelector('#names');
@@ -89,8 +92,12 @@ function isFree(taken, left, top, right, bottom) {
 function place(now) {
 	if (!camera) return;
 	if (now - rankedAt > RANK_EVERY) rank(now);
-	const { matrix, eye } = camera, taken = [];
+	const { matrix, eye } = camera, taken = [], areShown = isShown(LAYER);
 	for (const sign of signs) {
+		if (!areShown && sign.player.id !== follow.id) {
+			sign.show(GONE);
+			continue;
+		}
 		const [px, py, pz] = sign.player.at(now), x = px - eye[0], y = py + ABOVE - eye[1], z = pz - eye[2];
 		const along = axis => matrix[axis] * x + matrix[4 + axis] * y + matrix[8 + axis] * z + matrix[12 + axis];
 		const depth = along(3);
@@ -126,7 +133,8 @@ function glide(now) {
 	waiting = 0;
 	if (!isPlaced) place(now);
 	isPlaced = false;
-	if (roster.players.some(player => player.isGliding(now))) waiting = requestAnimationFrame(glide);
+	const isSeen = isShown(LAYER) || follow.id !== null;
+	if (isSeen && roster.players.some(player => player.isGliding(now))) waiting = requestAnimationFrame(glide);
 }
 
 const wake = () => {
@@ -186,5 +194,6 @@ follow.listeners.push(() => {
 	wake();
 });
 listenForClicks(view.canvas);
+listLayers('players', view.about.players ? [LAYER] : [], wake);
 if (roster.players.length) renew();
 view.touch();

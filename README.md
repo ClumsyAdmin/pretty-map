@@ -25,6 +25,8 @@ A file from before there was a list still works, and its map stays as it is. Whe
 
 People can search for players, for the names of markers in all layers of the open world, also in those that are switched off, and for coordinates such as `120 -40`.
 
+A corner of the map shows the coordinates under the mouse. On a phone they are those in the middle of the map. A click there copies them. A right-click on the map offers the coordinates of that place.
+
 ## Markers
 
 Plugins can put points, lines and areas on the map, and `markers.yml` takes your own without a plugin. See [docs/markers.md](docs/markers.md).
@@ -66,6 +68,8 @@ Operators have `prettymap.admin`, everybody has `prettymap.hide`.
 ## Players
 
 With the module players, players are on the map of the world they are in, with their name and face. Spectators, invisible players, players hidden by a vanish plugin and those who used `/prettymap hide` are not. Without the module nobody is on it.
+
+People can switch the players off for themselves under Layers. A player they follow stays on the map.
 
 For the faces your server gets the skins of players on the map from `textures.minecraft.net`, once for each skin, and keeps the 8 x 8 dots of the face in `plugins/PrettyMap/modules/players/faces/`. The browsers of visitors only ever ask your server. `faces: false` in the module's `config.yml` turns this off.
 

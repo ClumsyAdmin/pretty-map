@@ -69,6 +69,7 @@ for (const worker of workers) worker.addEventListener('error', ({ message }) => 
 <link rel="modulepreload" href="free.js">
 <link rel="modulepreload" href="graphics.js">
 <link rel="modulepreload" href="heights.js">
+<link rel="modulepreload" href="layers.js">
 <link rel="modulepreload" href="levels.js">
 <link rel="modulepreload" href="marker-book.js">
 <link rel="modulepreload" href="news.js">
@@ -88,6 +89,8 @@ for (const worker of workers) worker.addEventListener('error', ({ message }) => 
 <canvas id="c"></canvas>
 <div id="names" aria-hidden="true"></div>
 <div id="chosen" hidden></div>
+<button type="button" id="where" hidden>0, 0</button>
+<button type="button" id="spot" hidden><span></span><small></small></button>
 <nav id="camera" aria-label="View">
 	<button type="button" data-p="0">Flat</button>
 	<button type="button" data-p="48">Angled</button>
@@ -119,4 +122,5 @@ for (const worker of workers) worker.addEventListener('error', ({ message }) => 
 <script type="module" src="players.js"></script>
 <script type="module" src="player-list.js"></script>
 <script type="module" src="search.js"></script>
+<script type="module" src="where.js"></script>
 </html>
