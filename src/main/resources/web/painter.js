@@ -1,5 +1,5 @@
 // Draws the chosen pieces.
-import { drawFaces, FACES_UNIT, loadTextures, makeCorners, startPrograms } from './graphics.js';
+import { drawFaces, FACES_UNIT, loadTextures, makeCorners, SKIN_UNIT, startPrograms } from './graphics.js';
 import { BLOCKS, LAST_CELLS, PROPS, widthOf } from './levels.js';
 import { touch } from './redraw.js';
 import { BLOCKS as BLOCK_SHADERS, CELLS, COLUMNS, SEA } from './shaders.js';
@@ -150,11 +150,17 @@ export class Painter {
 
 	#drawCells(items, camera) {
 		const gl = this.#gl, at = this.#use(this.#cells, camera);
+		gl.uniform1i(at.skin, SKIN_UNIT);
 		for (const { piece, amount, gone } of items) {
 			if (piece.level === BLOCKS || piece.level > LAST_CELLS || !piece.solid) continue;
 			this.#leaveOut(gone, at);
 			gl.uniform1f(at.amount, amount);
 			gl.uniform1f(at.cell, 2 ** piece.level);
+			if (piece.skin) {
+				gl.activeTexture(gl.TEXTURE0 + SKIN_UNIT);
+				gl.bindTexture(gl.TEXTURE_2D, piece.skin.texture);
+				gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
+			}
 			this.#drawSides(piece, 6, 6, at, camera);
 		}
 	}

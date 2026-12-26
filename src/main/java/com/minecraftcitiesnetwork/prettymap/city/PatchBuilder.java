@@ -179,7 +179,7 @@ public final class PatchBuilder {
             }
             GroundSums sums = new GroundSums(place.in(INSIDE).columns() == 0 ? new Box(0, 0, 0, 0)
                     : place.in(INSIDE).movedBy(-MARGIN));
-            CoarseCells.Result cells = this.coarse.build(cells(), bottom, high, view.kind, sums);
+            CoarseCells.Result cells = this.coarse.build(cells(), bottom, high, view.kind, sums, view.skin);
             Box part = place.grow(CoarseCells.REACH).in(ALL);
             Box different2 = view.cells2.take(cells.cells2(), part.dividedBy(2), this.cutter);
             Box different4 = view.cells4.take(cells.cells4(), part.dividedBy(4), this.cutter);
@@ -192,6 +192,12 @@ public final class PatchBuilder {
             if (place.meets(INSIDE)) {
                 ground.add(sums.finish());
             }
+        }
+        Box worn = view.skin.takeChanged();
+        if (worn != null) {
+            Box place = worn.movedBy(MARGIN).onMultiplesOf(4);
+            changed2.add(place.dividedBy(2));
+            changed4.add(place.dividedBy(4));
         }
         write(view.cells2, 1, isAll ? places : changed2, view, pieces);
         write(view.cells4, 2, isAll ? places : changed4, view, pieces);
@@ -209,7 +215,8 @@ public final class PatchBuilder {
                     Piece.WIDE);
             if (places.stream().anyMatch(box::meets)) {
                 pieces.add(new Piece(level, view.patchX * across + i % across, view.patchZ * across + i / across,
-                        this.writer.write(columns, box.x(), box.z(), bottom)));
+                        this.writer.write(columns, box.x(), box.z(), bottom,
+                                level == 0 ? null : view.skin.of(level, i % across, i / across))));
             }
         }
     }

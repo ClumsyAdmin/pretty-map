@@ -89,9 +89,10 @@ final class CoarseCells {
      * @param from   what can be seen in a box that lies on multiples of 8. All of it starts at layer 0
      * @param bottom the lowest layer of the patch with something to see, on a multiple of 4
      * @param high   from this layer on there is nothing to see in the box
+     * @param skin   gets the colour of the top of each column
      */
     @NotNull Result build(@NotNull Columns.Cells from, int bottom, int high, @NotNull WorldKind kind,
-                          @NotNull GroundSums ground) {
+                          @NotNull GroundSums ground, @NotNull Skin skin) {
         this.box = from.box();
         this.wide = this.box.wide();
         // On multiples of 4 and with room above
@@ -101,7 +102,7 @@ final class CoarseCells {
         reserve(layers, high2 * this.box.columns() / 4, high4 * this.box.columns() / 16);
         for (int z = 0; z < this.box.deep() / 4; z++) {
             for (int x = 0; x < this.wide / 4; x++) {
-                tile(from.cells(), from.height(), x, z, bottom, layers, ground);
+                tile(from.cells(), from.height(), x, z, bottom, layers, ground, skin);
             }
         }
         leaveOutRooms(high2, high4, kind);
@@ -111,7 +112,7 @@ final class CoarseCells {
 
     /** Fills in the cells above 4 x 4 blocks of ground. */
     private void tile(char @NotNull [] blocks, int height, int tileX, int tileZ, int bottom, int layers,
-                      @NotNull GroundSums ground) {
+                      @NotNull GroundSums ground, @NotNull Skin skin) {
         int seenX = tileX + this.box.x() / 4;
         int seenZ = tileZ + this.box.z() / 4;
         if (seenX < FIRST_NEEDED || seenX > LAST_NEEDED || seenZ < FIRST_NEEDED || seenZ > LAST_NEEDED) {
@@ -154,6 +155,8 @@ final class CoarseCells {
                 continue;
             }
             int top = column(blocks, column, start, end, layers);
+            skin.put(x + this.box.x() - PatchBuilder.MARGIN, z + this.box.z() - PatchBuilder.MARGIN,
+                    top < 0 ? 0 : 1 + fifteen(this.red[top], this.green[top], this.blue[top]));
             if (top >= 0) {
                 showSides(blocks, column, top, start);
                 int land = below(blocks, column, start, top);
@@ -313,7 +316,11 @@ final class CoarseCells {
         if (isHidden || isOn && !hasColour) {
             return (char) Looks.HIDDEN;
         }
-        return isOn ? (char) (1 + (five(r) << 10 | five(g) << 5 | five(b))) : 0;
+        return isOn ? (char) (1 + fifteen(r, g, b)) : 0;
+    }
+
+    private static int fifteen(float r, float g, float b) {
+        return five(r) << 10 | five(g) << 5 | five(b);
     }
 
     private static int five(float colour) {

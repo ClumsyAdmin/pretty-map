@@ -64,6 +64,22 @@ it is a colour plus 1, with five bits each for red, green and blue. Three number
 - 65534: air in a room, seen only through glass
 - 65535: hidden, never seen from outside
 
+### What cells wear on top
+
+A piece of level 1 or 2 goes on with a picture of 128 x 128 colours, for its own 64 x 64 columns without the ones around
+them: west to east, then north to south. Each is the colour of the highest block there. At level 1 that is one for every
+block, and at level 2 the mean of 2 x 2. The page shows it on the highest cell of each column, so that streets and roofs
+stay sharp from afar.
+
+| Bytes | What |
+| --- | --- |
+| 2 | the number of colours |
+| list | the colours, as those of the cells; 0 where there is nothing |
+| 16384 | the place of each spot's colour in that list: the low byte |
+| 16384 | the high bytes. Only when there are more than 256 colours |
+
+Pieces from before version 0.1.2 end without it.
+
 ## A piece of level 3 to 6
 
 Five lists of 66 x 66 bytes: the low byte of the height, its high byte, red, green, blue. Height is counted from -64;

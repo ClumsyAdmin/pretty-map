@@ -12,6 +12,7 @@ final class PieceReader {
     private final int layers;
     private final char[] cells;
     private int at = 6;
+    private final int end;
 
     /** A copy of what the builder wrote, which it may write over later. */
     static byte @NotNull [] bytes(@NotNull ByteBuffer content) {
@@ -44,6 +45,7 @@ final class PieceReader {
                 from = to;
             }
         }
+        this.end = this.at;
     }
 
     private char @NotNull [] numbers(int count) {
@@ -66,6 +68,15 @@ final class PieceReader {
     /** All cells, column by column, each from the bottom up. */
     char @NotNull [] cells() {
         return this.cells;
+    }
+
+    /** The colour that a piece of level 1 or 2 wears at one of 128 x 128 spots, with five bits each and 1 more. */
+    int skin(int x, int z) {
+        this.at = this.end;
+        char[] colours = numbers(this.content[this.at++] & 255 | (this.content[this.at++] & 255) << 8);
+        int spot = this.at + z * Skin.WIDE + x;
+        int high = colours.length > 256 ? (this.content[spot + Skin.WIDE * Skin.WIDE] & 255) << 8 : 0;
+        return colours[this.content[spot] & 255 | high];
     }
 
     int cell(int x, int y, int z) {

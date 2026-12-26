@@ -1,6 +1,6 @@
 // Fetches the pieces of the city that the picture needs, and keeps them on the graphics chip.
 import { free } from './free.js';
-import { discard, upload } from './graphics.js';
+import { discard, upload, uploadSkin } from './graphics.js';
 import { BLOCKS, COARSEST, LAST_CELLS, nameOf, namesAbove, PROPS, ROUGH, TALLEST, widthOf } from './levels.js';
 import { touch, wake } from './redraw.js';
 
@@ -9,6 +9,8 @@ const FILES_AT_ONCE = 20, FILES_AHEAD = 6;
 /** Finished pieces go to the graphics chip a few per frame, so that no frame has to wait for a crowd of them. */
 const BYTES_PER_FRAME = 1.5e6, MS_PER_FRAME = 3;
 const BYTES_PER_FACE = 8;
+/** 128 x 128 colours of two bytes, and smaller copies. */
+const BYTES_PER_SKIN = 43_700;
 /** Faces kept on the graphics chip, in bytes. Beyond that, those go that were not in the picture for the longest time. */
 const KEPT = matchMedia('(pointer: coarse)').matches ? 64e6 : 256e6;
 /** But not those that were seen this many frames ago, and only a few at a time. */
@@ -24,7 +26,7 @@ const pathOf = url => url.split('?')[0];
 const fileLevel = level => Math.max(0, level);
 const kindOf = level => level === BLOCKS ? 'near' : level <= LAST_CELLS ? 'cells' : 'far';
 
-const sizeOf = ({ solid, clear }) => ((solid?.count ?? 0) + (clear?.count ?? 0)) * BYTES_PER_FACE;
+const sizeOf = ({ solid, clear, skin }) => ((solid?.count ?? 0) + (clear?.count ?? 0)) * BYTES_PER_FACE + (skin ? BYTES_PER_SKIN : 0);
 
 export class Pieces {
 	#gl;
@@ -213,7 +215,7 @@ export class Pieces {
 		let left = BYTES_PER_FRAME;
 		while (this.#finished.length && left > 0 && performance.now() - from < MS_PER_FRAME) {
 			const mesh = this.#finished.shift();
-			left -= (mesh.solid?.byteLength ?? 0) + (mesh.clear?.byteLength ?? 0);
+			left -= (mesh.solid?.byteLength ?? 0) + (mesh.clear?.byteLength ?? 0) + (mesh.skin?.byteLength ?? 0);
 			this.#take(mesh);
 		}
 	}
@@ -234,7 +236,8 @@ export class Pieces {
 		this.#drop(piece);
 		piece.solid = upload(this.#gl, mesh.solid);
 		piece.clear = upload(this.#gl, mesh.clear);
-		free(mesh.solid, mesh.clear);
+		piece.skin = uploadSkin(this.#gl, mesh.skin);
+		free(...[mesh.solid, mesh.clear, mesh.skin].filter(Boolean));
 		this.#bytes += sizeOf(piece);
 		piece.parts = mesh.parts;
 		piece.lowest = mesh.lo;
@@ -248,8 +251,9 @@ export class Pieces {
 		this.#bytes -= sizeOf(piece);
 		discard(this.#gl, piece.solid);
 		discard(this.#gl, piece.clear);
+		discard(this.#gl, piece.skin);
 		// It may still be fading
-		piece.solid = piece.clear = null;
+		piece.solid = piece.clear = piece.skin = null;
 	}
 
 	/** Lets go of what was not seen for a while. */

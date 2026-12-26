@@ -73,6 +73,30 @@ class PatchBuilderTest {
                 new ChunkSection((layer >> 4) - 4, new String[] {"air", kind}, data));
     }
 
+    /** One block of another colour in the middle of the land. */
+    @Test
+    void singleBlocksAreSeenFromAfar() {
+        long[] data = new long[256];
+        data[15 * 16 + 5] = 1L << 4 * 9;
+        String[] kinds = {"minecraft:stone", "minecraft:glass"};
+        Patch patch = new PatchBuilder(new RandomWorld.KnownLooks()).build(new PatchView(0, 0, WorldKind.LAND),
+                (x, z) -> List.of(new ChunkSection(-4, kinds, x == 0 && z == 0 ? data : new long[256])));
+        PieceReader blocks = reader(patch, 1);
+        int ground = blocks.skin(100, 100);
+        int x = 9;
+        Assertions.assertNotEquals(ground, blocks.skin(x, 5));
+        Assertions.assertEquals(ground, blocks.skin(x + 1, 5));
+        Assertions.assertEquals(ground, blocks.skin(x, 6));
+        PieceReader fours = reader(patch, 2);
+        Assertions.assertNotEquals(ground, fours.skin(x / 2, 2));
+        Assertions.assertEquals(ground, fours.skin(x / 2 + 1, 2));
+    }
+
+    private static @NotNull PieceReader reader(@NotNull Patch patch, int level) {
+        return new PieceReader(PieceReader.bytes(patch.pieces().stream().filter(piece -> piece.level() == level).findFirst()
+                .orElseThrow().content()));
+    }
+
     @Test
     void whatFloatsIsNoTower() {
         // Two chunks wide

@@ -1,6 +1,7 @@
-// The city from some way off: cells of 2 or 4 blocks, each in one colour. Equal faces side by side become one.
+// The city from some way off: cells of 2 or 4 blocks. On top they wear a picture with one colour for each block (or for
+// 2 x 2 blocks), and everywhere else each has one colour. Equal faces side by side become one.
 import { free } from './free.js';
-import { HIDDEN, readCells, SIZE, WIDE } from './piece.js';
+import { HIDDEN, readCells, readSkin, SIZE, WIDE } from './piece.js';
 import { FaceList, isEvenAlong, isEvenUp, isOnEdge, join, LONGEST, ShadeBox, SIDE_X, SIDE_Y, SIDE_Z, Skyline, UP } from './mesh-parts.js';
 
 const X = 0, Y = 1, Z = 2;
@@ -8,16 +9,18 @@ const X = 0, Y = 1, Z = 2;
 const LIES = [[Z, Y, 1], [Z, Y, -1], [X, Z, 1], [X, Z, 1], [X, Y, -1], [X, Y, 1]];
 const IS_CELL = new Uint8Array(65536).fill(1, 1);
 const OPEN_CORNERS = 255, FULL_LIGHT = 6;
+/** Instead of a colour: the face wears the picture. Colours have 15 bits. */
+const WEARS_SKIN = 1 << 15;
 
 export function meshCells(bytes) {
 	const piece = readCells(bytes), { lowest, height } = piece;
 	const skyline = new Skyline(piece, IS_CELL), shade = new ShadeBox(piece, IS_CELL);
-	const visible = findVisible(piece);
+	const visible = findVisible(piece), skin = readSkin(bytes, piece.end);
 	const lists = [];
-	for (let side = 0; side < 6; side++) lists.push(joinFaces(side, findFaces(side, piece, visible, skyline, shade), piece));
+	for (let side = 0; side < 6; side++) lists.push(joinFaces(side, findFaces(side, piece, visible, skyline, shade, !!skin), piece));
 	free(piece.cells, piece.filled, shade.full);
 	const { faces, parts } = join(lists);
-	return { solid: faces, clear: new Uint32Array(0), parts, lo: lowest, h: height };
+	return { solid: faces, clear: new Uint32Array(0), parts, lo: lowest, h: height, skin };
 }
 
 /** Returns the runs of cells that are not hidden, without the margin, which is only looked at. */
@@ -32,7 +35,7 @@ function findVisible({ height, filled }) {
 }
 
 /** Returns the open faces of one side, slice by slice: where each lies in its slice, and its colour, corners and light. */
-function findFaces(side, { height }, visible, skyline, shade) {
+function findFaces(side, { height }, visible, skyline, shade, hasSkin) {
 	const [u, v, way] = LIES[side], across = side >> 1, size = [SIZE, height, SIZE], wide = size[u];
 	const slices = Array.from({ length: size[across] }, () => null);
 	const front = shade.steps[across] * (side & 1 ? 1 : -1);
@@ -43,6 +46,8 @@ function findFaces(side, { height }, visible, skyline, shade) {
 		at[X] = x - 1;
 		at[Z] = z - 1;
 		const onEdge = isOnEdge(side, x, z), bottom = shade.at(x, 0, z) + front;
+		// Only the highest cell of a column: what lies below a bridge is not in the picture. 1 more, as with colours
+		const worn = side === UP && hasSkin ? skyline.top(x, z) : -1;
 		for (let y = from; y < to; y++) {
 			const before = bottom + y;
 			let look;
@@ -52,7 +57,7 @@ function findFaces(side, { height }, visible, skyline, shade) {
 				look = (colour | OPEN_CORNERS << 16 | FULL_LIGHT << 24) >>> 0;
 			} else {
 				const light = skyline.light(x + SIDE_X[side], y + SIDE_Y[side], z + SIDE_Z[side], 1);
-				look = (colour | shade.corners(before, along, up) << 16 | light << 24) >>> 0;
+				look = ((y === worn ? WEARS_SKIN + 1 : colour) | shade.corners(before, along, up) << 16 | light << 24) >>> 0;
 			}
 			at[Y] = y;
 			(slices[at[across]] ??= new FaceList(64)).add(at[v] * wide + at[u], look);

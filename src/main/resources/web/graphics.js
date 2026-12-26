@@ -11,6 +11,8 @@ const FACES_IN_ROW = 512;
 const FACES_AT_ONCE = 1 << 16;
 /** Texture 0 holds the shapes of blocks, texture 1 their pictures, and this one the faces that are drawn. */
 export const FACES_UNIT = 2;
+/** And this one what a piece of cells wears on top. */
+export const SKIN_UNIT = 3;
 
 export function openGraphics(canvas) {
 	// film.js does the smoothing, and has a depth of its own
@@ -162,6 +164,25 @@ export function upload(gl, faces) {
 	gl.texSubImage2D(kind, 0, 0, 0, FACES_IN_ROW, rows, gl.RG_INTEGER, gl.UNSIGNED_INT, wholeRows);
 	free(wholeRows);
 	return { texture, count: faces.length / 2 };
+}
+
+/** Hands over what a piece of cells wears on top, a square picture. */
+export function uploadSkin(gl, skin) {
+	if (!skin) return null;
+	const texture = gl.createTexture(), kind = gl.TEXTURE_2D, size = Math.sqrt(skin.length);
+	gl.activeTexture(gl.TEXTURE0 + SKIN_UNIT);
+	gl.bindTexture(kind, texture);
+	gl.texStorage2D(kind, Math.log2(size) + 1, gl.RGB5_A1, size, size);
+	gl.texSubImage2D(kind, 0, 0, 0, size, size, gl.RGBA, gl.UNSIGNED_SHORT_5_5_5_1, skin);
+	gl.generateMipmap(kind);
+	gl.texParameteri(kind, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+	gl.texParameteri(kind, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+	gl.texParameteri(kind, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+	gl.texParameteri(kind, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+	const slanted = gl.getExtension('EXT_texture_filter_anisotropic');
+	if (slanted) gl.texParameterf(kind, slanted.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+	gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
+	return { texture };
 }
 
 export function discard(gl, list) {

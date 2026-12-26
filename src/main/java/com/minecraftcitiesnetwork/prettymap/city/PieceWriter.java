@@ -36,8 +36,9 @@ final class PieceWriter {
      *
      * @param fromX  the column it starts at, which is one more than belongs to it
      * @param bottom the lowest layer there is
+     * @param skin   the colours that the piece wears on top. Null: none
      */
-    @Nullable ByteBuffer write(@NotNull Columns columns, int fromX, int fromZ, int bottom) {
+    @Nullable ByteBuffer write(@NotNull Columns columns, int fromX, int fromZ, int bottom, char @Nullable [] skin) {
         int low = Columns.NOTHING;
         int high = -1;
         for (int i = 0; i < COLUMNS; i++) {
@@ -74,10 +75,58 @@ final class PieceWriter {
             int z = fromZ + i / Piece.WIDE;
             this.runs[i] = (char) cut(columns.tile(x, z), Columns.Tile.column(x, z), low, low + layers);
         }
+        forgetKinds();
+        ByteBuffer cells = finish(low, layers);
+        if (skin == null) {
+            return cells;
+        }
+        this.kindCount = 0;
+        ByteBuffer worn = finish(skin);
+        // The first may lie in older memory, when there was no room left for the second
+        if (worn.array() == cells.array()) {
+            return this.out.slice(cells.arrayOffset(), cells.capacity() + worn.capacity());
+        }
+        return ByteBuffer.allocate(cells.capacity() + worn.capacity()).put(cells).put(worn).flip();
+    }
+
+    private void forgetKinds() {
         for (int i = 0; i < this.kindCount; i++) {
             this.placeOf[this.kinds[i]] = 0;
         }
-        return finish(low, layers);
+    }
+
+    /** Writes a list of colours, and for each spot its place in there: one byte, or two when there are many. */
+    private @NotNull ByteBuffer finish(char @NotNull [] skin) {
+        char[] spots = new char[skin.length];
+        for (int i = 0; i < skin.length; i++) {
+            spots[i] = (char) placeOf(skin[i]);
+        }
+        forgetKinds();
+        boolean isShort = this.kindCount <= 256;
+        int size = 2 + 2 * this.kindCount + (isShort ? 1 : 2) * spots.length;
+        int start = reserve(size);
+        byte[] out = this.out.array();
+        out[start] = (byte) this.kindCount;
+        out[start + 1] = (byte) (this.kindCount >> 8);
+        int at = add(out, start + 2, this.kinds, this.kindCount);
+        if (isShort) {
+            for (int i = 0; i < spots.length; i++) {
+                out[at + i] = (byte) spots[i];
+            }
+        } else {
+            add(out, at, spots, spots.length);
+        }
+        this.out.position(start + size);
+        return this.out.slice(start, size);
+    }
+
+    /** Makes room for so many bytes, and returns where they begin. */
+    private int reserve(int size) {
+        if (this.out.remaining() < size) {
+            // Those written before keep the old memory for as long as they are needed
+            this.out = ByteBuffer.allocate(Math.max(this.out.capacity() * 2, size));
+        }
+        return this.out.position();
     }
 
     /** Notes the runs of one column between two layers, and returns how many there are. */
@@ -124,12 +173,8 @@ final class PieceWriter {
 
     private @NotNull ByteBuffer finish(int lowest, int layers) {
         int size = HEAD + 2 * (COLUMNS + this.kindCount + this.lengthCount + this.placeCount);
-        if (this.out.remaining() < size) {
-            // Those written before keep the old memory for as long as they are needed
-            this.out = ByteBuffer.allocate(Math.max(this.out.capacity() * 2, size));
-        }
+        int start = reserve(size);
         byte[] out = this.out.array();
-        int start = this.out.position();
         char[] head = {(char) lowest, (char) layers, (char) this.kindCount};
         for (int i = 0; i < head.length; i++) {
             out[start + 2 * i] = (byte) head[i];

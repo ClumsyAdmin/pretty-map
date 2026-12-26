@@ -146,13 +146,13 @@ void main() {
 }`,
 };
 
-/** Cells of 2 or 4 blocks, each in one colour. */
+/** Cells of 2 or 4 blocks, each in one colour. The highest ones wear a picture on top. */
 export const CELLS = {
 	vertex: START + FACE + `
 uniform float cell;
 out vec2 inPiece;
 out float open;
-flat out uint kind;   // from the lowest bit: colour 15, side 3, light of the sky 3
+flat out uint kind;   // from the lowest bit: colour 15, side 3, light of the sky 3, whether it wears the picture 1
 
 void main() {
 	uvec2 face = readFace();
@@ -172,18 +172,21 @@ void main() {
 	inPiece = vec2(from.xz) + corner.xz - inward;
 	gl_Position = matrix * vec4((vec3(from) + corner) * cell + at, 1);
 	open = float(face.x >> uint(24 + 2 * (gl_VertexID & 3)) & 3u) / 3.;
-	kind = face.y & 32767u | uint(side) << 15 | (face.y >> 26 & 7u) << 18;
+	kind = face.y & 32767u | uint(side) << 15 | (face.y >> 26 & 7u) << 18 | (face.y >> 15 & 1u) << 21;
 }`,
 	fragment: FRAGMENT_START + FADE + GONE + LIGHT + `
+uniform sampler2D skin;
 in vec2 inPiece;
 in float open;
 flat in uint kind;
 
 void main() {
 	float g = grain();
+	vec4 worn = texture(skin, inPiece / 64.);
 	if (g >= amount || g < goneAt(inPiece)) discard;
 	vec3 own = vec3(kind >> 10 & 31u, kind >> 5 & 31u, kind & 31u) / 31.;
-	result = vec4(fog(own * lightOf(int(kind >> 15 & 7u), open, float(kind >> 18) / 6.)), 1);
+	if ((kind >> 21 & 1u) == 1u) own = worn.rgb / max(worn.a, .01);
+	result = vec4(fog(own * lightOf(int(kind >> 15 & 7u), open, float(kind >> 18 & 7u) / 6.)), 1);
 }`,
 };
 

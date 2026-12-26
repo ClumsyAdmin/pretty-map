@@ -48,7 +48,8 @@ onmessage = async ({ data: message }) => {
 			const known = message.kind === 'near' && await shapes;
 			const start = performance.now(), mesh = build(message.kind, bytes, known);
 			left.delete(id);
-			postMessage({ id, ms: performance.now() - start, ...mesh }, [mesh.solid.buffer, mesh.clear.buffer]);
+			postMessage({ id, ms: performance.now() - start, ...mesh },
+				[mesh.solid, mesh.clear, mesh.skin].filter(Boolean).map(({ buffer }) => buffer));
 		}
 		// One that changed is remembered: it is likely to change again
 		if (!message.base) free(file.bytes);

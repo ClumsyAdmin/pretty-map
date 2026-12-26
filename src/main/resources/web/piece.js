@@ -5,6 +5,8 @@ export const SIZE = 64;
 /** With one more on each side: what the neighbouring pieces hold there. */
 export const WIDE = SIZE + 2;
 export const COLUMNS = WIDE * WIDE;
+/** Colours along each side of what a piece of cells wears on top. */
+export const SKIN = 128;
 
 export const AIR = 0;
 /** The air of rooms, which is seen only through glass. */
@@ -53,7 +55,24 @@ export function readCells(bytes) {
 			from = to;
 		}
 	}
-	return { lowest, height, cells, filled: filled.subarray(0, used) };
+	return { lowest, height, cells, filled: filled.subarray(0, used), end: at };
+}
+
+/**
+ * Returns the colours of the tops of a piece of level 1 or 2, west to east and then north to south, as the graphics chip
+ * takes them: five bits each of red, green and blue, and a last one that is 0 where there is nothing. `from` is where the
+ * cells end. Null when the piece is from before there were any.
+ */
+export function readSkin(bytes, from) {
+	if (from >= bytes.length) return null;
+	const count = bytes[from] | bytes[from + 1] << 8, colours = new Uint16Array(count), spots = SKIN * SKIN;
+	for (let i = 0, at = from + 2; i < count; i++) {
+		const colour = bytes[at + i] | bytes[at + count + i] << 8;
+		colours[i] = colour && (colour - 1 << 1 | 1);
+	}
+	const skin = new Uint16Array(spots), at = from + 2 + 2 * count, isLong = count > 256;
+	for (let i = 0; i < spots; i++) skin[i] = colours[bytes[at + i] | (isLong ? bytes[at + spots + i] << 8 : 0)];
+	return skin;
 }
 
 /**
