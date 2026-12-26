@@ -1,5 +1,5 @@
 // Draws the markers into the picture of the city, so that buildings can stand before them.
-import { makeProgram } from './graphics.js';
+import { makePrograms } from './graphics.js';
 import { FILLS, LINES, SIGNS } from './marker-shaders.js';
 import { buildShape, LINE } from './marker-shapes.js';
 
@@ -35,9 +35,7 @@ export class MarkerPainter {
 
 	constructor(gl) {
 		this.#gl = gl;
-		this.#fills = makeProgram(gl, FILLS);
-		this.#lines = makeProgram(gl, LINES);
-		this.#signs = makeProgram(gl, SIGNS);
+		[this.#fills, this.#lines, this.#signs] = makePrograms(gl, FILLS, LINES, SIGNS);
 		this.#points = this.#list(SIGN, SIGN_PARTS, 1);
 		this.#chosen = this.#list(LINE, LINE_PARTS, 1);
 	}

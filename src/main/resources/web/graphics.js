@@ -39,25 +39,45 @@ export function reopenWhenLost(canvas, remember) {
 	});
 }
 
-/** Returns the program, and where its settings are by name. */
-export function makeProgram(gl, { vertex, fragment }) {
+/** Hands over a program without asking for anything, as each question makes the page wait until the browser is done. */
+function startProgram(gl, { vertex, fragment }) {
 	const program = gl.createProgram();
-	for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+	const shaders = [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]].map(([type, source]) => {
 		const shader = gl.createShader(type);
 		gl.shaderSource(shader, source);
 		gl.compileShader(shader);
-		if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-			throw new Error(gl.getShaderInfoLog(shader) || 'The browser took the graphics away');
-		}
 		gl.attachShader(program, shader);
-	}
+		return shader;
+	});
 	gl.linkProgram(program);
+	return { program, shaders };
+}
+
+function finishProgram(gl, { program, shaders }) {
+	if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+		throw new Error(shaders.map(shader => gl.getShaderInfoLog(shader)).filter(Boolean).join('\n') || gl.getProgramInfoLog(program)
+			|| 'The browser took the graphics away');
+	}
 	const at = {};
 	for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) {
 		const { name } = gl.getActiveUniform(program, i);
 		at[name] = gl.getUniformLocation(program, name);
 	}
 	return { program, at };
+}
+
+/** Returns for each its program, and where its settings are by name. Browsers make them side by side. */
+export function makePrograms(gl, ...sources) {
+	return sources.map(source => startProgram(gl, source)).map(started => finishProgram(gl, started));
+}
+
+/** The same for one, while the page goes on drawing. */
+export async function makeProgramAside(gl, source) {
+	const started = startProgram(gl, source), aside = gl.getExtension('KHR_parallel_shader_compile');
+	while (aside && !gl.getProgramParameter(started.program, aside.COMPLETION_STATUS_KHR)) {
+		await new Promise(done => setTimeout(done, 20));
+	}
+	return finishProgram(gl, started);
 }
 
 /** Puts the shapes of blocks into texture 0 and their pictures into texture 1. Returns both, to be deleted later. */

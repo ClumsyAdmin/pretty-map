@@ -2,7 +2,7 @@
 // Every model lies on the graphics chip only once, and is drawn wherever it stands in as few calls as there are models.
 import { load, loadChange } from './file.js';
 import { free } from './free.js';
-import { cornerOrder, makeProgram } from './graphics.js';
+import { cornerOrder, makeProgramAside } from './graphics.js';
 import { PROPS } from './levels.js';
 import { touch } from './redraw.js';
 import { FADE, FRAGMENT_START, LIGHT } from './shaders.js';
@@ -73,7 +73,12 @@ void main() {
 }`,
 };
 
-export class Props {
+/** Takes a moment, in which the page goes on drawing. */
+export async function makeProps(gl, city) {
+	return new Props(gl, city, await makeProgramAside(gl, SHADERS));
+}
+
+class Props {
 	#gl;
 	#city;
 	#program;
@@ -95,10 +100,10 @@ export class Props {
 	/** Files on their way. */
 	coming = 0;
 
-	constructor(gl, city) {
+	constructor(gl, city, program) {
 		this.#gl = gl;
 		this.#city = city;
-		this.#program = makeProgram(gl, SHADERS);
+		this.#program = program;
 		this.#order = cornerOrder(gl);
 	}
 

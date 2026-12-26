@@ -33,6 +33,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   since the graphics chip keeps that for millions of corners. Upload a texture in one call.
 - Everything is drawn on `film.js`, which smooths edges and is given back while the page sleeps. The canvas itself has no
   depth. Whoever binds another framebuffer binds the one from before again.
+- Asking the graphics chip anything about a program makes the page wait until it is made. `makePrograms` asks after all are
+  started, and what loads later, such as `props.js`, uses `makeProgramAside`, which does not hold up any picture.
 - `file.js` fetches files, and only the differences when the browser has an older version.
 - `mesher.js` runs in workers and turns pieces into faces with `mesh-blocks.js`, `mesh-cells.js` and `mesh-ground.js`.
 - `roster.js` holds who is on the map. `players.js` draws the names, `player-list.js` the list, and `follow.js` moves the

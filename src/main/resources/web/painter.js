@@ -1,5 +1,5 @@
 // Draws the chosen pieces.
-import { drawFaces, FACES_UNIT, loadTextures, makeCorners, makeProgram } from './graphics.js';
+import { drawFaces, FACES_UNIT, loadTextures, makeCorners, makePrograms } from './graphics.js';
 import { BLOCKS, LAST_CELLS, PROPS, widthOf } from './levels.js';
 import { touch } from './redraw.js';
 import { BLOCKS as BLOCK_SHADERS, CELLS, COLUMNS, SEA } from './shaders.js';
@@ -31,10 +31,7 @@ export class Painter {
 	constructor(gl, city) {
 		this.#gl = gl;
 		this.#city = city;
-		this.#blocks = makeProgram(gl, BLOCK_SHADERS);
-		this.#cells = makeProgram(gl, CELLS);
-		this.#columns = makeProgram(gl, COLUMNS);
-		this.#sea = makeProgram(gl, SEA);
+		[this.#blocks, this.#cells, this.#columns, this.#sea] = makePrograms(gl, BLOCK_SHADERS, CELLS, COLUMNS, SEA);
 		this.#corners = makeCorners(gl);
 	}
 
@@ -128,8 +125,8 @@ export class Painter {
 	async #loadProps() {
 		this.#props = null;
 		try {
-			const { Props } = await import('./props.js');
-			this.#props = new Props(this.#gl, this.#city);
+			const { makeProps } = await import('./props.js');
+			this.#props = await makeProps(this.#gl, this.#city);
 		} catch (error) {
 			console.warn(error);
 			await new Promise(done => setTimeout(done, TRY_AGAIN));
