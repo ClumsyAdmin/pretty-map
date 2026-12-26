@@ -37,12 +37,18 @@ public final class DirectionsMap extends JavaPlugin {
         }
         this.folder = getDataFolder().toPath().resolveSibling("Directions");
         this.stops = new Stops((id, name) -> map.layer(this, id, name), kind -> icon(map, kind));
-        getServer().getScheduler().runTaskTimerAsynchronously(this, this::show, 0, TICKS_BETWEEN);
+        getServer().getScheduler().runTaskTimer(this, this::lookAgain, 0, TICKS_BETWEEN);
     }
 
-    private void show() {
+    /** Bukkit lists the worlds only on the main thread. Reading files and looking up regions is not for that thread. */
+    private void lookAgain() {
+        List<World> worlds = List.copyOf(getServer().getWorlds());
+        getServer().getScheduler().runTaskAsynchronously(this, () -> show(worlds));
+    }
+
+    private void show(@NotNull List<World> worlds) {
         try {
-            this.stops.show(Network.read(this.folder), this::place, getServer().getWorlds());
+            this.stops.show(Network.read(this.folder), regionId -> place(worlds, regionId), worlds);
             this.lastProblem = "";
         } catch (IOException | InvalidConfigurationException ex) {
             // Said once, not every minute
@@ -54,8 +60,8 @@ public final class DirectionsMap extends JavaPlugin {
     }
 
     /** Where the region of a stop is. Null when there is none of that name. */
-    private @Nullable Place place(@NotNull String regionId) {
-        for (World world : getServer().getWorlds()) {
+    private static @Nullable Place place(@NotNull List<World> worlds, @NotNull String regionId) {
+        for (World world : worlds) {
             RegionManager regions = WorldGuard.getInstance().getPlatform().getRegionContainer().get(BukkitAdapter.adapt(world));
             ProtectedRegion region = regions == null ? null : regions.getRegion(regionId);
             if (region != null) {

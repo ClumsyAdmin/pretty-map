@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import org.bukkit.Server;
 import org.bukkit.World;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -29,18 +28,16 @@ final class Plots {
 
     private final RealtyBackend realty;
     private final RegionContainer regions;
-    private final Server server;
     private final MarkerLayer forSale;
     private final MarkerLayer forRent;
     private final Listing listing;
     private final Logger logger;
 
-    Plots(@NotNull RealtyBackend realty, @NotNull RegionContainer regions, @NotNull Server server,
-          @NotNull MarkerLayer forSale, @NotNull MarkerLayer forRent, @NotNull Listing listing,
+    Plots(@NotNull RealtyBackend realty, @NotNull RegionContainer regions, @NotNull MarkerLayer forSale,
+          @NotNull MarkerLayer forRent, @NotNull Listing listing,
           @NotNull Logger logger) {
         this.realty = realty;
         this.regions = regions;
-        this.server = server;
         this.forSale = forSale;
         this.forRent = forRent;
         this.listing = listing;
@@ -50,12 +47,12 @@ final class Plots {
         this.forRent.setShownAtFirst(false);
     }
 
-    void showAll() {
-        for (World world : this.server.getWorlds()) {
+    void showAll(@NotNull List<World> worlds) {
+        for (World world : worlds) {
             try {
                 showAll(world);
             } catch (RuntimeException ex) {
-                // Thrown on, it would end the repeating task
+                // The other worlds are still to come
                 this.logger.log(Level.WARNING, "Could not read the plots of " + world.getName()
                         + " from Realty. The map keeps those it has.", ex);
             }
