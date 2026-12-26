@@ -19,40 +19,54 @@ final class Packer {
     /** What our files start with: packed, with no name and no date. */
     private static final byte[] HEAD = {0x1f, (byte) 0x8b, 8, 0, 0, 0, 0, 0, 0, (byte) 0xff};
     private static final int TAIL = 8;
-    /** Where the head says how hard somebody tried, and what it says there when it had to be quick. */
+    /** With less room than this, the end of a part may come out twice. */
+    private static final int ROOM = 64;
+    /** Where the head says how hard somebody tried, and what it says there: as quick as possible, or as small as possible. */
     private static final int EFFORT = 8;
     private static final byte QUICK = 4;
+    private static final byte SMALL = 2;
     /** Nothing can be packed smaller than this many times, so a larger file is a broken one. */
     private static final int MOST_TIMES = 1100;
 
-    private final Deflater small = new Deflater(Deflater.DEFAULT_COMPRESSION, true);
+    private final Deflater small = new Deflater(Deflater.BEST_COMPRESSION, true);
     private final Deflater quick = new Deflater(Deflater.BEST_SPEED, true);
     private final Inflater inflater = new Inflater(true);
+    private final Cuts cuts = new Cuts();
     private final CRC32 sum = new CRC32();
     private byte[] packed = new byte[1 << 16];
 
-    /** Whether this was packed in a hurry, and could be smaller. */
-    static boolean isQuick(byte @NotNull [] zipped) {
-        return zipped.length > EFFORT && zipped[EFFORT] == QUICK;
+    /** Whether this cannot be packed any smaller. Otherwise it was packed in a hurry, or by an older version. */
+    static boolean isSmall(byte @NotNull [] zipped) {
+        return zipped.length > EFFORT && zipped[EFFORT] == SMALL;
     }
 
     /**
      * @param content from its start up to its limit
-     * @param isQuick takes a fraction of the time, and makes files about a quarter larger
+     * @param isQuick takes a fraction of the time, and makes larger files
      */
     byte @NotNull [] zip(@NotNull ByteBuffer content, boolean isQuick) {
         Deflater deflater = isQuick ? this.quick : this.small;
         deflater.reset();
-        deflater.setInput(content.array(), 0, content.limit());
-        deflater.finish();
         System.arraycopy(HEAD, 0, this.packed, 0, HEAD.length);
-        this.packed[EFFORT] = isQuick ? QUICK : 0;
+        this.packed[EFFORT] = isQuick ? QUICK : SMALL;
         int size = HEAD.length;
-        while (!deflater.finished()) {
-            if (this.packed.length - size < TAIL + 1) {
-                this.packed = Arrays.copyOf(this.packed, this.packed.length * 2);
+        int from = 0;
+        for (int end : isQuick ? new int[] {content.limit()} : this.cuts.find(content.array(), content.limit())) {
+            deflater.setInput(content.array(), from, end - from);
+            from = end;
+            if (end == content.limit()) {
+                deflater.finish();
             }
-            size += deflater.deflate(this.packed, size, this.packed.length - size - TAIL);
+            int most;
+            int more;
+            do {
+                if (this.packed.length - size < TAIL + ROOM) {
+                    this.packed = Arrays.copyOf(this.packed, this.packed.length * 2);
+                }
+                most = this.packed.length - size - TAIL;
+                more = deflater.deflate(this.packed, size, most, Deflater.SYNC_FLUSH);
+                size += more;
+            } while (more == most);
         }
         this.sum.reset();
         this.sum.update(content.array(), 0, content.limit());

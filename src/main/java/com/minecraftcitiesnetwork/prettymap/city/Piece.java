@@ -13,5 +13,5 @@ public record Piece(int level, int x, int z, @Nullable ByteBuffer content) {
 
     public static final int CELLS = 64;
     /** With one more cell on each side, so that the page sees what lies next to it. */
-    static final int WIDE = CELLS + 2;
+    public static final int WIDE = CELLS + 2;
 }

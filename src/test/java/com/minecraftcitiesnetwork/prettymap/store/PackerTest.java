@@ -24,7 +24,7 @@ class PackerTest {
             for (boolean isQuick : new boolean[] {true, false}) {
                 byte[] zipped = this.packer.zip(content, isQuick);
                 Assertions.assertArrayEquals(wanted, Pack.unzip(zipped));
-                Assertions.assertEquals(isQuick, Packer.isQuick(zipped));
+                Assertions.assertEquals(isQuick, !Packer.isSmall(zipped));
             }
             kept = this.packer.unzip(Pack.zip(wanted), kept);
             Assertions.assertArrayEquals(wanted, Arrays.copyOf(kept.array(), kept.limit()));

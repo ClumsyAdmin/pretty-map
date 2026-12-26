@@ -31,7 +31,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - `WebServer` owns the connections (Jetty, https, HTTP/2, `moveTo` for another address while it runs), `MapServer` the answers.
   Make every part of Jetty inside `withOwnClasses`. Unit tests do not notice when that is missing: try HTTP/2 on a real
   Paper server after changes there or to the relocation.
-- `docs/map-format.md` describes every file of the map. Change it together with `PieceWriter` and `web/piece.js`.
+- `docs/map-format.md` describes every file of the map. Change it together with `PieceWriter`, `Dense`, `web/piece.js` and
+  `web/runs.js`.
 - The page starts in `web/view.js`, which puts the parts together. List every new part in `index.html`, or it loads late.
 - `choose.js` decides which pieces are drawn, `pieces.js` fetches only those and then what lies around the picture. Pieces
   of which only the underground is in the picture come last. `fade.js` lets fine pieces replace rough ones, and
@@ -49,7 +50,10 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - `heights.js` knows exact heights only of some places. `at` gives null and sends for them when they are not here, `atLeast`
   something lower, and `when` waits for all that a marker needs. Never ask for all heights: large worlds have 134 MB.
 - The page never gives up: whatever does not come is asked for again.
-- `PieceStore` packs quickly at first, and `tidy` makes files small while there is nothing to draw. Content and version stay.
+- `PieceStore` packs quickly at first, and `tidy` makes files small while there is nothing to draw: `Dense` writes the pieces
+  of level 0 to 2 in fewer bytes, and `Cuts` finds where gzip should use other codes. What they show and the version stay.
+  Everything else, such as `Difference`, knows only plain pieces, and `Dense.widen` and `widen` in `web/runs.js` must give back
+  the very same bytes. Raise the number in `PieceStore.PACKING` when files should be packed in another way.
 - The page sleeps while nothing changes. Call `touch()` when the picture is another one, `wake()` when it may soon be.
 - Memory: give large arrays back with `free()` when done. Shaders hand as little as possible from corners to pixels,
   since the graphics chip keeps that for millions of corners. Upload a texture in one call.

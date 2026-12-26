@@ -64,9 +64,42 @@ it is a colour plus 1, with five bits each for red, green and blue. Three number
 - 65534: air in a room, seen only through glass
 - 65535: hidden, never seen from outside
 
+### The dense way
+
+The above is the plain way, in which pieces are drawn. While there is nothing to draw, the plugin writes them in another
+way that says the same and packs to between two thirds and four fifths. Pages read both, and a file may hold both. A dense piece has 65535
+where a plain one has its number of kinds.
+
+Most columns are like the one to their west or north, only higher or lower. So the hidden cells at the bottom of a column
+count as its floor, and the air at its top goes without saying (unless the column has nothing else). What is left are its own
+runs. A kind of run is a kind of cell, a length, and whether it is the last of its column.
+
+| Bytes | What |
+| --- | --- |
+| 2, 2 | the lowest layer and the number of layers |
+| 2 | 65535 |
+| 2 | the number of kinds of run |
+| numbers | the kind of cell of each, as the difference to the one before |
+| numbers | twice the length of each, plus 1 when it is the last of a column |
+| 4356 | a mark for each column |
+| numbers | how much the floor differs, for the columns whose mark leaves that out |
+| number | how many runs follow |
+| 1 for each | the place of each run in the list of kinds of run, for the columns that are not like another |
+| rest | the second bytes of those places that need one |
+
+These numbers have seven bits per byte, as in the changes below. A mark is 0 for a column with its own runs, 1 for one
+like its western neighbour and 2 for one like its northern neighbour. Three times the difference of its floor is added: twice
+the way up, or twice the way down minus 1. When that does not fit below 249, the mark is 250, 251 or 252 instead. The floor
+counts from the column it is like, and otherwise from the western one, or from the northern one at the western edge.
+
+With up to 256 kinds of run, each place takes one byte. With more, the last few values say that another byte follows:
+as many as are needed, which is (kinds - 256) / 255, rounded up. The first one stands for the 256 places after those with
+one byte, the second for the next 256. Those that come most often are in the first part of the list. Both parts are
+sorted by kind and length, and the differences start anew in the second.
+
 ### What cells wear on top
 
-A piece of level 1 or 2 goes on with a picture of 128 x 128 colours, for its own 64 x 64 columns without the ones around
+In both ways, a piece of level 1 or 2 goes on with a picture of 128 x 128 colours, for its own 64 x 64 columns without the ones around
 them: west to east, then north to south. Each is the colour of the highest block there. At level 1 that is one for every
 block, and at level 2 the mean of 2 x 2. The page shows it on the highest cell of each column, so that streets and roofs
 stay sharp from afar.
@@ -147,6 +180,9 @@ two contents, so none is used again. Older maps have a list without `files`; the
   and `shapes` the version of the shapes. `tops` holds the changed bytes of `tops.gz`: place, new value, place, new
   value. When many changed it is left out, and the page loads `rough.gz` and its places in `tops/` again.
 
+All of this is about files with plain pieces: a page that has dense ones makes them plain first, which gives the same bytes
+as the plugin once had.
+
 A page that has version 7 of a file and wants version 9 asks for `<file>?v=9&from=7`. When the plugin still remembers
 what changed, the answer holds only that, packed with gzip. Otherwise it is the whole file.
 
@@ -174,7 +210,8 @@ eighth bit says that more follow.
 - `blocks.txt`: the kinds of block by number. New ones are added at the end, before any piece uses them.
 - `props.txt`: the looks of props by number, as `blocks.txt` for blocks.
 - `chunks.gz`: how each chunk looked when it was drawn, with its props, and which patches are drawn. `ground.gz`: levels 3 and up.
-- `loose.txt`: files that were packed in a hurry. They are packed again, as small as they get, while there is nothing to draw.
+- `loose.txt`: files that were packed in a hurry. They are packed again, dense and as small as they get, while there is
+  nothing to draw. Without the line `packing 2` it is from an older version, and all files are packed again.
 - `list.log` and `chunks.log`: what changed since `list.gz` and `chunks.gz` were written. After the server was killed,
   the plugin goes on from there. It draws again what may show blocks that the server has lost.
 

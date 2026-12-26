@@ -23,12 +23,13 @@ export async function load(url, known) {
 /**
  * The same for a file that has changed since it was loaded.
  * @param base the address under which it was loaded
+ * @param plain makes of an older version what the differences count from, for files that can be written in two ways
  */
-export async function loadChange(url, base) {
+export async function loadChange(url, base, plain = bytes => bytes) {
 	const old = await recall(url, base);
 	let file = await load(old ? `${url}&from=${old.version}` : url);
 	if (readMark(file.bytes)) {
-		const { size } = file, bytes = follow(old.bytes, file.bytes);
+		const { size } = file, bytes = follow(plain(old.bytes), file.bytes);
 		file = bytes ? { ...file, bytes } : await load(url);
 		if (!bytes) file.size += size;
 	}

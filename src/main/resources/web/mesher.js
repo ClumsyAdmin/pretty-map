@@ -6,6 +6,7 @@ import { meshBlocks } from './mesh-blocks.js';
 import { meshCells } from './mesh-cells.js';
 import { meshGround } from './mesh-ground.js';
 import { tableOf } from './quad-table.js';
+import { widen } from './runs.js';
 // Others use these. Named here as well, so that browsers ask for them together with the others
 import './mesh-parts.js';
 import './piece.js';
@@ -38,7 +39,8 @@ onmessage = async ({ data: message }) => {
 	const left = new Set(message.ids.filter(Boolean));
 	let size = 0, times = [0, 0], isLost = false;
 	try {
-		const file = await (message.base ? loadChange(message.url, message.base) : load(message.url, message.packed));
+		const file = await (message.base
+			? loadChange(message.url, message.base, message.kind === 'far' ? undefined : widen) : load(message.url, message.packed));
 		({ size, times } = file);
 		const lengths = new Uint32Array(file.bytes.slice(0, HEAD).buffer);
 		let from = HEAD;

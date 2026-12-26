@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
@@ -119,13 +120,50 @@ class PieceStoreTest {
         }
         Assertions.assertEquals(2, count);
         byte[] small = Files.readAllBytes(file);
-        Assertions.assertTrue(Packer.isQuick(quick));
-        Assertions.assertFalse(Packer.isQuick(small));
+        Assertions.assertFalse(Packer.isSmall(quick));
+        Assertions.assertTrue(Packer.isSmall(small));
         Assertions.assertArrayEquals(Pack.unzip(quick), Pack.unzip(small));
         Assertions.assertEquals(version, again.stateOf(NEAR).version());
         Assertions.assertTrue(again.put(patch(0, 0, 1)).isEmpty());
         Assertions.assertFalse(store.put(patch(0, 0, 2)).isEmpty());
-        Assertions.assertTrue(Packer.isQuick(Files.readAllBytes(file)));
+        Assertions.assertFalse(Packer.isSmall(Files.readAllBytes(file)));
+    }
+
+    @Test
+    void piecesAreDenseOnlyWhereNobodyNotices() throws IOException {
+        Random random = new Random(6);
+        ByteBuffer before = ByteBuffer.wrap(DenseTest.piece(random, 50, 9));
+        ByteBuffer after = ByteBuffer.wrap(before.array().clone());
+        after.put(after.limit() - 5, (byte) (before.get(after.limit() - 5) + 1));
+        PieceStore store = new PieceStore(this.folder);
+        store.put(List.of(new Piece(0, 0, 0, before), new Piece(0, 1, 0, after)));
+        Path file = this.folder.resolve("0/0_0.gz");
+        byte[] plain = Pack.unzip(Files.readAllBytes(file));
+        int version = store.stateOf(NEAR).version();
+        Assertions.assertTrue(store.tidy(Long.MAX_VALUE));
+        Assertions.assertTrue(Pack.unzip(Files.readAllBytes(file)).length < plain.length / 2);
+        Assertions.assertTrue(store.put(List.of(new Piece(0, 0, 0, before))).isEmpty(), "the same piece");
+        store.put(List.of(new Piece(0, 0, 0, after)));
+        MapFile steps = store.read(NEAR, store.stateOf(NEAR).version(), version);
+        byte[] now = Pack.unzip(Files.readAllBytes(file));
+        Assertions.assertTrue(steps.packed().length < 200, "only what is different");
+        // The page makes its older version plain before it takes these
+        Assertions.assertArrayEquals(now, StepsReader.apply(plain, steps.packed()));
+    }
+
+    @Test
+    void anOlderMapIsPackedAgain() throws IOException {
+        PieceStore store = new PieceStore(this.folder);
+        store.put(patch(0, 0, 1));
+        store.save();
+        // As older versions left it: nothing was packed in a hurry
+        Files.writeString(this.folder.resolve("loose.txt"), "");
+        PieceStore again = new PieceStore(this.folder);
+        Assertions.assertTrue(again.tidy(System.currentTimeMillis()));
+        again.save();
+        PieceStore third = new PieceStore(this.folder);
+        Assertions.assertTrue(third.tidy(System.currentTimeMillis()));
+        Assertions.assertFalse(third.tidy(System.currentTimeMillis()), "only the one that was left");
     }
 
     @Test

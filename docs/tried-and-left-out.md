@@ -31,3 +31,28 @@ Other ways: no maintained encoder in pure Java was found. zstd saves less on mos
 47.7 MB), only the newest Safari takes it, and Cloudflare does not ask the server behind it for zstd.
 
 What would change this: many visitors on slow lines, or a way to keep only one of the two copies on disk.
+
+## Other ways to make the map smaller (December 2026)
+
+Measured for the dense way of writing pieces (`docs/map-format.md`), which went in. It takes the levels of one city from 64.1
+to 45.4 MB. Percentages are of the size before, on a sample of the files of level 0 unless it says otherwise. These did not go in:
+
+| Idea | Outcome |
+| --- | --- |
+| Guess each run from the columns around it and write only what is different | 94 to 109 %, as gzip then finds fewer repeats |
+| Order the runs by layer instead of by column | 112 to 127 % |
+| Lengths and kinds in lists of their own | 76 %, against 69 % for one list of both |
+| Also compare with the north-western and north-eastern column | 0.4 points less, for more code |
+| Columns that differ from their neighbour only in the last run | 0.8 points more |
+| Gzip set to look for few repeats (`FILTERED`) | 9 points more |
+| The picture on top (level 1 and 2) in the order of a Hilbert curve or in blocks of 8 x 8 | 5 to 7 % more than row by row |
+| The same with marks for "as to the west" or "to the north" | 13 % more at level 1 |
+| Dense pieces also while drawing | no gain on disk in the end, and changes take more bytes on the line: the list of runs is sorted by how often they come, so one block can renumber it. In 188 of 666 tries with one block more or less, the difference took more than a quarter of the piece |
+
+Still open:
+
+- The picture on top of level 2 packs 11 % smaller with its colours sorted, those that come most often in one byte, and at
+  level 1 hardly at all. That is 0.4 % of the map.
+- Each small file wastes part of a block of 4 kB on disk, about 6 MB for this city. Larger files would mean that pages load more
+  than they show.
+- A packer that searches longer, like zopfli, was not tried, nor was a library in pure Java looked for.
