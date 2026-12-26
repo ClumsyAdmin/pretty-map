@@ -21,7 +21,11 @@ class PackerTest {
                 content.put(i, (byte) (random.nextInt(9) == 0 ? random.nextInt() : i >> 8));
             }
             byte[] wanted = Arrays.copyOf(content.array(), length);
-            Assertions.assertArrayEquals(wanted, Pack.unzip(this.packer.zip(content)));
+            for (boolean isQuick : new boolean[] {true, false}) {
+                byte[] zipped = this.packer.zip(content, isQuick);
+                Assertions.assertArrayEquals(wanted, Pack.unzip(zipped));
+                Assertions.assertEquals(isQuick, Packer.isQuick(zipped));
+            }
             kept = this.packer.unzip(Pack.zip(wanted), kept);
             Assertions.assertArrayEquals(wanted, Arrays.copyOf(kept.array(), kept.limit()));
         }

@@ -322,9 +322,13 @@ public final class MapWorker implements Runnable {
         long worked = this.clock.getCurrentThreadCpuTime();
         show();
         saveIfDue();
-        if (!isIdle) {
+        // With nothing to draw there is time to make the files smaller, one in each turn
+        boolean hasTidied = next == null && !isBusy && this.pace.left(start, percent) <= 0
+                && this.worlds.stream().anyMatch(world -> world.tidy(now));
+        if (!isIdle || hasTidied) {
             this.pace.add(start, this.clock.getCurrentThreadCpuTime() - worked, percent);
-        } else if (this.builder != null && now - this.lastDraw > KEEP_BUILDER) {
+        }
+        if (isIdle && this.builder != null && now - this.lastDraw > KEEP_BUILDER) {
             this.builder = null;
             this.worlds.forEach(WorldDrawing::relax);
         }
@@ -332,6 +336,9 @@ public final class MapWorker implements Runnable {
                 this.worlds.stream().mapToLong(WorldDrawing::newsDue).min().orElse(Long.MAX_VALUE));
         if (!isIdle) {
             due = Math.min(due, now + Math.ceilDiv(wait, NANOS));
+        } else if (hasTidied) {
+            long end = System.nanoTime();
+            due = Math.min(due, System.currentTimeMillis() + Math.ceilDiv(this.pace.left(end, percent), NANOS));
         }
         if (isIdle || !next.isChange()) {
             // Otherwise one is due already, and only has to wait for its turn

@@ -650,6 +650,16 @@ final class WorldDrawing {
         this.unsentTops.addAll(drawn.tops());
     }
 
+    /** Makes one of the files smaller that were written in a hurry. Returns whether there was one. */
+    boolean tidy(long now) {
+        try {
+            return this.store.tidy(now);
+        } catch (IOException ex) {
+            this.logger.log(Level.WARNING, "Could not pack a file of the map again. It stays as it is.", ex);
+            return true;
+        }
+    }
+
     boolean isSaveDue(long now) {
         return this.isUnsaved && now - this.lastSave > SAVE_EVERY;
     }

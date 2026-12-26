@@ -13,11 +13,15 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -31,6 +35,9 @@ public final class PieceStore {
     /** In the list, the highest version so far. */
     private static final String VERSION = "version";
     private static final int HEAD = 16;
+    /** A file is packed again when nothing was new in it for so many milliseconds, as others would soon be another one. */
+    private static final long QUIET = 30_000;
+    private static final Pattern LOOSE = Pattern.compile("(\\d)/(-?\\d+)_(-?\\d+)");
     /** After the server was killed, versions go on this much higher, in case some were given out that nobody noted. */
     private static final int LEAP = 1000;
 
@@ -70,6 +77,8 @@ public final class PieceStore {
     /** The same, but only once the file is really there: what the list may promise. */
     private volatile int settled;
     private final Packer packer = new Packer();
+    /** Files that were packed in a hurry, and when. The latest stand last. */
+    private final Map<Key, Long> loose = new LinkedHashMap<>();
     /** The last file as it was, and as it is now. Kept, as such large arrays are work for the garbage collector. */
     private ByteBuffer old = NOTHING;
     private ByteBuffer fresh = NOTHING;
@@ -85,10 +94,18 @@ public final class PieceStore {
         if (Files.exists(listFile())) {
             read(new String(Pack.unzip(Files.readAllBytes(listFile())), StandardCharsets.UTF_8));
         }
+        if (Files.exists(looseFile())) {
+            Matcher keys = LOOSE.matcher(Files.readString(looseFile()));
+            while (keys.find()) {
+                this.loose.put(new Key(Integer.parseInt(keys.group(1)), Integer.parseInt(keys.group(2)),
+                        Integer.parseInt(keys.group(3))), 0L);
+            }
+        }
         List<int[]> notes = this.journal.read();
         for (int[] note : notes) {
             Key key = new Key(note[0], note[1], note[2]);
             this.version = Math.max(this.version, note[4]);
+            this.loose.put(key, 0L);
             if (note[3] == 0) {
                 this.entries.remove(key);
             } else {
@@ -111,12 +128,18 @@ public final class PieceStore {
             Files.deleteIfExists(file(key));
         }
         this.entries.clear();
+        this.loose.clear();
+        Files.deleteIfExists(looseFile());
         forgetList();
         this.journal.clear();
     }
 
     private @NotNull Path listFile() {
         return this.folder.resolve("list.gz");
+    }
+
+    private @NotNull Path looseFile() {
+        return this.folder.resolve("loose.txt");
     }
 
     private void read(@NotNull String text) {
@@ -199,7 +222,7 @@ public final class PieceStore {
             return false;
         }
         Entry now = new Entry(pieces, this.version + 1, true);
-        byte[] zipped = this.packer.zip(content);
+        byte[] zipped = this.packer.zip(content, true);
         if (was != null && isThere) {
             this.steps.add(key, was.version, now.version, this.old, content);
             this.entries.put(key, new Entry(was.pieces, was.version, false));
@@ -208,9 +231,39 @@ public final class PieceStore {
         this.journal.add(key.level, key.x, key.z, pieces, now.version);
         this.version = now.version;
         Pack.write(file(key), zipped);
+        this.loose.remove(key);
+        this.loose.put(key, System.currentTimeMillis());
         this.entries.put(key, now);
         this.settled = now.version;
         forgetList();
+        return true;
+    }
+
+    /**
+     * Packs one file as small as it gets, when there is one that was packed in a hurry and did not change for a while.
+     * What is in it stays the same, and so does its version.
+     *
+     * @return whether there was one, so that there may be more
+     */
+    public boolean tidy(long now) throws IOException {
+        Iterator<Map.Entry<Key, Long>> oldest = this.loose.entrySet().iterator();
+        if (!oldest.hasNext()) {
+            return false;
+        }
+        Map.Entry<Key, Long> next = oldest.next();
+        Key key = next.getKey();
+        if (now - next.getValue() < QUIET) {
+            return false;
+        }
+        // Taken out first: a file that cannot be read must not hold up the others
+        oldest.remove();
+        if (this.entries.containsKey(key) && Files.exists(file(key))) {
+            byte[] zipped = Files.readAllBytes(file(key));
+            if (Packer.isQuick(zipped)) {
+                this.old = this.packer.unzip(zipped, this.old);
+                Pack.write(file(key), this.packer.zip(this.old, false));
+            }
+        }
         return true;
     }
 
@@ -318,6 +371,8 @@ public final class PieceStore {
 
     /** Writes the list down. Until then the journal knows what is different. */
     public void save() throws IOException {
+        Pack.write(looseFile(), this.loose.keySet().stream().map(key -> key.level + "/" + key.x + "_" + key.z + "\n")
+                .collect(Collectors.joining()).getBytes(StandardCharsets.UTF_8));
         Pack.write(listFile(), list());
         this.journal.clear();
     }

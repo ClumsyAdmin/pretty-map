@@ -19,26 +19,40 @@ final class Packer {
     /** What our files start with: packed, with no name and no date. */
     private static final byte[] HEAD = {0x1f, (byte) 0x8b, 8, 0, 0, 0, 0, 0, 0, (byte) 0xff};
     private static final int TAIL = 8;
+    /** Where the head says how hard somebody tried, and what it says there when it had to be quick. */
+    private static final int EFFORT = 8;
+    private static final byte QUICK = 4;
     /** Nothing can be packed smaller than this many times, so a larger file is a broken one. */
     private static final int MOST_TIMES = 1100;
 
-    private final Deflater deflater = new Deflater(Deflater.DEFAULT_COMPRESSION, true);
+    private final Deflater small = new Deflater(Deflater.DEFAULT_COMPRESSION, true);
+    private final Deflater quick = new Deflater(Deflater.BEST_SPEED, true);
     private final Inflater inflater = new Inflater(true);
     private final CRC32 sum = new CRC32();
     private byte[] packed = new byte[1 << 16];
 
-    /** @param content from its start up to its limit */
-    byte @NotNull [] zip(@NotNull ByteBuffer content) {
-        this.deflater.reset();
-        this.deflater.setInput(content.array(), 0, content.limit());
-        this.deflater.finish();
+    /** Whether this was packed in a hurry, and could be smaller. */
+    static boolean isQuick(byte @NotNull [] zipped) {
+        return zipped.length > EFFORT && zipped[EFFORT] == QUICK;
+    }
+
+    /**
+     * @param content from its start up to its limit
+     * @param isQuick takes a fraction of the time, and makes files about a quarter larger
+     */
+    byte @NotNull [] zip(@NotNull ByteBuffer content, boolean isQuick) {
+        Deflater deflater = isQuick ? this.quick : this.small;
+        deflater.reset();
+        deflater.setInput(content.array(), 0, content.limit());
+        deflater.finish();
         System.arraycopy(HEAD, 0, this.packed, 0, HEAD.length);
+        this.packed[EFFORT] = isQuick ? QUICK : 0;
         int size = HEAD.length;
-        while (!this.deflater.finished()) {
+        while (!deflater.finished()) {
             if (this.packed.length - size < TAIL + 1) {
                 this.packed = Arrays.copyOf(this.packed, this.packed.length * 2);
             }
-            size += this.deflater.deflate(this.packed, size, this.packed.length - size - TAIL);
+            size += deflater.deflate(this.packed, size, this.packed.length - size - TAIL);
         }
         this.sum.reset();
         this.sum.update(content.array(), 0, content.limit());
@@ -83,7 +97,8 @@ final class Packer {
     }
 
     void close() {
-        this.deflater.end();
+        this.small.end();
+        this.quick.end();
         this.inflater.end();
     }
 }

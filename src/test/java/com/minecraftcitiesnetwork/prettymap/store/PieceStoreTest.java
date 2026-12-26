@@ -67,6 +67,32 @@ class PieceStoreTest {
     }
 
     @Test
+    void filesArePackedAgainOnceNothingIsNewInThem() throws IOException {
+        PieceStore store = new PieceStore(this.folder);
+        store.put(patch(0, 0, 1));
+        store.save();
+        Path file = this.folder.resolve("0/0_0.gz");
+        byte[] quick = Files.readAllBytes(file);
+        int version = store.stateOf(NEAR).version();
+        Assertions.assertFalse(store.tidy(System.currentTimeMillis()), "too soon");
+        // Those that nobody came to before the server stopped
+        PieceStore again = new PieceStore(this.folder);
+        int count = 0;
+        while (again.tidy(System.currentTimeMillis())) {
+            count++;
+        }
+        Assertions.assertEquals(2, count);
+        byte[] small = Files.readAllBytes(file);
+        Assertions.assertTrue(Packer.isQuick(quick));
+        Assertions.assertFalse(Packer.isQuick(small));
+        Assertions.assertArrayEquals(Pack.unzip(quick), Pack.unzip(small));
+        Assertions.assertEquals(version, again.stateOf(NEAR).version());
+        Assertions.assertTrue(again.put(patch(0, 0, 1)).isEmpty());
+        Assertions.assertFalse(store.put(patch(0, 0, 2)).isEmpty());
+        Assertions.assertTrue(Packer.isQuick(Files.readAllBytes(file)));
+    }
+
+    @Test
     void landThatIsGoneLosesItsFile() throws IOException {
         PieceStore store = new PieceStore(this.folder);
         store.put(patch(0, 0, 1));
