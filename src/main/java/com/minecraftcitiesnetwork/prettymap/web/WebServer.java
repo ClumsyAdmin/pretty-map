@@ -74,17 +74,22 @@ final class WebServer implements AutoCloseable {
     WebServer(@NotNull Handler handler, @NotNull Duration renewal, @NotNull Logger logger) throws IOException {
         this.logger = logger;
         this.renewal = renewal;
+        this.server = withOwnClasses(() -> start(handler));
+        lookAgain();
+    }
+
+    private static @NotNull Server start(@NotNull Handler handler) throws IOException {
         QueuedThreadPool threads = new QueuedThreadPool(MOST_THREADS, LEAST_THREADS);
         threads.setName("PrettyMap web");
         threads.setDaemon(true);
         threads.setReservedThreads(0);
         threads.setVirtualThreadsExecutor(VirtualThreads.getDefaultVirtualThreadsExecutor());
-        this.server = new Server(threads);
-        this.server.setStopTimeout(0);
-        this.server.setHandler(new ToHttps(handler));
-        this.server.addBean(new NetworkConnectionLimit(MOST_CONNECTIONS, this.server));
-        run(this.server::start);
-        lookAgain();
+        Server made = new Server(threads);
+        made.setStopTimeout(0);
+        made.setHandler(new ToHttps(handler));
+        made.addBean(new NetworkConnectionLimit(MOST_CONNECTIONS, made));
+        run(made::start);
+        return made;
     }
 
     /** The port that is open, or -1. */
@@ -102,7 +107,7 @@ final class WebServer implements AutoCloseable {
         if (before != null && before.address.equals(wanted)) {
             return renew(before);
         }
-        Door next = build(wanted);
+        Door next = withOwnClasses(() -> build(wanted));
         // Two cannot listen on one port, not even at different addresses
         boolean isSamePort = before != null && before.address.port() == wanted.port();
         if (isSamePort) {
@@ -112,7 +117,7 @@ final class WebServer implements AutoCloseable {
             open(next);
         } catch (IOException ex) {
             if (isSamePort) {
-                open(build(before.address));
+                open(withOwnClasses(() -> build(before.address)));
             }
             throw ex;
         }
@@ -148,47 +153,39 @@ final class WebServer implements AutoCloseable {
     }
 
     private @NotNull Door build(@NotNull WebAddress address) throws IOException {
-        // Jetty finds its parts through the thread, which knows only the classes of whoever made it
-        Thread thread = Thread.currentThread();
-        ClassLoader before = thread.getContextClassLoader();
-        thread.setContextClassLoader(WebServer.class.getClassLoader());
-        try {
-            HttpConfiguration http = new HttpConfiguration();
-            http.setSendServerVersion(false);
-            SslContextFactory.Server https = null;
-            ServerConnector connector;
-            if (address.certificate() == null) {
-                connector = new ServerConnector(this.server, 1, 2, new HttpConnectionFactory(http),
-                        // Browsers never use it like this, but a web server in front may
-                        new HTTP2CServerConnectionFactory(http));
-            } else {
-                http.setSecurePort(address.port() == 0 ? DEFAULT_HTTPS_PORT : address.port());
-                SecureRequestCustomizer secure = new SecureRequestCustomizer();
-                // The certificate of a web server in front may have another name than the map is asked for by
-                secure.setSniHostCheck(false);
-                http.addCustomizer(secure);
-                https = new SslContextFactory.Server();
-                https.setKeyStore(CertificateReader.read(address.certificate()));
-                https.setKeyStorePassword(CertificateReader.PASSWORD);
-                HttpConnectionFactory older = new HttpConnectionFactory(http);
-                HTTP2ServerConnectionFactory newer = new HTTP2ServerConnectionFactory(http);
-                // The first one that the browser knows is taken
-                ALPNServerConnectionFactory choice =
-                        new ALPNServerConnectionFactory(newer.getProtocol(), older.getProtocol());
-                choice.setDefaultProtocol(older.getProtocol());
-                // Plain http on this port gets as far as being sent to https
-                connector = new ServerConnector(this.server, 1, 2,
-                        new DetectorConnectionFactory(new SslConnectionFactory(https, choice.getProtocol())), older,
-                        choice, newer);
-            }
-            connector.setHost(address.host());
-            connector.setPort(address.port());
-            connector.setAcceptQueueSize(WAITING_CONNECTIONS);
-            connector.setIdleTimeout(SILENCE.toMillis());
-            return new Door(address, connector, https);
-        } finally {
-            thread.setContextClassLoader(before);
+        HttpConfiguration http = new HttpConfiguration();
+        http.setSendServerVersion(false);
+        SslContextFactory.Server https = null;
+        ServerConnector connector;
+        if (address.certificate() == null) {
+            connector = new ServerConnector(this.server, 1, 2, new HttpConnectionFactory(http),
+                    // Browsers never use it like this, but a web server in front may
+                    new HTTP2CServerConnectionFactory(http));
+        } else {
+            http.setSecurePort(address.port() == 0 ? DEFAULT_HTTPS_PORT : address.port());
+            SecureRequestCustomizer secure = new SecureRequestCustomizer();
+            // The certificate of a web server in front may have another name than the map is asked for by
+            secure.setSniHostCheck(false);
+            http.addCustomizer(secure);
+            https = new SslContextFactory.Server();
+            https.setKeyStore(CertificateReader.read(address.certificate()));
+            https.setKeyStorePassword(CertificateReader.PASSWORD);
+            HttpConnectionFactory older = new HttpConnectionFactory(http);
+            HTTP2ServerConnectionFactory newer = new HTTP2ServerConnectionFactory(http);
+            // The first one that the browser knows is taken
+            ALPNServerConnectionFactory choice =
+                    new ALPNServerConnectionFactory(newer.getProtocol(), older.getProtocol());
+            choice.setDefaultProtocol(older.getProtocol());
+            // Plain http on this port gets as far as being sent to https
+            connector = new ServerConnector(this.server, 1, 2,
+                    new DetectorConnectionFactory(new SslConnectionFactory(https, choice.getProtocol())), older,
+                    choice, newer);
         }
+        connector.setHost(address.host());
+        connector.setPort(address.port());
+        connector.setAcceptQueueSize(WAITING_CONNECTIONS);
+        connector.setIdleTimeout(SILENCE.toMillis());
+        return new Door(address, connector, https);
     }
 
     /** Certificates last weeks, and the tools that renew them write over the old files. */
@@ -224,6 +221,26 @@ final class WebServer implements AutoCloseable {
         }
         run(() -> door.https.reload(https -> https.setKeyStore(now)));
         return true;
+    }
+
+    @FunctionalInterface
+    private interface Making<T> {
+        @NotNull T make() throws IOException;
+    }
+
+    /**
+     * Jetty finds its parts through the thread, and the server's threads do not know the classes of plugins. What it
+     * did not find it never looks for again, and HTTP/2 fails with every answer.
+     */
+    private static <T> @NotNull T withOwnClasses(@NotNull Making<T> making) throws IOException {
+        Thread thread = Thread.currentThread();
+        ClassLoader before = thread.getContextClassLoader();
+        thread.setContextClassLoader(WebServer.class.getClassLoader());
+        try {
+            return making.make();
+        } finally {
+            thread.setContextClassLoader(before);
+        }
     }
 
     @FunctionalInterface

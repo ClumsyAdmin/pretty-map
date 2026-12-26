@@ -7,7 +7,7 @@ A 3D web map of a Minecraft world, for Paper. One jar, no database and no other 
 1. Put the jar into `plugins/` and start the server once.
 2. Open `plugins/PrettyMap/settings.yml`. Set the worlds with their middle and radius, and set `accept-mojang-download` to `true`. The map needs Minecraft's textures. They belong to Mojang and are not in this plugin, so your server downloads its own copy.
 3. Restart the server. The map is on port 8110 and fills up from the middle outwards.
-4. Put your web server with https in front of it. Safari runs the map several times slower without https.
+4. Give it https, with Cloudflare, your own web server or your own certificate: [docs/https.md](docs/https.md). The map loads faster then, and Safari runs it several times slower without.
 
 `resource-packs` takes your own packs, such as the one Nexo makes. Check that you may show their textures on a website.
 
@@ -42,7 +42,7 @@ A plot's new price or tenant shows within about a second. Every hour all plots a
 | --- | --- | --- |
 | `/prettymap status` | Says how much is left to draw and how many pages are open | `prettymap.admin` |
 | `/prettymap redraw` | Draws everything again; the old map stays on show | `prettymap.admin` |
-| `/prettymap reload` | Reads the title, the drawing speed, `markers.yml` and the icons again; everything else needs a restart | `prettymap.admin` |
+| `/prettymap reload` | Reads the title, the drawing speed, the address, port and certificate, `markers.yml` and the icons again; worlds, packs and players need a restart | `prettymap.admin` |
 | `/prettymap hide` | Takes you off the map, also after a restart | `prettymap.hide` |
 | `/prettymap show` | Brings you back | `prettymap.hide` |
 
@@ -103,6 +103,7 @@ The other columns come from each project's own documentation and files. Tell us 
 - With `core-percent` above 100, two more threads read the saved chunks of new land before they are drawn. Their work counts towards the limit too.
 - The main thread only looks up where players are, once a second and only while somebody has the map open.
 - It stops drawing while a tick takes more than 45 ms.
+- [Jetty](https://jetty.org) serves the page, inside the plugin. Files are packed already and browsers keep them for good, so a visit costs the server a few milliseconds.
 
 ## Limits
 

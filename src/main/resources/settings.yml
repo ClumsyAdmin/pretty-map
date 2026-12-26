@@ -24,7 +24,7 @@ address: 0.0.0.0
 port: 8110
 
 # For https without a web server in front: the files of your certificate, from the server's folder. Renewed files are
-# taken within an hour. README.md says which way suits you.
+# taken within an hour. docs/https.md has the other ways.
 certificate: ''
 certificate-key: ''
 

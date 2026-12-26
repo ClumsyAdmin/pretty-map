@@ -16,6 +16,7 @@ dependencies {
     compileOnly(libs.paper.api)
     // The server brings it along, for its own files
     compileOnly(libs.lz4)
+    compileOnly(libs.log4j.core)
     testImplementation(libs.lz4)
     implementation(libs.configurate.yaml)
     implementation(libs.jetty.server)

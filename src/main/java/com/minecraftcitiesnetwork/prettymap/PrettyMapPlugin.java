@@ -27,16 +27,20 @@ import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.logging.Level;
+import org.apache.logging.log4j.core.config.Configurator;
 import org.bukkit.World;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.eclipse.jetty.util.Jetty;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 public final class PrettyMapPlugin extends JavaPlugin implements Listener {
 
+    /** All its packages begin like this one, wherever the jar has put them. */
+    private static final String JETTY = Jetty.class.getPackageName().replaceFirst("\\.util$", "");
     private static final long SECOND = 20;
     /** Above this many milliseconds per tick the server has better things to do; 50 is all it has. */
     private static final double BUSY = 45;
@@ -64,6 +68,8 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
+        // Jetty tells about every address it opens, and so does the map
+        Configurator.setLevel(JETTY, org.apache.logging.log4j.Level.WARN);
         this.markers = new MarkerService(this);
         this.markers.start();
         PrettyMapCommand command = new PrettyMapCommand(() -> this.map, this::reload, new HiddenPlayers(this));

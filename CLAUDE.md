@@ -20,6 +20,9 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   `PRETTYMAP_WORLD` name its folders.
 - Kinds of block keep their numbers for good (`blocks.txt`): pieces on disk use them. Raise `ChunkLedger.FORMAT` when
   the format of pieces changes.
+- `WebServer` owns the connections (Jetty, https, HTTP/2, `moveTo` for another address while it runs), `MapServer` the answers.
+  Make every part of Jetty inside `withOwnClasses`. Unit tests do not notice when that is missing: try HTTP/2 on a real
+  Paper server after changes there or to the relocation.
 - `docs/map-format.md` describes every file of the map. Change it together with `PieceWriter` and `web/piece.js`.
 - The page starts in `web/view.js`, which puts the parts together. List every new part in `index.html`, or it loads late.
 - `choose.js` decides which pieces are drawn, `pieces.js` fetches only those and then what lies around the picture. Pieces
