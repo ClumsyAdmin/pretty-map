@@ -51,7 +51,9 @@ final class RandomProps implements Props {
         List<Placed> now = new ArrayList<>(in(chunk));
         // The order must not count
         Collections.shuffle(now, this.random);
-        now.removeLast();
+        if (!now.isEmpty()) {
+            now.removeLast();
+        }
         this.chunks.put(chunk, now);
         this.changed.add(chunk);
     }

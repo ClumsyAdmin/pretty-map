@@ -5,11 +5,14 @@ import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
 import com.minecraftcitiesnetwork.prettymap.anvil.TestWorld;
 import com.minecraftcitiesnetwork.prettymap.city.WorldKind;
 import com.minecraftcitiesnetwork.prettymap.shape.Packs;
+import com.minecraftcitiesnetwork.prettymap.store.Pack;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -20,6 +23,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -268,6 +273,89 @@ class MapWorkerTest {
             Assertions.assertTrue(worker.hasEnded());
             Assertions.assertEquals(1, this.log.count("The map stopped updating."));
         });
+    }
+
+    private static long builders() {
+        return Thread.getAllStackTraces().keySet().stream().filter(thread -> thread.getName().equals("PrettyMap builder"))
+                .count();
+    }
+
+    private @NotNull MapWorld large(int radius) {
+        return new MapWorld("one", "one", this.folder.resolve("region"), new MapArea(128, 128, radius, 63),
+                WorldKind.LAND);
+    }
+
+    /** With several cores the map has to become the same as with one, whatever is built meanwhile. */
+    @Test
+    void severalThreadsDrawTheSameMap() throws IOException, InterruptedException {
+        TestWorld.write(this.folder.resolve("region"), 100, "minecraft:stone", "minecraft:gold_block");
+        AtomicLong most = new AtomicLong();
+        List<List<Integer>> maps = new ArrayList<>();
+        for (int percent : new int[] {100, 800}) {
+            Memory live = new Memory();
+            run(large(1500), live, percent, worker -> {
+                for (int i = 0; i < 4000 && (i < 40 || worker.left() > 0 || worker.done() == 0); i++) {
+                    if (i < 40) {
+                        live.build(new ChunkPlace(i % 16, i / 4), i % 2 == 0 ? "minecraft:stone" : "minecraft:black_concrete");
+                    }
+                    most.accumulateAndGet(percent > 100 ? builders() : 0, Math::max);
+                    Assertions.assertTrue(percent > 100 || builders() == 0, "one core needs no other threads");
+                    Thread.sleep(10);
+                }
+                Assertions.assertEquals(0, worker.left());
+                // The last changes have a rest first
+                Thread.sleep(3000);
+            });
+            Assertions.assertEquals(0, this.log.count("Could not"));
+            maps.add(pieces());
+        }
+        Assertions.assertTrue(most.get() > 1 || BuildThreads.count(800) == 1, "builders: " + most.get());
+        Assertions.assertFalse(maps.getFirst().isEmpty());
+        Assertions.assertEquals(maps.getFirst(), maps.getLast());
+        Assertions.assertEquals(0, builders(), "none is left after the end");
+    }
+
+    /** The content of all pieces, and then deletes the map. */
+    private @NotNull List<Integer> pieces() throws IOException {
+        List<Integer> sums = new ArrayList<>();
+        try (Stream<Path> all = Files.walk(this.folder.resolve("map"))) {
+            for (Path file : all.sorted(Comparator.reverseOrder()).toList()) {
+                if (file.getParent().getFileName().toString().matches("\\d")) {
+                    sums.add(Arrays.hashCode(Pack.unzip(Files.readAllBytes(file))));
+                }
+                Files.delete(file);
+            }
+        }
+        return sums;
+    }
+
+    @Test
+    void severalThreadsStopAndGoOnWithAnotherPack() throws IOException, InterruptedException {
+        TestWorld.write(this.folder.resolve("region"), 100, "minecraft:stone", "minecraft:gold_block");
+        AtomicInteger first = new AtomicInteger();
+        run(large(2500), LiveChunks.NONE, 400, worker -> {
+            waitFor(() -> worker.done() > 3);
+            Path other = this.folder.resolve("other-pack/assets/minecraft");
+            Files.createDirectories(other.resolve("models"));
+            this.packs.add(List.of(this.folder.resolve("other-pack")));
+            int done = worker.done();
+            waitFor(() -> worker.done() > done + 5);
+            first.set(worker.done() + worker.left());
+        });
+        // Stopped in the middle: the rest comes now, and what was finished is not drawn again
+        run(large(2500), LiveChunks.NONE, 400, worker -> {
+            waitFor(() -> worker.done() > 0 && worker.left() == 0);
+            Assertions.assertTrue(worker.done() < first.get(), worker.done() + " of " + first.get());
+        });
+        Assertions.assertEquals(0, builders());
+        Assertions.assertEquals(0, this.log.count("Could not"));
+    }
+
+    private static void waitFor(@NotNull BooleanSupplier until) throws InterruptedException {
+        for (int i = 0; i < 4000 && !until.getAsBoolean(); i++) {
+            Thread.sleep(10);
+        }
+        Assertions.assertTrue(until.getAsBoolean());
     }
 
     /** With a share of one percent, drawing rests for a hundred times as long as it works. */

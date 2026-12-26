@@ -28,8 +28,8 @@ public record PrettyMapSettings(
 
     private static final int DEFAULT_PORT = 8110;
     private static final int DEFAULT_PERCENT = 50;
-    /** Only one thread draws, and those that read for it do not need as much as it does. */
-    private static final int MOST_PERCENT = 200;
+    /** With more than this the one thread that reads and writes for all builders would hold them up. */
+    private static final int MOST_PERCENT = 800;
 
     public PrettyMapSettings {
         // A number that is missing arrives as 0
