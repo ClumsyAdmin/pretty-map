@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
@@ -53,7 +54,9 @@ public final class FaceStore implements AutoCloseable {
     private final Logger logger;
     private final HttpClient client;
     private final ExecutorService threads =
-            Executors.newFixedThreadPool(AT_ONCE, Thread.ofVirtual().name("PrettyMap faces").factory());
+            Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("PrettyMap faces").factory());
+    /** Whoever has waited for longest comes first. */
+    private final Semaphore free = new Semaphore(AT_ONCE, true);
     private final Map<String, byte[]> faces = new LinkedHashMap<>(16, .75f, true) {
         @Override
         protected boolean removeEldestEntry(@NotNull Map.Entry<String, byte[]> eldest) {
@@ -98,7 +101,7 @@ public final class FaceStore implements AutoCloseable {
         Instant until = this.notBefore.get(key);
         if (until == null || now.isAfter(until)) {
             this.notBefore.put(key, Instant.MAX);
-            this.threads.execute(() -> fetch(texture, key));
+            this.threads.execute(() -> fetchInTurn(texture, key));
         }
         return null;
     }
@@ -120,6 +123,20 @@ public final class FaceStore implements AutoCloseable {
 
     private @NotNull Path file(@NotNull String key) {
         return this.folder.resolve(key + ".png");
+    }
+
+    private void fetchInTurn(@NotNull String texture, @NotNull String key) {
+        try {
+            this.free.acquire();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return;
+        }
+        try {
+            fetch(texture, key);
+        } finally {
+            this.free.release();
+        }
     }
 
     private void fetch(@NotNull String texture, @NotNull String key) {

@@ -4,6 +4,7 @@ import com.minecraftcitiesnetwork.prettymap.build.LiveChunks;
 import com.minecraftcitiesnetwork.prettymap.build.MapWorld;
 import com.minecraftcitiesnetwork.prettymap.command.PrettyMapCommand;
 import com.minecraftcitiesnetwork.prettymap.marker.bukkit.MarkerService;
+import com.minecraftcitiesnetwork.prettymap.memory.BlockDefaults;
 import com.minecraftcitiesnetwork.prettymap.memory.WorldWatch;
 import com.minecraftcitiesnetwork.prettymap.player.HiddenPlayers;
 import com.minecraftcitiesnetwork.prettymap.player.PlayerFaces;
@@ -18,7 +19,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +27,6 @@ import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.logging.Level;
-import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -49,6 +48,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
     private volatile boolean isBusy;
     private volatile boolean isStopped;
     private SettingsLoader loader;
+    private BlockDefaults defaults;
     private MarkerService markers;
     /** The worlds of the settings that are not on the map, by their place in the list. Main thread only. */
     private final Map<Integer, WorldSettings> missing = new TreeMap<>();
@@ -81,6 +81,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this,
                 () -> this.isBusy = getServer().getAverageTickTime() > BUSY, SECOND, SECOND);
         getServer().getPluginManager().registerEvents(this, this);
+        this.defaults = BlockDefaults.ofServer();
         String minecraft = getServer().getMinecraftVersion();
         // Downloading and reading thousands of models takes seconds, which the server must not wait for
         getServer().getScheduler().runTaskAsynchronously(this, () -> start(minecraft));
@@ -99,7 +100,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
             }
             packs.add(ClientJar.get(folder.resolve("cache"), minecraft));
             PrettyMap started = new PrettyMap(this.settings, folder.resolve("map"),
-                    new PrettyMap.Surroundings(packs, PrettyMapPlugin::defaults, () -> this.isBusy), this.markers, getLogger());
+                    new PrettyMap.Surroundings(packs, this.defaults, () -> this.isBusy), this.markers, getLogger());
             synchronized (this) {
                 if (this.isStopped) {
                     started.close();
@@ -145,7 +146,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
                 getLogger().warning(wanted.world() + " stands in settings.yml more than once. Only the first counts.");
                 continue;
             }
-            LiveChunks live = WorldWatch.start(this, world, shown);
+            LiveChunks live = WorldWatch.start(this, world, shown, this.defaults);
             getServer().getScheduler().runTaskAsynchronously(this, () -> add(running, world, shown, place, live));
         }
     }
@@ -163,23 +164,6 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         } catch (IOException ex) {
             getLogger().log(Level.SEVERE, "Could not put " + shown.id() + " on the map.", ex);
         }
-    }
-
-    private static @NotNull Map<String, String> defaults(@NotNull String block) {
-        Map<String, String> out = new HashMap<>();
-        try {
-            String all = Bukkit.createBlockData(block).getAsString(false);
-            int from = all.indexOf('[');
-            if (from >= 0) {
-                for (String pair : all.substring(from + 1, all.length() - 1).split(",")) {
-                    out.put(pair.substring(0, pair.indexOf('=')), pair.substring(pair.indexOf('=') + 1));
-                }
-            }
-        } catch (IllegalArgumentException ex) {
-            // A block this version of Minecraft does not know: it is drawn from the pack, or not at all
-            return Map.of();
-        }
-        return out;
     }
 
     /** @param answer hears of the settings at once, and of the markers when they are read */

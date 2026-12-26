@@ -16,8 +16,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.logging.Logger;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 import org.jetbrains.annotations.NotNull;
@@ -44,6 +46,8 @@ class FaceStoreTest {
     private volatile int status = 200;
     private volatile byte[] answer = new byte[0];
     private volatile boolean isStuck;
+    /** What every answer waits for. */
+    private volatile CountDownLatch gate = new CountDownLatch(0);
     private HttpServer skins;
     private FaceStore store;
 
@@ -63,14 +67,19 @@ class FaceStoreTest {
     }
 
     private @NotNull FaceStore open() {
+        return open(Duration.ofMillis(500));
+    }
+
+    private @NotNull FaceStore open(@NotNull Duration patience) {
         return new FaceStore(this.folder.resolve("faces"),
                 URI.create("http://127.0.0.1:" + this.skins.getAddress().getPort() + "/texture/"),
-                Duration.ofMillis(500), Logger.getLogger("test"));
+                patience, Logger.getLogger("test"));
     }
 
     private void answer(@NotNull HttpExchange exchange) throws IOException {
         try (exchange) {
             this.asked.add(exchange.getRequestURI().getPath());
+            this.gate.await();
             if (this.status == 302) {
                 exchange.getResponseHeaders().set("Location", "/elsewhere");
             }
@@ -186,6 +195,26 @@ class FaceStoreTest {
         Assertions.assertArrayEquals(Face.from(this.answer), this.store.read(KEY));
         Assertions.assertEquals(KEY, waitForKey());
         Assertions.assertEquals(List.of("/texture/" + TEXTURE), this.asked);
+    }
+
+    @Test
+    void onlyFourSkinsAreFetchedAtOnce() throws IOException, InterruptedException {
+        this.store.close();
+        this.store = open(Duration.ofSeconds(15));
+        this.answer = png(skin(64));
+        this.gate = new CountDownLatch(1);
+        List<String> textures = IntStream.range(10, 20).mapToObj(String::valueOf).toList();
+        textures.forEach(this.store::keyOf);
+        for (int i = 0; i < 500 && this.asked.size() < 4; i++) {
+            Thread.sleep(10);
+        }
+        Thread.sleep(300);
+        Assertions.assertEquals(4, this.asked.size());
+        this.gate.countDown();
+        for (int i = 0; i < 500 && textures.stream().anyMatch(texture -> this.store.keyOf(texture) == null); i++) {
+            Thread.sleep(10);
+        }
+        Assertions.assertEquals(textures.size(), this.asked.size());
     }
 
     @Test

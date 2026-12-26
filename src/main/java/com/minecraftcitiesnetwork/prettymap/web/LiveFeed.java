@@ -51,13 +51,24 @@ public final class LiveFeed {
     }
 
     /**
-     * @param json    writes what is different, if any page is open
+     * Only one thread may call this, so that changes stay in order.
+     *
+     * @param json    writes what is different, if any page is open. That may take long, and nobody else waits for it.
+     *                When it throws, it is as if this was never called
      * @param version the highest version that any file of the map has now
      */
-    public synchronized void sendChange(@NotNull Supplier<String> json, int version) {
-        this.version = version;
-        if (isWatched()) {
-            send("change", json.get());
+    public void sendChange(@NotNull Supplier<String> json, int version) {
+        synchronized (this) {
+            if (!isWatched()) {
+                this.version = version;
+                return;
+            }
+        }
+        String change = json.get();
+        synchronized (this) {
+            // A page that came in the meantime was told the version before, and hears of this change like the others
+            this.version = version;
+            send("change", change);
         }
     }
 

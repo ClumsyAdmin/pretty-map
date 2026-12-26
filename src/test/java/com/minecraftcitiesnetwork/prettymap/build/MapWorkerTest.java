@@ -1,5 +1,7 @@
 package com.minecraftcitiesnetwork.prettymap.build;
 
+import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
+import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
 import com.minecraftcitiesnetwork.prettymap.anvil.TestWorld;
 import com.minecraftcitiesnetwork.prettymap.city.WorldKind;
 import com.minecraftcitiesnetwork.prettymap.shape.Assets;
@@ -7,13 +9,21 @@ import com.minecraftcitiesnetwork.prettymap.shape.BlockShapes;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,6 +36,47 @@ class MapWorkerTest {
     @TempDir
     private Path folder;
     private final BlockingQueue<MapWorker.Change> changes = new LinkedBlockingQueue<>();
+    private final TroublesTest.Log log = new TroublesTest.Log();
+    /** So many times nobody can be told what is new. */
+    private final AtomicInteger deaf = new AtomicInteger();
+
+    private void hear(@NotNull MapWorker.Change change) {
+        if (this.deaf.getAndDecrement() > 0) {
+            throw new IllegalStateException("made up by a test");
+        }
+        this.changes.add(change);
+    }
+
+    /** What the server has in memory: nothing, until the test puts it there. */
+    private static class Memory implements LiveChunks {
+
+        final Map<ChunkPlace, List<ChunkSection>> chunks = new ConcurrentHashMap<>();
+        final Queue<ChunkPlace> built = new ConcurrentLinkedQueue<>();
+
+        void build(@NotNull ChunkPlace chunk, @NotNull String kind) {
+            this.chunks.put(chunk, List.of(new ChunkSection(4, new String[] {kind}, null)));
+            this.built.add(chunk);
+        }
+
+        @Override
+        public @NotNull Collection<ChunkPlace> changed() {
+            List<ChunkPlace> changed = new ArrayList<>();
+            for (ChunkPlace next = this.built.poll(); next != null; next = this.built.poll()) {
+                changed.add(next);
+            }
+            return changed;
+        }
+
+        @Override
+        public @Nullable List<ChunkSection> blocks(@NotNull ChunkPlace chunk) {
+            return this.chunks.get(chunk);
+        }
+
+        @Override
+        public boolean holds(@NotNull ChunkPlace chunk) {
+            return this.chunks.containsKey(chunk);
+        }
+    }
 
     @BeforeEach
     void pack() throws IOException {
@@ -41,11 +92,16 @@ class MapWorkerTest {
     }
 
     private void run(@NotNull ThrowingBody body) throws IOException, InterruptedException {
+        run(world("one", "region"), LiveChunks.NONE, 100, body);
+    }
+
+    private void run(@NotNull MapWorld world, @NotNull LiveChunks live, int percent, @NotNull ThrowingBody body)
+            throws IOException, InterruptedException {
         Path out = this.folder.resolve("map");
         try (Assets assets = new Assets(List.of(this.folder.resolve("pack")), Logger.getLogger("test"))) {
             MapWorker worker = new MapWorker(new BlockShapes(assets, name -> Map.of(), ShapeFiles.known(out)),
-                    new ShapeFiles(out), () -> false, () -> 100, this.changes::add, Logger.getLogger("test"));
-            worker.add(world("one", "region"), out, LiveChunks.NONE, (store, ground) -> { });
+                    new ShapeFiles(out), () -> false, () -> percent, this::hear, this.log.logger());
+            worker.add(world, out, live, (store, ground) -> { });
             Thread thread = Thread.ofPlatform().start(worker);
             try {
                 body.run(worker);
@@ -104,5 +160,115 @@ class MapWorkerTest {
         });
         TestWorld.write(this.folder.resolve("region"), 400, "minecraft:gold_block", "minecraft:gold_block");
         run(worker -> Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS)));
+    }
+
+    @Test
+    void aWorldThatFailsLeavesTheOthersAlone() throws IOException, InterruptedException {
+        TestWorld.write(this.folder.resolve("region"), 100, "minecraft:stone", "minecraft:stone");
+        TestWorld.write(this.folder.resolve("other"), 100, "minecraft:gold_block", "minecraft:stone");
+        Memory broken = new Memory() {
+
+            @Override
+            public @NotNull Collection<ChunkPlace> changed() {
+                throw new IllegalStateException("made up by a test");
+            }
+        };
+        Memory fine = new Memory();
+        run(world("one", "region"), broken, 100, worker -> {
+            worker.add(world("two", "other"), this.folder.resolve("map/worlds/two"), fine, (store, ground) -> { });
+            // Both are drawn, also the one that cannot say what is new
+            Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS));
+            Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS));
+            fine.build(new ChunkPlace(7, 7), "minecraft:stone");
+            MapWorker.Change change = this.changes.poll(20, TimeUnit.SECONDS);
+            Assertions.assertNotNull(change, "the other world goes on");
+            Assertions.assertEquals("two", change.world());
+            Thread.sleep(1000);
+            Assertions.assertFalse(worker.hasEnded());
+            Assertions.assertTrue(worker.isInTrouble());
+            Assertions.assertEquals(1, this.log.count("Could not look for changes in one"));
+        });
+    }
+
+    @Test
+    void whatCouldNotBeToldIsToldLater() throws IOException, InterruptedException {
+        TestWorld.write(this.folder.resolve("region"), 100, "minecraft:stone", "minecraft:stone");
+        Memory live = new Memory();
+        run(world("one", "region"), live, 100, worker -> {
+            Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS), "the first drawing");
+            this.deaf.set(3);
+            live.build(new ChunkPlace(7, 7), "minecraft:gold_block");
+            Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS), "the change");
+            Assertions.assertEquals(2, worker.done());
+            Assertions.assertEquals(1, this.log.count("Could not show what is new in one"));
+        });
+    }
+
+    @Test
+    void aChunkThatCannotBeReadDoesNotLoseTheOthers() throws IOException, InterruptedException {
+        TestWorld.write(this.folder.resolve("region"), 100, "minecraft:stone", "minecraft:stone");
+        AtomicInteger failures = new AtomicInteger(3);
+        ChunkPlace bad = new ChunkPlace(6, 6);
+        Memory live = new Memory() {
+
+            @Override
+            public @Nullable List<ChunkSection> blocks(@NotNull ChunkPlace chunk) {
+                if (chunk.equals(bad) && holds(bad) && failures.getAndDecrement() > 0) {
+                    throw new IllegalStateException("made up by a test");
+                }
+                return super.blocks(chunk);
+            }
+        };
+        run(world("one", "region"), live, 100, worker -> {
+            Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS), "the first drawing");
+            live.build(bad, "minecraft:gold_block");
+            Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS), "the change that failed at first");
+            Assertions.assertTrue(failures.get() < 0);
+        });
+    }
+
+    @Test
+    void itIsKnownWhenTheThreadHasEnded() throws IOException, InterruptedException {
+        TestWorld.write(this.folder.resolve("region"), 100, "minecraft:stone", "minecraft:stone");
+        Files.createDirectories(this.folder.resolve("map"));
+        Files.writeString(this.folder.resolve("map/looks.txt"), "not\na number");
+        run(worker -> {
+            for (int i = 0; i < 500 && !worker.hasEnded(); i++) {
+                Thread.sleep(10);
+            }
+            Assertions.assertTrue(worker.hasEnded());
+            Assertions.assertEquals(1, this.log.count("The map stopped updating."));
+        });
+    }
+
+    /** With a share of one percent, drawing rests for a hundred times as long as it works. */
+    @Test
+    void changesAreFoundAndShownWhileNewLandHasToWait() throws IOException, InterruptedException {
+        TestWorld.write(this.folder.resolve("region"), 100, "minecraft:stone", "minecraft:stone");
+        List<Long> asked = new CopyOnWriteArrayList<>();
+        Memory live = new Memory() {
+
+            @Override
+            public @NotNull Collection<ChunkPlace> changed() {
+                asked.add(System.nanoTime());
+                return super.changed();
+            }
+        };
+        MapWorld large = new MapWorld("one", "one", this.folder.resolve("region"), new MapArea(128, 128, 1000, 63),
+                WorldKind.LAND);
+        run(large, live, 1, worker -> {
+            Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS), "the first drawing");
+            // The place that was just drawn has its rest first, which is up to four seconds
+            Thread.sleep(4500);
+            int done = worker.done();
+            Assertions.assertTrue(worker.left() > 20, "new land waits: " + worker.left() + " left");
+            asked.clear();
+            long start = System.nanoTime();
+            live.build(new ChunkPlace(7, 7), "minecraft:gold_block");
+            Assertions.assertNotNull(this.changes.poll(3, TimeUnit.SECONDS), "the change");
+            Thread.sleep(Math.max(0, 3000 - (System.nanoTime() - start) / 1_000_000));
+            Assertions.assertTrue(asked.size() >= 8, "asked " + asked.size() + " times in three seconds");
+            Assertions.assertTrue(worker.done() - done < 6, "drew " + (worker.done() - done) + " in three seconds");
+        });
     }
 }

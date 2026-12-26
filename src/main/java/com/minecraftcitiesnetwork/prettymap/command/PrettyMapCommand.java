@@ -75,8 +75,8 @@ public final class PrettyMapCommand {
 
     private @NotNull String redraw() {
         PrettyMap now = this.map.get();
-        if (now == null) {
-            return status(null);
+        if (now == null || now.worker().hasEnded()) {
+            return status(now);
         }
         now.worker().redrawAll();
         return "Drawing the whole map again. The old one stays on show until then.";
@@ -87,9 +87,16 @@ public final class PrettyMapCommand {
             return "The map is not running. The server's log says why.";
         }
         MapWorker worker = map.worker();
-        String work = worker.left() == 0 ? "The map is up to date" : "Drawing: " + worker.left() + " patches left";
-        return work + ". Drawn since the start: " + worker.done() + ". Open pages: " + map.pages() + ". Port: "
+        return progress(worker) + " Drawn since the start: " + worker.done() + ". Open pages: " + map.pages() + ". Port: "
                 + map.port() + "."
                 + (worker.missed() == 0 ? "" : " Changes that only the saved files showed: " + worker.missed() + ".");
+    }
+
+    static @NotNull String progress(@NotNull MapWorker worker) {
+        if (worker.hasEnded()) {
+            return "The map does not change any more until the server restarts. The server's log says why.";
+        }
+        return (worker.left() == 0 ? "The map is up to date." : "Drawing: " + worker.left() + " patches left.")
+                + (worker.isInTrouble() ? " Something keeps going wrong. The server's log says what." : "");
     }
 }
