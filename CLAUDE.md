@@ -16,6 +16,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   the difference. On the page `web/marker-book.js` follows that, and loads `web/markers.js` once there are markers.
 - `memory` finds out what is built. `ServerSections` is the only class that knows the insides of the server; without it
   `EventWatch` does the same with Bukkit alone. `-Dprettymap.api-only=true` forces that.
+- `Unseen` lists what changes about blocks without being seen, such as the age of sugar cane. `ChunkSection` leaves it out, or
+  the map draws all day while nobody builds. A pack that shows such a thing does not get it on the map.
 - An update must give the same bytes as a full drawing: `PatchUpdateTest` and `MapUpdateTest` compare them after random
   changes. `-Dprettymap.changes`, `-Dprettymap.rounds` and `-Dprettymap.seed` make them longer or different.
 - Browsers keep each version of a file for good, so a version must never be used for other content.

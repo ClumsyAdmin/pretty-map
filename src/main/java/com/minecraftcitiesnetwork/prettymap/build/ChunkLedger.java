@@ -9,6 +9,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -21,6 +22,10 @@ final class ChunkLedger {
 
     /** Changes when the format of the drawn pieces changes, which makes everything be drawn anew. */
     private static final int FORMAT = 2;
+    /** Changes when the same blocks get another fingerprint than before. Nothing is drawn anew because of that. */
+    private static final int FINGERPRINTS = 1;
+    /** From a version that made them in another way, so it cannot be compared. */
+    private static final int UNKNOWN = 0;
 
     record Place(int x, int z) {
     }
@@ -63,6 +68,9 @@ final class ChunkLedger {
             // Older files end before one of these, and had nothing of the kind
             read(in, this.cuts);
             read(in, this.props);
+            if ((in.available() > 0 ? in.readInt() : 0) != FINGERPRINTS) {
+                this.regions.values().forEach(region -> Arrays.fill(region.fingerprints, UNKNOWN));
+            }
         }
         return true;
     }
@@ -104,6 +112,7 @@ final class ChunkLedger {
             }
             write(out, this.cuts);
             write(out, this.props);
+            out.writeInt(FINGERPRINTS);
         }
         Pack.write(this.file, Pack.zip(bytes.toByteArray()));
     }
@@ -126,7 +135,9 @@ final class ChunkLedger {
     boolean look(int chunkX, int chunkZ, int savedAt, int fingerprint) {
         Region region = region(new Place(chunkX >> 5, chunkZ >> 5));
         int i = index(chunkX, chunkZ);
-        boolean isChanged = region.savedAt[i] == 0 ? savedAt != 0 : region.fingerprints[i] != fingerprint;
+        boolean isChanged = region.savedAt[i] == 0 ? savedAt != 0 : region.fingerprints[i] != fingerprint
+                // Not saved since then, so it is the same whatever its fingerprint was
+                && (region.fingerprints[i] != UNKNOWN || region.savedAt[i] != savedAt);
         region.savedAt[i] = savedAt;
         region.fingerprints[i] = fingerprint;
         return isChanged;
