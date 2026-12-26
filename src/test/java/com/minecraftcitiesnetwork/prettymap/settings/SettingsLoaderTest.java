@@ -1,6 +1,7 @@
 package com.minecraftcitiesnetwork.prettymap.settings;
 
 import com.minecraftcitiesnetwork.prettymap.web.WebAddress;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -11,6 +12,7 @@ import java.util.Objects;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -49,6 +51,29 @@ class SettingsLoaderTest {
     void theCommandHasTheNamesTheOwnerWants() throws IOException {
         Assertions.assertEquals(List.of("karte", "worldmap"), aliases("['/Karte', world map, karte, '']"));
         Assertions.assertEquals(List.of(), aliases("[]"));
+    }
+
+    @Test
+    void startsWithWhatItCameWithWhenTheFolderIsClosed() throws IOException {
+        List<String> warnings = new ArrayList<>();
+        Logger logger = Logger.getAnonymousLogger();
+        logger.setFilter(message -> warnings.add(message.getMessage()) && false);
+        Assumptions.assumeTrue(this.folder.toFile().setWritable(false) && !Files.isWritable(this.folder));
+        try {
+            Assertions.assertEquals(List.of("map"), new SettingsLoader(this.folder, logger).load().aliases());
+        } finally {
+            Assertions.assertTrue(this.folder.toFile().setWritable(true));
+        }
+        Assertions.assertTrue(warnings.stream().anyMatch(warning -> warning.contains("may not write")), warnings.toString());
+    }
+
+    @Test
+    void aFileThatCannotBeReadIsNotReplacedByWhatItCameWith() throws IOException {
+        SettingsLoader loader = new SettingsLoader(this.folder, Logger.getLogger("test"));
+        loader.load();
+        File file = this.folder.resolve("settings.yml").toFile();
+        Assumptions.assumeTrue(file.setReadable(false) && !Files.isReadable(file.toPath()));
+        Assertions.assertThrows(IOException.class, loader::load);
     }
 
     private @NotNull List<String> aliases(@NotNull String written) throws IOException {

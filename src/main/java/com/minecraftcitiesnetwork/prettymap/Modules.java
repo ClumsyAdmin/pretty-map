@@ -31,10 +31,6 @@ final class Modules {
     void load() {
         try {
             Files.createDirectories(this.folder);
-            if (!Files.isWritable(this.folder)) {
-                this.plugin.getLogger().severe("The server may not write into " + this.folder + ", so modules cannot start. "
-                        + "Make the folder belong to the user that the server runs as.");
-            }
             this.manager.load();
         } catch (IOException | LinkageError ex) {
             // The map is worth more than what a module adds to it
