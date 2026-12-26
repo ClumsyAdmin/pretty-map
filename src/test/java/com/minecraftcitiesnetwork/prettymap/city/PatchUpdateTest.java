@@ -11,10 +11,13 @@ import java.util.TreeMap;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /** After any change, drawing only what is different has to give the same as drawing everything again. */
+@Execution(ExecutionMode.CONCURRENT)
 class PatchUpdateTest {
 
     private static final int CHANGES = Integer.getInteger("prettymap.changes", 40);

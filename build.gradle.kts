@@ -79,6 +79,10 @@ tasks {
 
     test {
         maxHeapSize = "3g"
+        // Only tests that say so run side by side: those that draw many patches
+        systemProperty("junit.jupiter.execution.parallel.enabled", true)
+        systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
+        systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", 4)
         // More changes than a normal build tries: -Dprettymap.changes=500 -Dprettymap.rounds=200 -Dprettymap.seed=1
         listOf("changes", "rounds", "every", "seed").forEach { name ->
             providers.systemProperty("prettymap.$name").orNull?.let { systemProperty("prettymap.$name", it) }

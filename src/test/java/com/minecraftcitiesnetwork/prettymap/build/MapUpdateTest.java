@@ -32,11 +32,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 
 /**
  * However things are built, saved and lost, in the end all files have to be the same as those of a map that was drawn
  * only now. The map lies around the place where all levels have their edges.
  */
+@Execution(ExecutionMode.CONCURRENT)
 class MapUpdateTest {
 
     private static final int ROUNDS = Integer.getInteger("prettymap.rounds", 24);
