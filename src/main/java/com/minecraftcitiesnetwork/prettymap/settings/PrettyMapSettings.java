@@ -22,11 +22,13 @@ public record PrettyMapSettings(
 
     private static final int DEFAULT_PORT = 8110;
     private static final int DEFAULT_PERCENT = 50;
+    /** Only one thread draws, and those that read for it do not need as much as it does. */
+    private static final int MOST_PERCENT = 200;
 
     public PrettyMapSettings {
         // A number that is missing arrives as 0
         port = port <= 0 ? DEFAULT_PORT : port;
-        corePercent = corePercent <= 0 ? DEFAULT_PERCENT : Math.min(100, corePercent);
+        corePercent = corePercent <= 0 ? DEFAULT_PERCENT : Math.min(MOST_PERCENT, corePercent);
         worlds = List.copyOf(worlds);
         resourcePacks = List.copyOf(resourcePacks);
     }

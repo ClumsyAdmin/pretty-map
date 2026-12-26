@@ -31,6 +31,19 @@ class RegionFolderTest {
     }
 
     @Test
+    void everyWayOfPackingGivesTheSameBlocks() throws IOException {
+        for (int packing = 1; packing <= 4; packing++) {
+            TestWorld.write(this.folder, 7, "minecraft:stone", "minecraft:oak_log", packing);
+            List<ChunkSection> sections = new RegionFolder(this.folder).chunk(3, 3);
+            Assertions.assertNotNull(sections);
+            int[] kinds = new int[4096];
+            sections.getFirst().unpack(kinds);
+            Assertions.assertEquals(1, kinds[0], "packing " + packing);
+            Assertions.assertEquals("minecraft:stone[a=1,b=2]", sections.getFirst().kinds()[0]);
+        }
+    }
+
+    @Test
     void landThatWasNeverSavedIsNull() throws IOException {
         TestWorld.write(this.folder, 7, "a", "b");
         RegionFolder regions = new RegionFolder(this.folder);

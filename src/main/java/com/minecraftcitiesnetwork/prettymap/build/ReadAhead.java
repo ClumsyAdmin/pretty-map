@@ -1,0 +1,115 @@
+package com.minecraftcitiesnetwork.prettymap.build;
+
+import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
+import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
+import com.minecraftcitiesnetwork.prettymap.anvil.RegionFolder;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Reads the saved chunks of one world on other threads, before the drawing asks for them. Only the thread that draws
+ * may use it.
+ */
+final class ReadAhead {
+
+    /** @param savedAt when it was saved, in seconds. What is in it is as new as that, or newer */
+    private record Coming(int savedAt, @NotNull Future<List<ChunkSection>> sections) {
+    }
+
+    /** @param sections null when it is not saved any more */
+    record Saved(int savedAt, @Nullable List<ChunkSection> sections) {
+    }
+
+    private final Path folder;
+    private final RegionFolder times;
+    private final ReadThreads threads;
+    /** Each reads one chunk at a time, and keeps its room for the next. */
+    private final Queue<RegionFolder> readers = new ConcurrentLinkedQueue<>();
+    private final Map<ChunkPlace, Coming> coming = new HashMap<>();
+
+    /** @param folder with the region files */
+    ReadAhead(@NotNull Path folder, @NotNull ReadThreads threads) {
+        this.folder = folder;
+        this.times = new RegionFolder(folder);
+        this.threads = threads;
+    }
+
+    /**
+     * From now on only these are needed, soonest first. Chunks that were read already are kept, unless they have been
+     * saved again.
+     */
+    void need(@NotNull Collection<ChunkPlace> chunks) throws IOException {
+        this.coming.entrySet().removeIf(one -> {
+            boolean isLeft = !chunks.contains(one.getKey());
+            if (isLeft) {
+                one.getValue().sections.cancel(false);
+            }
+            return isLeft;
+        });
+        Map<ChunkPlace, int[]> regions = new HashMap<>();
+        for (ChunkPlace place : new HashSet<>(chunks.stream().map(ReadAhead::regionOf).toList())) {
+            regions.put(place, this.times.savedAt(place.x(), place.z()));
+        }
+        for (ChunkPlace chunk : chunks) {
+            int[] savedAt = regions.get(regionOf(chunk));
+            int now = savedAt == null ? 0 : savedAt[(chunk.x() & 31) + (chunk.z() & 31) * 32];
+            Coming before = this.coming.get(chunk);
+            if (now == 0) {
+                this.coming.remove(chunk);
+            } else if (before == null || before.savedAt != now) {
+                // The time was looked up before the chunk is read, or nobody would notice a change in between
+                this.coming.put(chunk, new Coming(now, this.threads.submit(() -> read(chunk))));
+            }
+        }
+    }
+
+    private static @NotNull ChunkPlace regionOf(@NotNull ChunkPlace chunk) {
+        return new ChunkPlace(chunk.x() >> 5, chunk.z() >> 5);
+    }
+
+    private @Nullable List<ChunkSection> read(@NotNull ChunkPlace chunk) throws IOException {
+        RegionFolder spare = this.readers.poll();
+        RegionFolder reader = spare == null ? new RegionFolder(this.folder) : spare;
+        try {
+            return reader.chunk(chunk.x(), chunk.z());
+        } finally {
+            this.readers.add(reader);
+        }
+    }
+
+    /** Null when it was not asked for, or does not exist. Waits when it is just being read. */
+    @Nullable Saved take(@NotNull ChunkPlace chunk) throws IOException {
+        Coming one = this.coming.get(chunk);
+        if (one == null) {
+            return null;
+        }
+        try {
+            return new Saved(one.savedAt, one.sections.get());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Stopped while reading", ex);
+        } catch (ExecutionException ex) {
+            // The next try has to read it again
+            this.coming.remove(chunk);
+            throw new IOException("Could not read chunk " + chunk, ex.getCause());
+        }
+    }
+
+    /** Gives the memory back. */
+    void clear() {
+        this.coming.values().forEach(one -> one.sections.cancel(false));
+        this.coming.clear();
+        this.readers.clear();
+    }
+}

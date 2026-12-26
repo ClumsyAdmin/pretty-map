@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.prettymap.anvil;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.zip.DataFormatException;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.Inflater;
+import net.jpountz.lz4.LZ4BlockInputStream;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -118,13 +120,27 @@ public final class RegionFolder {
             return null;
         }
         return switch (packing & ~OUTSIDE) {
-            case 1 -> ByteBuffer.wrap(new GZIPInputStream(new ByteArrayInputStream(body.array(), 0, body.limit()),
-                    SECTOR * 4).readAllBytes());
+            case 1 -> unpack(new GZIPInputStream(new ByteArrayInputStream(body.array(), 0, body.limit()), SECTOR * 4));
             case 2 -> inflate(body);
-            case 3 -> body;
+            case 3 -> body.rewind();
+            case 4 -> unpack(LZ4BlockInputStream.newBuilder()
+                    .build(new ByteArrayInputStream(body.array(), 0, body.limit())));
             default -> throw new IOException("Chunks packed in way " + packing + " cannot be read. Set"
                     + " region-file-compression in server.properties to deflate");
         };
+    }
+
+    private @NotNull ByteBuffer unpack(@NotNull InputStream in) throws IOException {
+        int length = 0;
+        try (in) {
+            for (int more = 0; more >= 0; more = in.read(this.unpacked, length, this.unpacked.length - length)) {
+                length += more;
+                if (length == this.unpacked.length) {
+                    this.unpacked = Arrays.copyOf(this.unpacked, length * 2);
+                }
+            }
+        }
+        return ByteBuffer.wrap(this.unpacked, 0, length);
     }
 
     private @NotNull ByteBuffer inflate(@NotNull ByteBuffer body) throws IOException {

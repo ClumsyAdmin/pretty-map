@@ -14,6 +14,9 @@ val sample: SourceSet = sourceSets.create("sample") {
 dependencies {
     "sampleCompileOnly"(libs.paper.api)
     compileOnly(libs.paper.api)
+    // The server brings it along, for its own files
+    compileOnly(libs.lz4)
+    testImplementation(libs.lz4)
     implementation(libs.configurate.yaml)
     // compileOnly is not on the test runtime classpath; a test touching Adventure or Bukkit
     // types fails at discovery without this.

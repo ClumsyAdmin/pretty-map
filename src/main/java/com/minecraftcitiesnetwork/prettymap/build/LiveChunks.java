@@ -23,6 +23,11 @@ public interface LiveChunks {
         public @Nullable List<ChunkSection> blocks(@NotNull ChunkPlace chunk) {
             return null;
         }
+
+        @Override
+        public boolean holds(@NotNull ChunkPlace chunk) {
+            return false;
+        }
     };
 
     /** The chunks whose blocks may be others than when this was last asked. May name some that are not. */
@@ -34,4 +39,7 @@ public interface LiveChunks {
      * @throws IOException when it changed in just this moment. Asking again a little later helps
      */
     @Nullable List<ChunkSection> blocks(@NotNull ChunkPlace chunk) throws IOException;
+
+    /** Whether {@link #blocks} knows this chunk, so that nobody needs to read it from the file. */
+    boolean holds(@NotNull ChunkPlace chunk);
 }

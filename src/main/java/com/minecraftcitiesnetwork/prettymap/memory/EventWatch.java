@@ -137,6 +137,11 @@ final class EventWatch implements LiveChunks, Listener, Runnable {
         return this.newest.get(chunk);
     }
 
+    @Override
+    public boolean holds(@NotNull ChunkPlace chunk) {
+        return this.newest.containsKey(chunk);
+    }
+
     private @NotNull List<ChunkSection> sections(@NotNull ChunkSnapshot copy) {
         List<ChunkSection> sections = new ArrayList<>();
         for (int y = this.world.getMinHeight(); y < this.world.getMaxHeight(); y += 16) {

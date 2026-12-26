@@ -18,6 +18,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -58,6 +59,7 @@ final class WorldDrawing {
     private final MapArea area;
     private final LiveChunks live;
     private final RegionFolder regions;
+    private final ReadAhead readAhead;
     private final Path folder;
     private final PieceStore store;
     private final GroundMap ground;
@@ -91,11 +93,12 @@ final class WorldDrawing {
 
     /** @param isStopped whether to leave everything as it is now, and only write it down */
     WorldDrawing(@NotNull MapWorld world, @NotNull Path folder, @NotNull LiveChunks live,
-                 @NotNull BooleanSupplier isStopped, @NotNull Logger logger) throws IOException {
+                 @NotNull ReadThreads threads, @NotNull BooleanSupplier isStopped, @NotNull Logger logger) throws IOException {
         this.world = world;
         this.area = world.area();
         this.live = live;
         this.regions = new RegionFolder(world.regions());
+        this.readAhead = new ReadAhead(world.regions(), threads);
         this.folder = folder;
         this.store = new PieceStore(folder);
         this.ground = new GroundMap(folder.resolve("ground.gz"), this.area.west(), this.area.north(),
@@ -150,17 +153,24 @@ final class WorldDrawing {
 
     /** What changed comes first, then what is nearest to the middle. Null when there is nothing to do yet. */
     @Nullable Task next(long now) {
-        List<ChunkLedger.Place> open = this.patches.stream()
-                .filter(patch -> !this.ledger.drawn().contains(patch) && !this.broken.contains(patch)).toList();
+        List<ChunkLedger.Place> open = this.patches.stream().filter(this::isOpen).toList();
         this.left = open.size();
         ChunkLedger.Place built = this.waiting.first();
         if (built != null && this.waiting.dueAt(built) <= now) {
             // Below zero, so that it comes before new land, and what waits for longest comes first
             return new Task(this, built, this.waiting.dueAt(built) - now - 1.0, true);
         }
-        return open.stream().map(patch -> new Task(this, patch, this.area.distance(patch.x(), patch.z())
-                        + 1000 * this.failed.getOrDefault(patch, 0), false))
+        return open.stream().map(patch -> new Task(this, patch, rank(patch), false))
                 .min(Comparator.comparingDouble(Task::rank)).orElse(null);
+    }
+
+    private boolean isOpen(@NotNull ChunkLedger.Place patch) {
+        return !this.ledger.drawn().contains(patch) && !this.broken.contains(patch);
+    }
+
+    /** What is nearest to the middle comes first, and what failed before comes last. */
+    private double rank(@NotNull ChunkLedger.Place patch) {
+        return this.area.distance(patch.x(), patch.z()) + 1000 * this.failed.getOrDefault(patch, 0);
     }
 
     /** When the next thing here is due, in milliseconds. */
@@ -204,7 +214,7 @@ final class WorldDrawing {
         if (patchesAround(chunk.x(), chunk.z()).stream().noneMatch(this.ledger.drawn()::contains)) {
             return false;
         }
-        ChunkReader reader = new ChunkReader(this.regions, this.live, this.ledger);
+        ChunkReader reader = new ChunkReader(this.regions, null, this.live, this.ledger);
         reader.read(chunk.x(), chunk.z());
         if (reader.failure() != null) {
             this.logger.log(Level.FINE, "Will look at " + chunk + " again later", reader.failure());
@@ -306,15 +316,20 @@ final class WorldDrawing {
         return around;
     }
 
-    /** Returns whether the patch is drawn now. When the map is stopped, it is not, and nothing of it is written. */
-    boolean draw(@NotNull Task task, @NotNull PatchBuilder builder, @NotNull Shapes shapes) {
+    /**
+     * Returns whether the patch is drawn now. When the map is stopped, it is not, and nothing of it is written.
+     *
+     * @param isReadAhead whether other threads may read chunks meanwhile. Changes are so small that they never do
+     */
+    boolean draw(@NotNull Task task, @NotNull PatchBuilder builder, @NotNull Shapes shapes, boolean isReadAhead) {
         ChunkLedger.Place place = task.place;
         long start = System.currentTimeMillis();
         long worked = this.clock.getCurrentThreadCpuTime();
         Set<ChunkPlace> built = this.waiting.take(place);
         boolean isDrawn = false;
         try {
-            isDrawn = drawPatch(place, built, task.isChange, builder, shapes);
+            ReadAhead ahead = isReadAhead && !task.isChange && startReading(place) ? this.readAhead : null;
+            isDrawn = drawPatch(place, built, task.isChange, ahead, builder, shapes);
         } catch (CancellationException ex) {
             built.forEach(chunk -> this.waiting.add(place, chunk, start, 0));
             return false;
@@ -335,8 +350,8 @@ final class WorldDrawing {
     }
 
     private boolean drawPatch(@NotNull ChunkLedger.Place place, @NotNull Set<ChunkPlace> built, boolean isChange,
-                              @NotNull PatchBuilder builder, @NotNull Shapes shapes) {
-        ChunkReader chunks = new ChunkReader(this.regions, this.live, this.ledger);
+                              @Nullable ReadAhead ahead, @NotNull PatchBuilder builder, @NotNull Shapes shapes) {
+        ChunkReader chunks = new ChunkReader(this.regions, ahead, this.live, this.ledger);
         // Taken away, so that a view that is only half up to date is never used again
         PatchView known = isChange ? this.views.take(place) : null;
         PatchView view = known == null ? new PatchView(place.x(), place.z(), this.world.kind()) : known;
@@ -383,6 +398,36 @@ final class WorldDrawing {
             this.logger.log(Level.WARNING, "Could not write a piece of the map. Trying again later.", ex);
             return false;
         }
+    }
+
+    /** Has the chunks of this patch read, and then those of the patch after it. Returns whether that worked. */
+    private boolean startReading(@NotNull ChunkLedger.Place place) {
+        Set<ChunkPlace> chunks = new LinkedHashSet<>(chunksOf(place));
+        this.patches.stream().filter(patch -> !patch.equals(place) && isOpen(patch))
+                .min(Comparator.comparingDouble(this::rank)).ifPresent(patch -> chunks.addAll(chunksOf(patch)));
+        chunks.removeIf(this.live::holds);
+        try {
+            this.readAhead.need(chunks);
+            return true;
+        } catch (IOException ex) {
+            this.logger.log(Level.FINE, "Reads this patch without other threads", ex);
+            return false;
+        }
+    }
+
+    private static @NotNull List<ChunkPlace> chunksOf(@NotNull ChunkLedger.Place patch) {
+        List<ChunkPlace> all = new ArrayList<>();
+        for (int z = -MARGIN; z < CHUNKS + MARGIN; z++) {
+            for (int x = -MARGIN; x < CHUNKS + MARGIN; x++) {
+                all.add(new ChunkPlace(patch.x() * CHUNKS + x, patch.z() * CHUNKS + z));
+            }
+        }
+        return all;
+    }
+
+    /** Gives back the memory that only drawing needs. */
+    void relax() {
+        this.readAhead.clear();
     }
 
     /** Drawing may end wherever this is called. */

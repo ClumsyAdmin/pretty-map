@@ -26,6 +26,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -59,6 +60,7 @@ class MapUpdateTest {
     private long clock = LATER;
     /** After reading so many more chunks, the drawing is told to stop. */
     private int stopAfter = Integer.MAX_VALUE;
+    private final ReadThreads threads = new ReadThreads();
 
     private final class Memory implements LiveChunks {
 
@@ -72,18 +74,28 @@ class MapUpdateTest {
             MapUpdateTest.this.stopAfter--;
             return MapUpdateTest.this.world.at(chunk.x(), chunk.z());
         }
+
+        @Override
+        public boolean holds(@NotNull ChunkPlace chunk) {
+            return true;
+        }
+    }
+
+    @AfterEach
+    void close() {
+        this.threads.close();
     }
 
     private @NotNull WorldDrawing open(@NotNull String name, @NotNull LiveChunks live) throws IOException {
         return new WorldDrawing(new MapWorld("test", "", this.folder.resolve("region"), new MapArea(0, 0, 250, 63),
-                WorldKind.LAND), this.folder.resolve(name), live, () -> this.stopAfter <= 0, Logger.getLogger("test"));
+                WorldKind.LAND), this.folder.resolve(name), live, this.threads, () -> this.stopAfter <= 0, Logger.getLogger("test"));
     }
 
     private void drawAll(@NotNull WorldDrawing map) throws IOException {
         map.look(0);
         map.notice(0);
         for (WorldDrawing.Task task = map.next(LATER); task != null; task = map.next(LATER)) {
-            Assertions.assertTrue(map.draw(task, this.builder, () -> { }));
+            Assertions.assertTrue(map.draw(task, this.builder, () -> { }, false));
         }
     }
 
@@ -193,7 +205,7 @@ class MapUpdateTest {
             map.look(0);
             map.notice(0);
             for (WorldDrawing.Task task = map.next(LATER); task != null && this.stopAfter > 0; task = map.next(LATER)) {
-                map.draw(task, this.builder, () -> { });
+                map.draw(task, this.builder, () -> { }, false);
             }
             map.save(0);
             this.stopAfter = Integer.MAX_VALUE;
@@ -209,6 +221,30 @@ class MapUpdateTest {
                 map = open("map", new Memory());
             }
         }
+    }
+
+    /** Other threads read while the server saves, and what was read too early is found out. */
+    @Test
+    void readingAheadMissesNothing() throws IOException {
+        for (int round = 0; round < ROUNDS / 4 + 1; round++) {
+            saveWorld();
+            WorldDrawing map = open("map", LiveChunks.NONE);
+            map.redraw();
+            for (WorldDrawing.Task task = map.next(LATER); task != null; task = map.next(LATER)) {
+                map.draw(task, this.builder, () -> { }, true);
+                if (this.random.nextInt(4) == 0) {
+                    this.world.change(this.random.nextInt(-300, 300), this.random.nextInt(-300, 300));
+                    saveWorld();
+                    map.look(0);
+                }
+            }
+            drawAll(map);
+            map.show(this.clock += 100_000);
+            compareFiles(map, round);
+            map.relax();
+            map.save(0);
+        }
+        Assertions.assertTrue(this.threads.worked() > 0);
     }
 
     private void compare(@NotNull WorldDrawing map, int round) throws IOException {
@@ -235,6 +271,11 @@ class MapUpdateTest {
             @Override
             public @NotNull List<ChunkSection> blocks(@NotNull ChunkPlace chunk) {
                 return MapUpdateTest.this.world.at(chunk.x(), chunk.z());
+            }
+
+            @Override
+            public boolean holds(@NotNull ChunkPlace chunk) {
+                return true;
             }
         });
         drawAll(fresh);

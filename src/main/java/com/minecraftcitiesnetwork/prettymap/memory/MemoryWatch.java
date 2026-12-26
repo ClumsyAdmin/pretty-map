@@ -161,6 +161,11 @@ final class MemoryWatch implements LiveChunks, Listener {
         }
     }
 
+    @Override
+    public boolean holds(@NotNull ChunkPlace chunk) {
+        return this.chunks.containsKey(chunk);
+    }
+
     private @NotNull List<ChunkSection> blocks(@NotNull Loaded loaded) {
         Object[] sections = this.server.sections(loaded.chunk);
         if (loaded.packed == null) {

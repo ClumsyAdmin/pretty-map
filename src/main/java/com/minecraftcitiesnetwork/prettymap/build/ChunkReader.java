@@ -21,6 +21,7 @@ final class ChunkReader {
     private static final int SECOND = 1000;
 
     private final RegionFolder regions;
+    private final ReadAhead ahead;
     private final LiveChunks live;
     private final ChunkLedger ledger;
     /** When the chunks of each region were saved, as of the start of this drawing. */
@@ -28,8 +29,11 @@ final class ChunkReader {
     private final Set<ChunkPlace> changed = new HashSet<>();
     private IOException failure;
 
-    ChunkReader(@NotNull RegionFolder regions, @NotNull LiveChunks live, @NotNull ChunkLedger ledger) {
+    /** @param ahead has some chunks already. Null: there is nothing like that */
+    ChunkReader(@NotNull RegionFolder regions, @Nullable ReadAhead ahead, @NotNull LiveChunks live,
+                @NotNull ChunkLedger ledger) {
         this.regions = regions;
+        this.ahead = ahead;
         this.live = live;
         this.ledger = ledger;
     }
@@ -37,14 +41,16 @@ final class ChunkReader {
     /** Empty when there is no such chunk, or when it cannot be read. */
     @NotNull List<ChunkSection> read(int x, int z) {
         try {
-            List<ChunkSection> sections = this.live.blocks(new ChunkPlace(x, z));
+            ChunkPlace chunk = new ChunkPlace(x, z);
+            List<ChunkSection> sections = this.live.blocks(chunk);
             int savedAt = -(int) (System.currentTimeMillis() / SECOND);
             if (sections == null) {
-                savedAt = savedAt(x, z);
-                sections = savedAt == 0 ? null : this.regions.chunk(x, z);
+                ReadAhead.Saved saved = this.ahead == null ? null : this.ahead.take(chunk);
+                savedAt = saved == null ? savedAt(x, z) : saved.savedAt();
+                sections = saved != null ? saved.sections() : savedAt == 0 ? null : this.regions.chunk(x, z);
             }
             if (this.ledger.look(x, z, savedAt, fingerprint(sections))) {
-                this.changed.add(new ChunkPlace(x, z));
+                this.changed.add(chunk);
             }
             return sections == null ? List.of() : sections;
         } catch (IOException ex) {

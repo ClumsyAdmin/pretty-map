@@ -5,6 +5,8 @@ import com.minecraftcitiesnetwork.prettymap.shape.BlockShapes;
 import com.minecraftcitiesnetwork.prettymap.store.GroundMap;
 import com.minecraftcitiesnetwork.prettymap.store.PieceStore;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -24,7 +26,7 @@ import org.jetbrains.annotations.NotNull;
 
 /**
  * Keeps the maps of all worlds up to date, on one thread of its own. So however many worlds there are, drawing never
- * takes more than one share of one processor core.
+ * takes more than its share of the processor. When that is more than one core, others read chunks for it.
  */
 public final class MapWorker implements Runnable {
 
@@ -34,6 +36,7 @@ public final class MapWorker implements Runnable {
     private static final long LOOK_EVERY = 5_000;
     /** While the server is busy, changes may take this share of the time in percent, and new land none. */
     private static final int SHARE_WHILE_BUSY = 5;
+    private static final int ONE_CORE = 100;
     /** The builder's large working memory goes when there was nothing to draw for so long. */
     private static final long KEEP_BUILDER = 60_000;
 
@@ -62,6 +65,9 @@ public final class MapWorker implements Runnable {
 
     private final Queue<Added> added = new ConcurrentLinkedQueue<>();
     private final List<WorldDrawing> worlds = new ArrayList<>();
+    private final ReadThreads readers = new ReadThreads();
+    private final ThreadMXBean clock = ManagementFactory.getThreadMXBean();
+    private long readersWorked;
     private final CountDownLatch stop = new CountDownLatch(1);
     private boolean isRedrawnAll;
     private volatile boolean isRedrawWanted;
@@ -142,6 +148,7 @@ public final class MapWorker implements Runnable {
         } finally {
             // The next start works out the shapes of blocks anyway, so the server need not wait for those
             saveWorlds();
+            this.readers.close();
         }
     }
 
@@ -171,19 +178,23 @@ public final class MapWorker implements Runnable {
             if (this.worlds.stream().anyMatch(world -> world.isSaveDue(now))) {
                 saveAll();
             }
-            if (now - this.lastDraw > KEEP_BUILDER) {
+            if (this.builder != null && now - this.lastDraw > KEEP_BUILDER) {
                 this.builder = null;
+                this.worlds.forEach(WorldDrawing::relax);
             }
             long due = this.worlds.stream().mapToLong(WorldDrawing::nextDue).min().orElse(Long.MAX_VALUE);
             rest(Math.clamp(Math.min(due, this.lastNotice + NOTICE_EVERY) - System.currentTimeMillis(), 1,
                     NOTICE_EVERY));
             return;
         }
+        int percent = Math.clamp(this.share.getAsInt(), 1, isBusy ? SHARE_WHILE_BUSY : Integer.MAX_VALUE);
         long start = System.nanoTime();
+        long worked = this.clock.getCurrentThreadCpuTime();
         if (this.builder == null) {
             this.builder = new PatchBuilder(this.shapes);
         }
-        if (next.world().draw(next, this.builder, () -> this.shapeFiles.noteNames(this.shapes))) {
+        if (next.world().draw(next, this.builder, () -> this.shapeFiles.noteNames(this.shapes),
+                percent > ONE_CORE)) {
             this.done++;
         }
         show();
@@ -191,9 +202,10 @@ public final class MapWorker implements Runnable {
             saveAll();
         }
         this.lastDraw = System.currentTimeMillis();
-        long took = (System.nanoTime() - start) / 1_000_000;
-        int percent = Math.clamp(this.share.getAsInt(), 1, isBusy ? SHARE_WHILE_BUSY : 100);
-        rest(took * (100 - percent) / percent);
+        long byReaders = this.readers.worked();
+        long work = this.clock.getCurrentThreadCpuTime() - worked + byReaders - this.readersWorked;
+        this.readersWorked = byReaders;
+        rest(Math.max(0, work * ONE_CORE / percent - (System.nanoTime() - start)) / 1_000_000);
     }
 
     /** Ends early when the map is stopped. */
@@ -204,7 +216,8 @@ public final class MapWorker implements Runnable {
     private void openAdded() {
         for (Added next = this.added.poll(); next != null; next = this.added.poll()) {
             try {
-                WorldDrawing drawing = new WorldDrawing(next.world, next.folder, next.live, this::isStopped, this.logger);
+                WorldDrawing drawing = new WorldDrawing(next.world, next.folder, next.live, this.readers,
+                        this::isStopped, this.logger);
                 if (this.isRedrawnAll) {
                     drawing.redraw();
                 }

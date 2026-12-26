@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.zip.DeflaterOutputStream;
+import java.util.zip.GZIPOutputStream;
+import net.jpountz.lz4.LZ4BlockOutputStream;
 import org.jetbrains.annotations.NotNull;
 
 /** Writes small worlds: every chunk is one section of one kind of block, with a second kind in the first place. */
@@ -26,12 +28,18 @@ public final class TestWorld {
     /** All chunks of region 0, 0. */
     public static void write(@NotNull Path folder, int savedAt, @NotNull String block, @NotNull String first)
             throws IOException {
-        byte[] chunk = chunk(block, first);
+        write(folder, savedAt, block, first, 2);
+    }
+
+    /** @param packing how the server would pack them: 1 is gzip, 2 is deflate, 3 is not at all, 4 is LZ4 */
+    static void write(@NotNull Path folder, int savedAt, @NotNull String block, @NotNull String first, int packing)
+            throws IOException {
+        byte[] chunk = chunk(block, first, packing);
         ByteBuffer file = ByteBuffer.allocate(SECTOR * (2 + RegionFolder.CHUNKS));
         for (int i = 0; i < RegionFolder.CHUNKS; i++) {
             file.putInt(i * 4, 2 + i << 8 | 1);
             file.putInt(SECTOR + i * 4, savedAt);
-            file.position((2 + i) * SECTOR).putInt(chunk.length + 1).put((byte) 2).put(chunk);
+            file.position((2 + i) * SECTOR).putInt(chunk.length + 1).put((byte) packing).put(chunk);
         }
         Files.createDirectories(folder);
         Files.write(folder.resolve("r.0.0.mca"), file.array());
@@ -99,9 +107,15 @@ public final class TestWorld {
         return bytes.toByteArray();
     }
 
-    private static byte @NotNull [] chunk(@NotNull String block, @NotNull String first) throws IOException {
+    private static byte @NotNull [] chunk(@NotNull String block, @NotNull String first, int packing)
+            throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (DataOutputStream out = new DataOutputStream(new DeflaterOutputStream(bytes))) {
+        try (DataOutputStream out = new DataOutputStream(switch (packing) {
+            case 1 -> new GZIPOutputStream(bytes);
+            case 2 -> new DeflaterOutputStream(bytes);
+            case 4 -> new LZ4BlockOutputStream(bytes);
+            default -> bytes;
+        })) {
             out.writeByte(10);
             out.writeUTF("");
             // Something to step over
