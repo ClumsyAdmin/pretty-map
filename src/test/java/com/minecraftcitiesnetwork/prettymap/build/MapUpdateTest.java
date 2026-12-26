@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
@@ -101,8 +102,9 @@ class MapUpdateTest {
 
     /** Tells the page, which then loads what is different. */
     private void show(@NotNull WorldDrawing map) throws IOException {
-        MapWorker.Change change = map.show(this.clock += 100_000);
-        for (PieceStore.State state : change == null ? List.<PieceStore.State>of() : change.files()) {
+        List<PieceStore.State> files = new ArrayList<>();
+        map.show(this.clock += 100_000, change -> files.addAll(change.files()));
+        for (PieceStore.State state : files) {
             if (state.pieces() == 0) {
                 this.page.remove(state.key());
                 this.pageVersions.remove(state.key());
@@ -215,7 +217,7 @@ class MapUpdateTest {
             map = open("map", new Memory());
             if (round % EVERY == EVERY - 1 || round == ROUNDS - 1) {
                 drawAll(map);
-                map.show(this.clock += 100_000);
+                map.show(this.clock += 100_000, change -> { });
                 compareFiles(map, round);
                 map.save(0);
                 map = open("map", new Memory());
@@ -239,7 +241,7 @@ class MapUpdateTest {
                 }
             }
             drawAll(map);
-            map.show(this.clock += 100_000);
+            map.show(this.clock += 100_000, change -> { });
             compareFiles(map, round);
             map.relax();
             map.save(0);
@@ -279,7 +281,7 @@ class MapUpdateTest {
             }
         });
         drawAll(fresh);
-        fresh.show(LATER);
+        fresh.show(LATER, change -> { });
         List<String> files = files(name);
         Assertions.assertEquals(files, files("map"), "round " + round);
         for (String file : files) {

@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.IntStream;
@@ -70,6 +71,8 @@ final class WorldDrawing {
     private final BooleanSupplier isStopped;
     private final Logger logger;
 
+    /** What the server said is different, and nobody has looked at yet. */
+    private final Set<ChunkPlace> noticed = new LinkedHashSet<>();
     private final Map<ChunkPlace, Long> lastTouched = new HashMap<>();
     private final ThreadMXBean clock = ManagementFactory.getThreadMXBean();
     private final Waiting waiting = new Waiting();
@@ -127,6 +130,10 @@ final class WorldDrawing {
             this.ledger.save(Set.of());
             this.ahead.clear();
         }
+    }
+
+    @NotNull String id() {
+        return this.world.id();
     }
 
     @NotNull PieceStore store() {
@@ -198,13 +205,22 @@ final class WorldDrawing {
 
     /** Asks the server which chunks in its memory are different. */
     void notice(long now) {
-        Collection<ChunkPlace> chunks = this.live.changed();
-        for (ChunkPlace chunk : chunks) {
+        this.noticed.addAll(this.live.changed());
+        // The server names each only once, so when one cannot be looked at, the others wait here for the next time
+        while (!this.noticed.isEmpty()) {
             if (this.isStopped.getAsBoolean()) {
                 // The next start finds them, as the server saves them after this
                 return;
             }
-            check(chunk, now);
+            ChunkPlace chunk = this.noticed.iterator().next();
+            this.noticed.remove(chunk);
+            try {
+                check(chunk, now);
+            } catch (RuntimeException ex) {
+                // Behind the others, so that they are not kept waiting for good
+                this.noticed.add(chunk);
+                throw ex;
+            }
         }
         this.views.tidy(now);
     }
@@ -456,8 +472,12 @@ final class WorldDrawing {
         return this.lastShown + (this.isChangeUnsent ? SHOW_CHANGE_EVERY : SHOW_LAND_EVERY);
     }
 
-    /** What pages have to load again, when it is time to tell them. Otherwise null. */
-    @Nullable MapWorker.Change show(long now) {
+    /**
+     * Tells what pages have to load again, when it is time for that.
+     *
+     * @param listener when it throws, it gets the same once more later, with whatever is new by then
+     */
+    void show(long now, @NotNull Consumer<MapWorker.Change> listener) {
         try {
             if (this.ground.isChanged() && now >= this.lastGround + SHOW_GROUND_EVERY) {
                 this.lastGround = now;
@@ -467,16 +487,15 @@ final class WorldDrawing {
             this.logger.log(Level.WARNING, "Could not write the map from afar. Trying again later.", ex);
         }
         if (this.unsentTops.isEmpty() && (this.unsent.isEmpty() || now < showDue())) {
-            return null;
+            return;
         }
-        MapWorker.Change change = new MapWorker.Change(this.world.id(),
+        this.lastShown = now;
+        listener.accept(new MapWorker.Change(this.world.id(),
                 this.unsent.stream().map(this.store::stateOf).toList(), List.copyOf(this.unsentTops),
-                this.store.version());
+                this.store.version()));
         this.unsent.clear();
         this.unsentTops.clear();
         this.isChangeUnsent = false;
-        this.lastShown = now;
-        return change;
     }
 
     private void drawGround() throws IOException {
