@@ -44,12 +44,14 @@ export class Sheet {
 	/** Twice as high, with everything still where it was. */
 	#grow() {
 		const gl = this.#gl, old = this.#texture, from = gl.createFramebuffer(), high = this.#high;
+		// This happens in the middle of a picture, which goes on after it
+		const film = gl.getParameter(gl.FRAMEBUFFER_BINDING);
 		this.#high *= 2;
 		this.#open();
 		gl.bindFramebuffer(gl.FRAMEBUFFER, from);
 		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, old, 0);
 		gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, WIDE, high);
-		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, film);
 		gl.deleteFramebuffer(from);
 		gl.deleteTexture(old);
 	}

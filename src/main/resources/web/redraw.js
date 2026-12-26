@@ -4,7 +4,7 @@ export const redraw = { isNeeded: true };
 
 /** The page stays awake a little longer than needed: what moves often stops and goes on. */
 const AWAKE_MS = 1000;
-let onFrame, isRunning = false, awakeUntil = 0;
+let onFrame, onSleep, isRunning = false, awakeUntil = 0;
 
 export function touch() {
 	redraw.isNeeded = true;
@@ -19,9 +19,10 @@ export function wake() {
 	requestAnimationFrame(loop);
 }
 
-/** From now on calls the function for each frame, as long as anything goes on. */
-export function run(frame) {
+/** From now on calls `frame` for each frame, as long as anything goes on, and `sleep` when nothing does any more. */
+export function run(frame, sleep) {
 	onFrame = frame;
+	onSleep = sleep;
 	for (const event of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'resize']) {
 		addEventListener(event, wake, { capture: true, passive: true });
 	}
@@ -32,4 +33,5 @@ function loop(now) {
 	isRunning = redraw.isNeeded || now < awakeUntil;
 	if (isRunning) requestAnimationFrame(loop);
 	onFrame(now);
+	if (!isRunning) onSleep();
 }

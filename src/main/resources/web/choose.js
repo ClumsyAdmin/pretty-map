@@ -7,6 +7,8 @@ const BLOCKS_REACH = 1.6;
 const STAY = 1.2;
 /** Roofs lie about this high: height above them counts as distance. */
 const ROOFS = 150;
+/** Added to the distance of pieces of which only the underground is in the picture: they are sent for last. */
+const LAST = 1e7;
 
 export class Chooser {
 	#pieces;
@@ -57,7 +59,8 @@ export class Chooser {
 		const isSplit = level !== BLOCKS && this.#isClose(level, x, z, distance), before = chosen.length;
 		// The rough city has to be here before it is needed: without it one missing piece would tear a large hole
 		const isWanted = !isSplit || level === ROUGH || level === COARSEST;
-		const piece = isWanted ? this.#pieces.get(level, x, z, distance, this.#isAhead) : this.#pieces.find(level, x, z);
+		const turn = this.#isAhead || this.#showsSurface(level, x, z) ? distance : distance + LAST;
+		const piece = isWanted ? this.#pieces.get(level, x, z, turn, this.#isAhead) : this.#pieces.find(level, x, z);
 		if (isSplit && this.#visitFiner(level, x, z, (...place) => this.#visit(...place, chosen))) return true;
 		if (piece?.state === 'here') {
 			chosen.push({ piece, distance });
@@ -109,6 +112,15 @@ export class Chooser {
 		if (!isSeen) return null;
 		return Math.hypot(Math.max(fromX, 0, -fromX - width), Math.max(0, eye[1] - ROOFS),
 			Math.max(fromZ, 0, -fromZ - width)) * d / reach;
+	}
+
+	/** Whether the ground or anything on it may be in the picture, and not only what lies below. */
+	#showsSurface(level, x, z) {
+		// Without its rough city a place would fall back to a few big strokes
+		if (level >= ROUGH) return true;
+		const { eye } = this.#camera, width = widthOf(level), ground = this.#pieces.groundOf(level, x, z);
+		return this.#camera.sees(x * width - eye[0], ground - eye[1], z * width - eye[2], width,
+			this.#pieces.topOf(level, x, z) - ground);
 	}
 
 	#isClose(level, x, z, distance) {

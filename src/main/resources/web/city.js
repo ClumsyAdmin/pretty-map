@@ -153,14 +153,28 @@ export class City {
 
 	/** How high the roofs of a square reach, in blocks from the bottom of the world. Knows nothing of single masts. */
 	highestIn(x, z, width) {
-		const { size, west, north } = this.about, spot = v => Math.min(size - 1, Math.max(0, v >> SPOT_BITS));
 		let highest = 0;
-		for (let row = spot(z - north), last = spot(z - north + width - 1); row <= last; row++) {
-			for (let i = spot(x - west), end = spot(x - west + width - 1); i <= end; i++) {
-				highest = Math.max(highest, this.tops[row * size + i]);
-			}
-		}
+		this.#eachSpot(x, z, width, i => {
+			highest = Math.max(highest, this.tops[i]);
+		});
 		return highest * 2;
+	}
+
+	/** The same for the lowest ground. */
+	lowestIn(x, z, width) {
+		const ground = GROUND * this.about.size ** 2;
+		let lowest = 255;
+		this.#eachSpot(x, z, width, i => {
+			lowest = Math.min(lowest, this.tops[ground + i]);
+		});
+		return lowest * 2;
+	}
+
+	#eachSpot(x, z, width, look) {
+		const { size, west, north } = this.about, spot = v => Math.min(size - 1, Math.max(0, v >> SPOT_BITS));
+		for (let row = spot(z - north), last = spot(z - north + width - 1); row <= last; row++) {
+			for (let i = spot(x - west), end = spot(x - west + width - 1); i <= end; i++) look(row * size + i);
+		}
 	}
 
 	/** How high the roofs or the ground are at a block. */

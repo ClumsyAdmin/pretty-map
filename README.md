@@ -27,7 +27,7 @@ Plugins can put points, lines and areas on the map, and `markers.yml` takes your
 
 ## Add-ons for other plugins
 
-Each is a small jar of its own that goes into `plugins/` next to PrettyMap. PrettyMap does not need them. They have no settings, and each layer has its switch under Layers on the page.
+Each is a small jar of its own that goes into `plugins/` next to PrettyMap. PrettyMap does not need them. Each layer has its switch under Layers on the page.
 
 | Jar | Needs | Layers |
 | --- | --- | --- |

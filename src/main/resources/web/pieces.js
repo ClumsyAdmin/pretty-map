@@ -16,6 +16,8 @@ const KEPT = matchMedia('(pointer: coarse)').matches ? 64e6 : 256e6;
 const FORGET_AFTER = 60, FORGET_AT_ONCE = 8;
 /** Things that stand on roofs. */
 const ABOVE_ROOFS = 16;
+/** Dips in the ground. */
+const BELOW_GROUND = 8;
 /** A file that did not come is asked for again after so many milliseconds. */
 const TRY_AGAIN = 5000;
 
@@ -32,6 +34,7 @@ export class Pieces {
 	#wanted = new Map();
 	#finished = [];
 	#tops = new Map();
+	#grounds = new Map();
 	#missing = 0;
 	#onTable;
 	#files = 0;
@@ -105,6 +108,13 @@ export class Pieces {
 		const name = nameOf(level, x, z), width = widthOf(level);
 		if (!this.#tops.has(name)) this.#tops.set(name, this.#city.highestIn(x * width, z * width, width) + ABOVE_ROOFS);
 		return this.#tops.get(name);
+	}
+
+	/** How low the ground of a place lies: a guess that misses pits. */
+	groundOf(level, x, z) {
+		const name = nameOf(level, x, z), width = widthOf(level);
+		if (!this.#grounds.has(name)) this.#grounds.set(name, this.#city.lowestIn(x * width, z * width, width) - BELOW_GROUND);
+		return this.#grounds.get(name);
 	}
 
 	#noteTop(level, x, z, top) {
@@ -245,6 +255,7 @@ export class Pieces {
 		for (const piece of this.#pieces.values()) this.#drop(piece);
 		this.#pieces.clear();
 		this.#tops.clear();
+		this.#grounds.clear();
 		this.#wanted.clear();
 		this.#missing = 0;
 		this.#world++;

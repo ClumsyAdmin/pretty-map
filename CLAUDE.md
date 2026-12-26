@@ -22,11 +22,14 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   the format of pieces changes.
 - `docs/map-format.md` describes every file of the map. Change it together with `PieceWriter` and `web/piece.js`.
 - The page starts in `web/view.js`, which puts the parts together. List every new part in `index.html`, or it loads late.
-- `choose.js` decides which pieces are drawn, `pieces.js` fetches only those and then what lies around the picture, and
-  `fade.js` lets fine pieces replace rough ones. `sharpness.js` picks how much detail a computer gets.
+- `choose.js` decides which pieces are drawn, `pieces.js` fetches only those and then what lies around the picture. Pieces
+  of which only the underground is in the picture come last. `fade.js` lets fine pieces replace rough ones, and
+  `sharpness.js` picks how much detail a computer gets.
 - The page sleeps while nothing changes. Call `touch()` when the picture is another one, `wake()` when it may soon be.
 - Memory: give large arrays back with `free()` when done. Shaders hand as little as possible from corners to pixels,
   since the graphics chip keeps that for millions of corners. Upload a texture in one call.
+- Everything is drawn on `film.js`, which smooths edges and is given back while the page sleeps. The canvas itself has no
+  depth. Whoever binds another framebuffer binds the one from before again.
 - `file.js` fetches files, and only the differences when the browser has an older version.
 - `mesher.js` runs in workers and turns pieces into faces with `mesh-blocks.js`, `mesh-cells.js` and `mesh-ground.js`.
 - `roster.js` holds who is on the map. `players.js` draws the names, `player-list.js` the list, and `follow.js` moves the

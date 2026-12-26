@@ -2,7 +2,6 @@
 import { free } from './free.js';
 import { PIXELS, QUADS_IN_ROW } from './quad-table.js';
 
-const IS_SMOOTH = new URLSearchParams(location.search).get('aa') !== '0';
 /** A browser can take the graphics chip away. After this many times in a minute the page waits before it tries again. */
 const TRIES = 3, MINUTE = 60_000;
 const TEXTURE = 16;
@@ -14,7 +13,8 @@ const FACES_AT_ONCE = 1 << 16;
 export const FACES_UNIT = 2;
 
 export function openGraphics(canvas) {
-	const gl = canvas.getContext('webgl2', { antialias: IS_SMOOTH, powerPreference: 'high-performance' });
+	// film.js does the smoothing, and has a depth of its own
+	const gl = canvas.getContext('webgl2', { antialias: false, depth: false, powerPreference: 'high-performance' });
 	// All corners of a face carry the same `flat` numbers. Without this, browsers on Metal and Direct3D reorder the corners
 	// of every single draw, only to take those numbers from the last corner instead of the first
 	const order = gl?.getExtension('WEBGL_provoking_vertex');
