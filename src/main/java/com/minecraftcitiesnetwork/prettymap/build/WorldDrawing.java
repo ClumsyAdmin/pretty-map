@@ -454,7 +454,13 @@ final class WorldDrawing {
                 this.isUnsaved = true;
                 if (was != 0 && fingerprint == this.ledger.fingerprint(x, z)) {
                     this.ledger.look(x, z, savedAt[i], fingerprint);
-                } else if (check(new ChunkPlace(x, z), now) && !isFirst) {
+                    continue;
+                }
+                if (!isFirst) {
+                    // Built just before it was saved: the memory knows it as well, but was not asked since then
+                    notice(now);
+                }
+                if (check(new ChunkPlace(x, z), now) && !isFirst) {
                     this.missed++;
                     this.logger.fine("Only the saved file showed what was built in chunk " + x + ", " + z);
                 }

@@ -9,26 +9,17 @@ public record ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nulla
 
     private static final int BLOCKS = 4096;
     private static final long MIX = 0x9e3779b97f4a7c15L;
-    /** Its power follows the daylight, but nobody sees that. Otherwise a city full of them is drawn again all day. */
-    private static final String DAYLIGHT = "minecraft:daylight_detector[";
 
     public ChunkSection {
+        boolean isCopy = false;
         for (int i = 0; i < kinds.length; i++) {
-            if (kinds[i].startsWith(DAYLIGHT)) {
-                kinds = kinds.clone();
-                for (; i < kinds.length; i++) {
-                    kinds[i] = withoutPower(kinds[i]);
-                }
+            String seen = Unseen.kind(kinds[i]).name();
+            if (!seen.equals(kinds[i])) {
+                kinds = isCopy ? kinds : kinds.clone();
+                isCopy = true;
+                kinds[i] = seen;
             }
         }
-    }
-
-    private static @NotNull String withoutPower(@NotNull String kind) {
-        if (!kind.startsWith(DAYLIGHT)) {
-            return kind;
-        }
-        return kind.contains("inverted=true") ? DAYLIGHT + "inverted=true,power=0]"
-                : DAYLIGHT.substring(0, DAYLIGHT.length() - 1);
     }
 
     /** Writes the number of each block's kind, in the order x, z, y. */
@@ -53,6 +44,11 @@ public record ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nulla
      * a number up, so a row of equal blocks can become another one without a trace.
      */
     public int fingerprint() {
+        for (String kind : this.kinds) {
+            if (Unseen.kind(kind).mayVary()) {
+                return fingerprintOfBlocks();
+            }
+        }
         long sum = Arrays.hashCode(this.kinds) * 31L + this.y;
         if (this.data != null) {
             for (long packed : this.data) {
@@ -61,6 +57,18 @@ public record ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nulla
             }
         }
         // The upper half, which every bit has a say in. The lower one would miss changes at the very end
+        return (int) (sum * MIX >>> 32);
+    }
+
+    /** The same kind can be in the list twice, once for each way it is without being seen. So the numbers say nothing here. */
+    private int fingerprintOfBlocks() {
+        int[] blocks = new int[BLOCKS];
+        unpack(blocks);
+        long sum = this.y;
+        for (int block : blocks) {
+            sum = (sum ^ this.kinds[block].hashCode()) * MIX;
+            sum ^= sum >>> 32;
+        }
         return (int) (sum * MIX >>> 32);
     }
 }
