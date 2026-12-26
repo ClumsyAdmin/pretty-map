@@ -9,19 +9,25 @@ import { Signs } from './marker-signs.js';
 import { panel } from './panel.js';
 import { hasNameAt } from './players.js';
 import { touch } from './redraw.js';
+import { follow } from './follow.js';
+import { travel } from './travel.js';
 import './view.js';
 
 /** A hand that moved further, or stayed longer, did not click. In points of the screen, and milliseconds. */
 const STILL = 5, BRIEF = 500;
 /** How far off a click may be. */
 const MOUSE = 4, FINGER = 12;
+/** From where something that was searched for is looked at: a point at most this far away, and a shape this many times its size. */
+const NEAR = 250, AROUND = 3, LEAST = 120;
+/** Something found is on the map while its card is open, also when its layer is switched off. This is its own layer. */
+const GUEST = 'found', SPOT = 'spot';
 
 const { canvas, gl } = view;
 const painter = new MarkerPainter(gl), signs = new Signs(gl);
 const card = new Card(), part = document.querySelector('#card');
 /** Ids of layers whose lines and areas have to be made before they can be seen. */
 const unmade = new Set();
-let shownLayers = [], camera, hand, lastClick;
+let shownLayers = [], camera, hand, lastClick, guest = null;
 
 const middle = () => view.about.middle;
 const groundAt = (x, z) => view.heightAt(x, z, GROUND);
@@ -30,7 +36,11 @@ const hasSomethingToSay = ({ label, detail }) => label || detail;
 
 /** @param changes the layers that changed, and for each whether its lines or areas did. Null: everything */
 function take(changes) {
-	if (!changes) painter.keepOnly(new Set());
+	if (!changes) {
+		painter.keepOnly(new Set());
+		// Coordinates mean another place in another world
+		if (card.layer === SPOT) card.hide();
+	}
 	for (const [id, haveShapes] of changes ?? [...book.layers.keys()].map(id => [id, true])) {
 		const layer = book.layers.get(id);
 		if (!layer) painter.drop(id);
@@ -41,24 +51,66 @@ function take(changes) {
 }
 
 function showLayers() {
+	refreshCard();
 	shownLayers = [...book.layers.values()].filter(isShown).sort((a, b) => a.order - b.order);
+	painter.drop(GUEST);
+	if (guest && !shownLayers.some(({ id }) => id === card.layer)) {
+		const layer = { id: GUEST, markers: new Map([[guest.id, guest]]) };
+		painter.take(layer, middle(), groundAt);
+		shownLayers.push(layer);
+	}
 	for (const layer of shownLayers) if (unmade.delete(layer.id)) painter.take(layer, middle(), groundAt);
 	signs.take(shownLayers.flatMap(({ markers }) => [...markers.values()].filter(({ point }) => point)));
-	refreshCard();
 	touch();
 }
 
+/** The marker of the open card may be another one now, or gone. */
 function refreshCard() {
 	const { marker } = card;
-	if (!marker) return;
-	const now = shownLayers.find(({ id }) => id === card.layer)?.markers.get(marker.id);
-	if (!now) card.hide();
-	else if (now !== marker) card.show(now, now.point ?? card.place);
+	if (!marker || card.layer === SPOT) return;
+	const layer = book.layers.get(card.layer), now = (guest || layer && isShown(layer)) && layer?.markers.get(marker.id);
+	if (!now) return card.hide();
+	if (now === marker) return;
+	if (guest) guest = now;
+	card.show(now, now.point ?? card.place, spotOf(now, card.place));
+}
+
+/** The x and z that a card tells. */
+const spotOf = ({ point, line }, place) => line ? null : point ? [point[0], point[2]] : [place[0], place[2]];
+
+/** Shows a marker of any layer that somebody searched for, and goes there. */
+export function showFound(layer, id) {
+	const marker = book.layers.get(layer)?.markers.get(id);
+	if (marker) goTo(layer, marker);
+}
+
+/** Shows a place of which only the coordinates are known. */
+export function showSpot(x, z) {
+	goTo(SPOT, { id: SPOT, colour: 0x0063C0, point: [x + .5, groundAt(x, z) + 1, z + .5] });
+}
+
+function goTo(layer, marker) {
+	guest = marker;
+	card.layer = layer;
+	showLayers();
+	// Shapes know their size only once they are made
+	const { point, shape, nearest = 0, farthest = Infinity } = marker, now = view.cam;
+	const [x, y, z, size] = point ?? [shape.reach[0] + middle()[0], shape.reach[1], shape.reach[2] + middle()[1], shape.reach[3]];
+	const wanted = point ? Math.min(now.d, NEAR) : Math.max(LEAST, size * AROUND);
+	card.show(marker, [x, y, z], spotOf(marker, [x, y, z]));
+	card.focus();
+	follow.stop();
+	travel.to(x, z, Math.max(nearest * 1.2, Math.min(farthest * .6, wanted)));
+	touch();
 }
 
 function open(marker, place) {
-	card.layer = shownLayers.find(({ markers }) => markers.get(marker.id) === marker).id;
-	card.show(marker, marker.point ?? place);
+	if (marker !== guest) {
+		guest = null;
+		showLayers();
+		card.layer = shownLayers.find(({ markers }) => markers.get(marker.id) === marker).id;
+	}
+	card.show(marker, marker.point ?? place, spotOf(marker, place));
 	card.uncover(camera);
 	touch();
 }
@@ -116,17 +168,20 @@ view.overlay = {
 	draw(now, dt) {
 		camera = now;
 		if (!shownLayers.length) return;
-		signs.place(camera, middle(), canvas, dt);
+		signs.place(camera, middle(), canvas, dt, card.marker);
 		painter.draw(camera, middle(), shownLayers.map(({ id }) => id), signs, card.marker);
 		card.mark();
-		if (card.move(camera, dt)) touch();
 	},
 };
 // The marker that is open has a line around it
 let wasOpen = false;
 panel.listeners.push(open => {
 	if (wasOpen || open === part) touch();
+	const isOver = wasOpen && open !== part && guest;
 	wasOpen = open === part;
+	if (!isOver) return;
+	guest = null;
+	showLayers();
 });
 book.onChange = take;
 take(null);

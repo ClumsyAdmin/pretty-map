@@ -32,15 +32,18 @@ final class Plots {
     private final Server server;
     private final MarkerLayer forSale;
     private final MarkerLayer forRent;
+    private final Listing listing;
     private final Logger logger;
 
     Plots(@NotNull RealtyBackend realty, @NotNull RegionContainer regions, @NotNull Server server,
-          @NotNull MarkerLayer forSale, @NotNull MarkerLayer forRent, @NotNull Logger logger) {
+          @NotNull MarkerLayer forSale, @NotNull MarkerLayer forRent, @NotNull Listing listing,
+          @NotNull Logger logger) {
         this.realty = realty;
         this.regions = regions;
         this.server = server;
         this.forSale = forSale;
         this.forRent = forRent;
+        this.listing = listing;
         this.logger = logger;
         // Thousands of plots would cover the city for everybody who is not looking for one
         this.forSale.setShownAtFirst(false);
@@ -68,7 +71,7 @@ final class Plots {
         Map<String, Marker> rent = new HashMap<>();
         for (ProtectedRegion region : List.copyOf(manager.getRegions().values())) {
             Offer offer = offerOf(world, region.getId());
-            Marker marker = offer == null ? null : marker(region, offer);
+            Marker marker = offer == null ? null : marker(world, region, offer);
             if (marker != null) {
                 (offer.isRent() ? rent : sale).put(region.getId(), marker);
             }
@@ -82,7 +85,7 @@ final class Plots {
             RegionManager manager = this.regions.get(BukkitAdapter.adapt(world));
             ProtectedRegion region = manager == null ? null : manager.getRegion(id);
             Offer offer = region == null ? null : offerOf(world, id);
-            Marker marker = offer == null ? null : marker(region, offer);
+            Marker marker = offer == null ? null : marker(world, region, offer);
             put(this.forSale, world, id, offer != null && !offer.isRent() ? marker : null);
             put(this.forRent, world, id, offer != null && offer.isRent() ? marker : null);
         } catch (RuntimeException ex) {
@@ -110,9 +113,10 @@ final class Plots {
                 ? Offer.rent(lease.price(), lease.durationSeconds()) : null;
     }
 
-    private static @Nullable Marker marker(@NotNull ProtectedRegion region, @NotNull Offer offer) {
+    private @Nullable Marker marker(@NotNull World world, @NotNull ProtectedRegion region, @NotNull Offer offer) {
         Marker.Builder marker = PlotShape.of(region);
-        return marker == null ? null : marker.label(region.getId()).detail(offer.text())
+        return marker == null ? null : marker.label(region.getId())
+                .detail(offer.text() + this.listing.text(world.getName(), region.getId()))
                 .colour(offer.isRent() ? BLUE : GREEN).distance(0, FARTHEST).build();
     }
 }

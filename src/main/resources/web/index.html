@@ -34,6 +34,7 @@ const early = Object.fromEntries(['map.json', `${folder}list.gz`, `${folder}tops
 <link rel="modulepreload" href="roster.js">
 <link rel="modulepreload" href="shaders.js">
 <link rel="modulepreload" href="sharpness.js">
+<link rel="modulepreload" href="travel.js">
 <link rel="modulepreload" href="two-fingers.js">
 <link rel="modulepreload" href="worlds.js">
 <!-- marker-book.js loads markers.js and its parts when there are markers -->
@@ -50,21 +51,27 @@ const early = Object.fromEntries(['map.json', `${folder}list.gz`, `${folder}tops
 <!-- Each button opens one of the parts below it. A new part needs a button here and an element there -->
 <div id="panel" hidden>
 	<div id="bar">
+		<button type="button" aria-controls="search" aria-expanded="false">Search</button>
 		<button type="button" aria-controls="players" aria-expanded="false" hidden>Players</button>
 		<button type="button" aria-controls="worlds" aria-expanded="false" hidden>Worlds</button>
 		<button type="button" aria-controls="layers" aria-expanded="false" hidden>Layers</button>
 		<button type="button" id="close" aria-label="Close" hidden>&times;</button>
 	</div>
+	<div id="search" hidden>
+		<input type="search" placeholder="Place, player or coordinates" aria-label="Search" autocomplete="off" spellcheck="false" enterkeyhint="search">
+		<ul></ul>
+		<p role="status" hidden>Nothing found</p>
+	</div>
 	<div id="players" hidden>
-		<input type="search" placeholder="Search" aria-label="Search players" autocomplete="off" spellcheck="false">
 		<ul></ul>
 		<p hidden>No players</p>
 	</div>
 	<nav id="worlds" aria-label="Worlds" hidden></nav>
 	<div id="layers" role="group" aria-label="Layers" hidden></div>
-	<section id="card" tabindex="-1" hidden><strong></strong><p></p></section>
+	<section id="card" tabindex="-1" hidden><strong></strong><p></p><button type="button" id="place"><span></span><small></small></button></section>
 </div>
 <script type="module" src="panel.js"></script>
 <script type="module" src="players.js"></script>
 <script type="module" src="player-list.js"></script>
+<script type="module" src="search.js"></script>
 </html>

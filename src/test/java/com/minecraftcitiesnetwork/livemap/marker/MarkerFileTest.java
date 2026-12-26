@@ -44,7 +44,7 @@ class MarkerFileTest {
                 .map(line -> line.substring(2)).toList());
         Assertions.assertEquals(List.of(), read());
         Map<String, Marker> markers = markers();
-        Assertions.assertEquals(4, markers.size());
+        Assertions.assertEquals(5, markers.size());
         Assertions.assertEquals(new Shape.Point(.5, 70, .5), markers.get("spawn").shape());
         Assertions.assertEquals(0xD6336C, markers.get("railway").colour());
         Assertions.assertEquals(new Shape.Circle(0, 0, 150, 60, 120), markers.get("town").shape());

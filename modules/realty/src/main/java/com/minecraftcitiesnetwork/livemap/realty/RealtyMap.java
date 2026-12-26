@@ -31,10 +31,12 @@ public final class RealtyMap extends JavaPlugin {
         }
         LiveMapApi map = Objects.requireNonNull(getServer().getServicesManager().load(LiveMapApi.class));
         RealtyBackend realty = Objects.requireNonNull(getServer().getServicesManager().load(RealtyBackend.class));
+        saveDefaultConfig();
         // One thread, so that an older answer of the database never overwrites a newer one
         this.worker = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("LiveMapRealty").factory());
         Plots plots = new Plots(realty, WorldGuard.getInstance().getPlatform().getRegionContainer(), getServer(),
-                map.layer(this, "for-sale", "Plots for sale"), map.layer(this, "for-rent", "Plots for rent"), getLogger());
+                map.layer(this, "for-sale", "Plots for sale"), map.layer(this, "for-rent", "Plots for rent"),
+                new Listing(getConfig().getString("listing", "")), getLogger());
         RealtyChanges.follow(this, this.worker, plots);
         this.worker.scheduleWithFixedDelay(plots::showAll, 0, MINUTES_BETWEEN_ALL, TimeUnit.MINUTES);
     }

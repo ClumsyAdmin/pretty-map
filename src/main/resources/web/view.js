@@ -11,6 +11,7 @@ import { Painter } from './painter.js';
 import { Pieces } from './pieces.js';
 import { redraw, run, touch, wake } from './redraw.js';
 import { Sharpness } from './sharpness.js';
+import { travel } from './travel.js';
 import { addressOf, listWorlds, LOOKS, readAddress } from './worlds.js';
 
 /** A page around the view may set this: it is told before and after each picture, and keeps its own address. */
@@ -56,7 +57,11 @@ const { place } = readAddress(city.worlds);
 if (!app && place) goTo(place);
 const back = takeBack();
 Object.assign(camera, back);
-const controls = new Controls(canvas, camera, writeAddress, () => follow.stop());
+const controls = new Controls(canvas, camera, writeAddress, () => {
+	follow.stop();
+	travel.stop();
+});
+travel.onRest = writeAddress;
 follow.listeners.push(() => {
 	controls.stop();
 	controls.keepsMiddle = follow.id !== null;
@@ -84,6 +89,7 @@ async function enter(id, place) {
 		open();
 	}
 	controls.stop();
+	travel.stop();
 	camera.home();
 	goTo(place ?? places.get(id) ?? []);
 	controls.showPitch();
@@ -152,6 +158,7 @@ function frame(now) {
 	last = now;
 	controls.move(dt);
 	follow.move(camera, dt, now);
+	travel.move(camera, dt);
 	camera.stand(dt);
 	pieces.unpack();
 	fitCanvas();

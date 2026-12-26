@@ -56,7 +56,7 @@ public void onEnable() {
 | You want | Use |
 | --- | --- |
 | A shop or station | `Marker.point`, with an icon |
-| The name of a place | `Marker.point(...).icon("none").size(1.8)`, with a high `importance` |
+| The name of a town | `Marker.point(...).icon("none").size(1.8)`, with a high `importance`, and `distance(700, 1e9)` so that it goes when people come near |
 | A railway | `Marker.line` |
 | A plot from the bottom of the world to the sky | `Marker.ground`, which follows the land |
 | A room, a flat or a floor | `Marker.box`, or `Marker.area` with a height from and to |

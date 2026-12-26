@@ -38,7 +38,8 @@ export class Signs {
 		return this.#points.filter(({ sign }) => sign.picture > 0 || sign.label > 0);
 	}
 
-	place(camera, middle, canvas, dt) {
+	/** @param chosen gets room before all others */
+	place(camera, middle, canvas, dt, chosen) {
 		this.sheet.setDensity(canvas.width / canvas.clientWidth);
 		const { clientWidth, clientHeight } = canvas;
 		this.#clearGrid(clientWidth, clientHeight);
@@ -46,6 +47,8 @@ export class Signs {
 		this.#stop = performance.now() + PAINTING;
 		this.count = 0;
 		const step = dt / FADE, seen = findOnScreen(this.#points, camera, clientWidth, clientHeight);
+		const first = seen.indexOf(chosen);
+		if (first > 0) seen.unshift(...seen.splice(first, 1));
 		let end = 0;
 		for (let from = 0; from < seen.length; from = end) {
 			while (end < seen.length && seen[end].importance === seen[from].importance) end++;

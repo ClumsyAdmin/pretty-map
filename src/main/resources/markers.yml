@@ -16,6 +16,14 @@
 #         icon: house                  # the file icons/house.png in this folder; without it, a dot
 #         importance: 5                # goes first where there is no room for all
 #         size: 1.5
+#       harbour:
+#         world: world
+#         point: [400, 80, 900]
+#         label: Harbour
+#         icon: none                   # only the name
+#         size: 2
+#         importance: 20
+#         nearest: 700                 # the name goes when people come this near
 #       railway:
 #         world: world
 #         line: [[0, 72, 0], [100, 72, 0], [100, 80, 200]]

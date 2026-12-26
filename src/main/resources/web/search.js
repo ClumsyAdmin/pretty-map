@@ -1,0 +1,100 @@
+// Finds players, markers and coordinates of the open world.
+import { showFace } from './faces.js';
+import { follow } from './follow.js';
+import { book } from './marker-book.js';
+import { panel } from './panel.js';
+import { roster } from './roster.js';
+import './view.js';
+
+const MOST = 12;
+/** Shorter texts are found only where a word begins, or nearly everything would match. */
+const INSIDE_FROM = 3;
+/** "2814 4152", "2814, 75, 4152" and "x 2814 z 4152" are all coordinates. The height in the middle does not matter. */
+const COORDINATES = /^x?\s*(-?\d{1,8})\s*[,\s]\s*(?:y?\s*-?\d{1,4}\s*[,\s]\s*)?z?\s*(-?\d{1,8})$/i;
+
+const part = document.querySelector('#search'), field = part.querySelector('input');
+const list = part.querySelector('ul'), nothing = part.querySelector('p');
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+/** Small letters without accents. Markers never change, so theirs are worked out once. */
+const fold = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const folded = new WeakMap();
+function foldedLabel(marker) {
+	if (!folded.has(marker)) folded.set(marker, fold(marker.label));
+	return folded.get(marker);
+}
+
+/** The lower, the better. Null when the name does not match. */
+function score(name, text) {
+	const at = name.indexOf(text);
+	if (at === 0) return name === text ? 0 : 1;
+	if (at < 0) return null;
+	for (let i = at; i > 0; i = name.indexOf(text, i + 1)) if (/[\s(\-_'"]/.test(name[i - 1])) return 2;
+	return text.length < INSIDE_FROM ? null : 3;
+}
+
+function find(text) {
+	const found = [];
+	const add = (name, folded, more) => {
+		const rank = score(folded, text);
+		if (rank !== null) found.push({ name, rank, importance: 0, ...more });
+	};
+	for (const player of roster.players) {
+		add(player.name, fold(player.name), { kind: 'Player', player, choose: () => follow.start(player.id) });
+	}
+	for (const { id, name: kind, markers } of book.layers.values()) {
+		for (const marker of markers.values()) {
+			if (!marker.label) continue;
+			add(marker.label, foldedLabel(marker), { kind, importance: marker.importance ?? 0, choose: () => showMarker(id, marker.id) });
+		}
+	}
+	found.sort((a, b) => a.rank - b.rank || b.importance - a.importance || byName.compare(a.name, b.name));
+	return [...findCoordinates(text), ...found.slice(0, MOST)];
+}
+
+function findCoordinates(text) {
+	const [, x, z] = COORDINATES.exec(text) ?? [];
+	return x ? [{ name: `${+x}, ${+z}`, kind: 'Coordinates', choose: () => showSpot(+x, +z) }] : [];
+}
+
+// What draws markers is loaded only when it is needed
+const showMarker = async (layer, id) => (await import('./markers.js')).showFound(layer, id);
+const showSpot = async (x, z) => (await import('./markers.js')).showSpot(x, z);
+
+function rowFor({ name, kind, player, choose }) {
+	const row = document.createElement('li'), button = document.createElement('button');
+	const label = document.createElement('span'), small = document.createElement('small');
+	button.type = 'button';
+	label.textContent = name;
+	small.textContent = kind;
+	button.append(label, small);
+	if (player) showFace(button, player);
+	button.onclick = () => {
+		panel.close();
+		choose();
+	};
+	row.append(button);
+	return row;
+}
+
+function look() {
+	const text = fold(field.value.trim()), found = text ? find(text) : [];
+	list.replaceChildren(...found.map(rowFor));
+	list.scrollTop = 0;
+	nothing.hidden = !text || found.length > 0;
+}
+
+field.oninput = look;
+field.onkeydown = event => {
+	if (event.key !== 'Enter') return;
+	// Or the same key would also press the button that has the focus afterwards
+	event.preventDefault();
+	list.querySelector('button')?.click();
+};
+panel.listeners.push(open => {
+	if (open !== part) return;
+	// The last search is still there, to choose another of its results, and typing replaces it
+	look();
+	field.focus();
+	field.select();
+});

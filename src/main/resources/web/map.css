@@ -95,12 +95,7 @@ canvas:active {
 }
 
 #panel.open {
-	width: 300px;
-}
-
-/* With one world, no players and no layers there is nothing to open */
-#panel:not(.open):not(:has([aria-controls]:not([hidden]))) {
-	display: none;
+	width: 330px;
 }
 
 #bar {
@@ -156,6 +151,7 @@ button[aria-expanded=true],
 #worlds,
 #layers,
 #card,
+#search ul,
 #players ul {
 	overflow-y: auto;
 	overscroll-behavior: contain;
@@ -163,7 +159,8 @@ button[aria-expanded=true],
 
 #worlds a,
 #layers button,
-#players li button {
+#place,
+#panel li button {
 	display: flex;
 	align-items: center;
 	width: 100%;
@@ -171,7 +168,26 @@ button[aria-expanded=true],
 	overflow-wrap: anywhere;
 }
 
-#players input {
+/* What it is stands at the other end of the row */
+#panel small {
+	flex: none;
+	max-width: 45%;
+	margin-left: auto;
+	padding-left: 14px;
+	font-size: 12px;
+	font-weight: 400;
+	text-align: right;
+}
+
+#place:disabled {
+	cursor: auto;
+}
+
+#place small {
+	color: var(--on-text);
+}
+
+#search input {
 	flex: none;
 	box-sizing: border-box;
 	height: var(--row);
@@ -189,19 +205,20 @@ button[aria-expanded=true],
 	appearance: none;
 }
 
-#players ul {
+#panel ul {
 	margin: 0;
 	padding: 3px 0 0;
 	list-style: none;
 }
 
-#players li img {
+#panel li img {
 	width: 20px;
 	height: 20px;
 	margin-right: 10px;
 	image-rendering: pixelated;
 }
 
+#search p,
 #players p {
 	margin: 3px 0 0;
 	padding: 8px 14px;
@@ -263,7 +280,7 @@ button[aria-expanded=true],
 	}
 
 	/* Safari enlarges the page for smaller letters */
-	#players input {
+	#search input {
 		font-size: 16px;
 	}
 }
@@ -337,6 +354,16 @@ button[aria-expanded=true],
 		right: max(12px, env(safe-area-inset-right));
 	}
 
+	/* All buttons and the cross fit in one row, down to 320 pixels */
+	#bar button:not(#close) {
+		padding-inline: clamp(6px, 10vw - 25px, 14px);
+	}
+
+	/* Above the row of buttons, which takes nearly the whole width */
+	#camera {
+		bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--row) + 14px);
+	}
+
 	#camera:has(~ #panel.open) {
 		display: none;
 	}
@@ -348,19 +375,20 @@ button[aria-expanded=true],
 		border-bottom: 1px solid var(--line);
 	}
 
-	#panel > #players {
+	#panel > #search {
 		flex-direction: column-reverse;
 	}
 
-	#players input {
+	#search input {
 		border-top: 1px solid var(--line);
 		border-bottom: 0;
 	}
 
-	#players ul {
+	#panel ul {
 		padding: 0 0 3px;
 	}
 
+	#search p,
 	#players p {
 		margin: 0 0 3px;
 	}

@@ -17,6 +17,10 @@ A 3D web map of a Minecraft world, for Paper. One jar, no database and no other 
 
 A file from before there was a list still works, and its map stays as it is. When you change to the list, put the world you already have first.
 
+## Search
+
+People can search for players, for the names of markers in all layers of the open world, also in those that are switched off, and for coordinates such as `120 -40`.
+
 ## Markers
 
 Plugins can put points, lines and areas on the map, and `markers.yml` takes your own without a plugin. See [docs/markers.md](docs/markers.md).
@@ -27,7 +31,7 @@ Each is a small jar of its own that goes into `plugins/` next to LiveMap. LiveMa
 
 | Jar | Needs | Layers |
 | --- | --- | --- |
-| `livemap-realty` | Realty, WorldGuard | Plots for sale and plots for rent, both off at first. They say the price, never whose the plot is |
+| `livemap-realty` | Realty, WorldGuard | Plots for sale and plots for rent, both off at first. They say the price, never whose the plot is. With `listing` in its `config.yml` each links to its page on your website |
 | `livemap-directions` | Directions, WorldGuard | Stations, bus stops, and train lines, which are off at first and go straight from station to station |
 
 A plot's new price or tenant shows within about a second. Every hour all plots are read again.

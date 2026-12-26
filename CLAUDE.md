@@ -31,11 +31,13 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.livem
 - `mesher.js` runs in workers and turns pieces into faces with `mesh-blocks.js`, `mesh-cells.js` and `mesh-ground.js`.
 - `roster.js` holds who is on the map. `players.js` draws the names, `player-list.js` the list, and `follow.js` moves the
   camera with a player. Changes that need no new picture must not call `touch()`.
-- `panel.js` opens and closes the one panel of the page: players, worlds, layers, or the marker that was clicked. A new
+- `panel.js` opens and closes the one panel of the page: search, players, worlds, layers, or the marker that was clicked. A new
   part is a button and an element in `index.html`; nothing opens anywhere else. Whoever takes a click on the map calls
   `preventDefault()` on its `pointerup`, or the panel closes.
 - `modules/*` are jars of their own that show things of other plugins. They use `api` and nothing else of LiveMap, and
   LiveMap knows nothing of them. Ask other plugins only for what is shown: Realty's lists look up the names of all owners.
+- `search.js` finds things, and `markers.js` shows what was found, also when its layer is off. `travel.js` glides the camera
+  to a place; whatever moves the camera otherwise has to stop it.
 - `marker-shapes.js` makes areas only once their layer is shown, as a layer can hold thousands.
 - `RegionFolder` and `ChunkNbt` use their buffers again for the next chunk, so nothing may keep a part of them.
 - `DrawingSpeed` times each step of drawing. It runs only when `LIVEMAP_SPEED` is set as well.

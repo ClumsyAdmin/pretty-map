@@ -1,0 +1,4 @@
+# A website with a page for each plot. Every plot on the map gets a link to its page.
+# {world} and {plot} stand for the names of the world and the plot. Leave it empty for no links.
+# listing: "https://plots.example.com/{world}/{plot}"
+listing: ""

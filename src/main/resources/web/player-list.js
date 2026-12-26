@@ -5,10 +5,10 @@ import { panel } from './panel.js';
 import { roster } from './roster.js';
 import './view.js';
 
-const part = document.querySelector('#players'), search = part.querySelector('input');
+const part = document.querySelector('#players');
 const list = part.querySelector('ul'), nobody = part.querySelector('p');
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-const isPhone = matchMedia('(max-width: 600px)'), isTouched = matchMedia('(pointer: coarse)');
+const isPhone = matchMedia('(max-width: 600px)');
 /** The rows by the id of their player. They stay when the list closes. */
 const rows = new Map();
 
@@ -40,32 +40,16 @@ function renew() {
 		// Rows that are in their place are left alone, so that the list keeps its focus and does not jump
 		if (list.children[i] !== row) list.insertBefore(row, list.children[i] ?? null);
 	});
+	nobody.hidden = players.length > 0;
 	mark();
-	filter();
 }
 
 function mark() {
 	for (const [id, row] of rows) row.firstChild.setAttribute('aria-pressed', id === follow.id);
 }
 
-function filter() {
-	const wanted = search.value.trim().toLowerCase();
-	for (const row of rows.values()) row.hidden = !row.textContent.toLowerCase().includes(wanted);
-	nobody.hidden = shown().length > 0;
-}
-
-const shown = () => [...list.children].filter(row => !row.hidden).map(row => row.firstChild);
-
-search.oninput = filter;
-search.onkeydown = event => {
-	if (event.key === 'Enter') shown()[0]?.click();
-};
 panel.listeners.push(open => {
-	if (open !== part) return;
-	search.value = '';
-	renew();
-	// On a phone this would bring up the keyboard
-	if (!isTouched.matches) search.focus();
+	if (open === part) renew();
 });
 roster.listeners.push(isOther => {
 	if (isOther) renew();
