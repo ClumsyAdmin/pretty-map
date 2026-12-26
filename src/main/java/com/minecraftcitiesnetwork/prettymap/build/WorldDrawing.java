@@ -180,12 +180,16 @@ final class WorldDrawing {
         return this.area.distance(patch.x(), patch.z()) + 1000 * this.failed.getOrDefault(patch, 0);
     }
 
-    /** When the next thing here is due, in milliseconds. */
-    long nextDue() {
+    /** When the next change here may be drawn, in milliseconds. */
+    long changeDue() {
         ChunkLedger.Place built = this.waiting.first();
-        long due = built == null ? Long.MAX_VALUE : this.waiting.dueAt(built);
-        return Math.min(due, Math.min(this.unsent.isEmpty() ? Long.MAX_VALUE : showDue(),
-                this.ground.isChanged() ? this.lastGround + SHOW_GROUND_EVERY : Long.MAX_VALUE));
+        return built == null ? Long.MAX_VALUE : this.waiting.dueAt(built);
+    }
+
+    /** When there is something to show the next time, in milliseconds. */
+    long newsDue() {
+        return Math.min(this.unsent.isEmpty() ? Long.MAX_VALUE : showDue(),
+                this.ground.isChanged() ? this.lastGround + SHOW_GROUND_EVERY : Long.MAX_VALUE);
     }
 
     private @NotNull List<ChunkLedger.Place> patches() {

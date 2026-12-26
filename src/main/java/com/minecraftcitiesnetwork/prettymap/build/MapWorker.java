@@ -23,10 +23,12 @@ import java.util.function.IntSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Keeps the maps of all worlds up to date, on one thread of its own. So however many worlds there are, drawing never
- * takes more than its share of the processor. When that is more than one core, others read chunks for it.
+ * takes more than its share of the processor. When that is more than one core, others read chunks for it. While drawing
+ * rests to keep to that share, looking for changes and telling pages goes on.
  */
 public final class MapWorker implements Runnable {
 
@@ -37,6 +39,7 @@ public final class MapWorker implements Runnable {
     /** While the server is busy, changes may take this share of the time in percent, and new land none. */
     private static final int SHARE_WHILE_BUSY = 5;
     private static final int ONE_CORE = 100;
+    private static final long NANOS = 1_000_000;
     /** After something went wrong that nobody expected. */
     private static final long TRY_AGAIN = 1_000;
     /** The builder's large working memory goes when there was nothing to draw for so long. */
@@ -71,6 +74,13 @@ public final class MapWorker implements Runnable {
     private final ReadThreads readers = new ReadThreads();
     private final ThreadMXBean clock = ManagementFactory.getThreadMXBean();
     private long readersWorked;
+    /** For all work together, which new land has to wait for. */
+    private final Pace pace = new Pace();
+    /**
+     * For drawing changes alone. Somebody may be watching them, so they do not wait because of new land. New land waits
+     * longer instead, so all of it together keeps to its share.
+     */
+    private final Pace changePace = new Pace();
     private final CountDownLatch stop = new CountDownLatch(1);
     private boolean isRedrawnAll;
     private volatile boolean isRedrawWanted;
@@ -188,45 +198,65 @@ public final class MapWorker implements Runnable {
             this.lastLook = now;
             each("look at the saved files of", world -> world.look(now));
         }
-        // Every world grows from its middle outwards, so that none has to wait for another to be finished
+        WorldDrawing.Task next = next(now);
+        boolean isBusy = this.isServerBusy.getAsBoolean();
+        int percent = Math.clamp(this.share.getAsInt(), 1, isBusy ? SHARE_WHILE_BUSY : Integer.MAX_VALUE);
+        boolean isIdle = next == null || isBusy && !next.isChange();
+        long wait = isIdle ? 0 : (next.isChange() ? this.changePace : this.pace).left(System.nanoTime(), percent);
+        if (!isIdle && wait <= 0) {
+            draw(next, percent);
+            return;
+        }
+        long start = System.nanoTime();
+        long worked = this.clock.getCurrentThreadCpuTime();
+        show();
+        saveIfDue();
+        if (!isIdle) {
+            this.pace.add(start, this.clock.getCurrentThreadCpuTime() - worked, percent);
+        } else if (this.builder != null && now - this.lastDraw > KEEP_BUILDER) {
+            this.builder = null;
+            this.worlds.forEach(WorldDrawing::relax);
+        }
+        long due = Math.min(this.lastNotice + NOTICE_EVERY,
+                this.worlds.stream().mapToLong(WorldDrawing::newsDue).min().orElse(Long.MAX_VALUE));
+        if (!isIdle) {
+            due = Math.min(due, now + Math.ceilDiv(wait, NANOS));
+        }
+        if (isIdle || !next.isChange()) {
+            // Otherwise one is due already, and only has to wait for its turn
+            due = Math.min(due, this.worlds.stream().mapToLong(WorldDrawing::changeDue).min().orElse(Long.MAX_VALUE));
+        }
+        rest(Math.clamp(due - System.currentTimeMillis(), 1, NOTICE_EVERY));
+    }
+
+    /** Every world grows from its middle outwards, so that none has to wait for another to be finished. */
+    private @Nullable WorldDrawing.Task next(long now) {
         WorldDrawing.Task next = this.worlds.stream().map(world -> world.next(now)).filter(Objects::nonNull)
                 .min(Comparator.comparingDouble(WorldDrawing.Task::rank)).orElse(null);
         this.left = this.worlds.stream().mapToInt(WorldDrawing::left).sum();
         this.missed = this.worlds.stream().mapToInt(WorldDrawing::missed).sum();
-        boolean isBusy = this.isServerBusy.getAsBoolean();
-        if (next == null || isBusy && !next.isChange()) {
-            show();
-            if (this.worlds.stream().anyMatch(world -> world.isSaveDue(now))) {
-                saveAll();
-            }
-            if (this.builder != null && now - this.lastDraw > KEEP_BUILDER) {
-                this.builder = null;
-                this.worlds.forEach(WorldDrawing::relax);
-            }
-            long due = this.worlds.stream().mapToLong(WorldDrawing::nextDue).min().orElse(Long.MAX_VALUE);
-            rest(Math.clamp(Math.min(due, this.lastNotice + NOTICE_EVERY) - System.currentTimeMillis(), 1,
-                    NOTICE_EVERY));
-            return;
-        }
-        int percent = Math.clamp(this.share.getAsInt(), 1, isBusy ? SHARE_WHILE_BUSY : Integer.MAX_VALUE);
+        return next;
+    }
+
+    private void draw(@NotNull WorldDrawing.Task task, int percent) {
         long start = System.nanoTime();
         long worked = this.clock.getCurrentThreadCpuTime();
         if (this.builder == null) {
             this.builder = new PatchBuilder(this.shapes);
         }
-        if (next.world().draw(next, this.builder, () -> this.shapeFiles.noteNames(this.shapes),
+        if (task.world().draw(task, this.builder, () -> this.shapeFiles.noteNames(this.shapes),
                 percent > ONE_CORE)) {
             this.done++;
         }
-        show();
-        if (this.worlds.stream().anyMatch(world -> world.isSaveDue(now))) {
-            saveAll();
+        if (task.isChange()) {
+            this.changePace.add(start, this.clock.getCurrentThreadCpuTime() - worked, percent);
         }
+        show();
+        saveIfDue();
         this.lastDraw = System.currentTimeMillis();
         long byReaders = this.readers.worked();
-        long work = this.clock.getCurrentThreadCpuTime() - worked + byReaders - this.readersWorked;
+        this.pace.add(start, this.clock.getCurrentThreadCpuTime() - worked + byReaders - this.readersWorked, percent);
         this.readersWorked = byReaders;
-        rest(Math.max(0, work * ONE_CORE / percent - (System.nanoTime() - start)) / 1_000_000);
     }
 
     /** Ends early when the map is stopped. */
@@ -257,7 +287,11 @@ public final class MapWorker implements Runnable {
         each("show what is new in", world -> world.show(now, this.listener));
     }
 
-    private void saveAll() {
+    private void saveIfDue() {
+        long now = System.currentTimeMillis();
+        if (this.worlds.stream().noneMatch(world -> world.isSaveDue(now))) {
+            return;
+        }
         try {
             this.shapeFiles.save(this.shapes);
         } catch (IOException | RuntimeException ex) {

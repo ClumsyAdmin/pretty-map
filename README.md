@@ -98,6 +98,7 @@ The other columns come from each project's own documentation and files. Tell us 
 
 - One thread for all worlds looks at the loaded chunks in the server's memory, five times a second. So it finds every change, whoever made it: players, commands, water, fire or other plugins. It draws only what the change can be seen in, and open pages get only the difference. A new block shows up in less than a second.
 - The same thread looks every 5 seconds which chunks the server has saved again. That finds what was built while the map was off.
+- While drawing rests to keep to `core-percent`, all of that goes on. A change does not wait because of new land: new land waits longer instead.
 - On a server that keeps its chunks in another way than Paper 26.3, the map uses Bukkit's events and copies of chunks instead. Changes by commands and by some plugins then take longer to show up.
 - The main thread only looks up where players are, once a second and only while somebody has the map open.
 - It stops drawing while a tick takes more than 45 ms.

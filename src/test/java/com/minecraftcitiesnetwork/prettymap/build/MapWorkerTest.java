@@ -17,6 +17,7 @@ import java.util.Queue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -237,6 +238,37 @@ class MapWorkerTest {
             }
             Assertions.assertTrue(worker.hasEnded());
             Assertions.assertEquals(1, this.log.count("The map stopped updating."));
+        });
+    }
+
+    /** With a share of one percent, drawing rests for a hundred times as long as it works. */
+    @Test
+    void changesAreFoundAndShownWhileNewLandHasToWait() throws IOException, InterruptedException {
+        TestWorld.write(this.folder.resolve("region"), 100, "minecraft:stone", "minecraft:stone");
+        List<Long> asked = new CopyOnWriteArrayList<>();
+        Memory live = new Memory() {
+
+            @Override
+            public @NotNull Collection<ChunkPlace> changed() {
+                asked.add(System.nanoTime());
+                return super.changed();
+            }
+        };
+        MapWorld large = new MapWorld("one", "one", this.folder.resolve("region"), new MapArea(128, 128, 1000, 63),
+                WorldKind.LAND);
+        run(large, live, 1, worker -> {
+            Assertions.assertNotNull(this.changes.poll(20, TimeUnit.SECONDS), "the first drawing");
+            // The place that was just drawn has its rest first, which is up to four seconds
+            Thread.sleep(4500);
+            int done = worker.done();
+            Assertions.assertTrue(worker.left() > 20, "new land waits: " + worker.left() + " left");
+            asked.clear();
+            long start = System.nanoTime();
+            live.build(new ChunkPlace(7, 7), "minecraft:gold_block");
+            Assertions.assertNotNull(this.changes.poll(3, TimeUnit.SECONDS), "the change");
+            Thread.sleep(Math.max(0, 3000 - (System.nanoTime() - start) / 1_000_000));
+            Assertions.assertTrue(asked.size() >= 8, "asked " + asked.size() + " times in three seconds");
+            Assertions.assertTrue(worker.done() - done < 6, "drew " + (worker.done() - done) + " in three seconds");
         });
     }
 }
