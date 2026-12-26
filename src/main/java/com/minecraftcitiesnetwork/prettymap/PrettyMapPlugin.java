@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
@@ -33,12 +34,15 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 public final class PrettyMapPlugin extends JavaPlugin implements Listener {
 
     private static final long SECOND = 20;
     /** Above this many milliseconds per tick the server has better things to do; 50 is all it has. */
     private static final double BUSY = 45;
+    /** So many markers that were left out are named in the chat. */
+    private static final int MOST_PROBLEMS = 5;
 
     private final AtomicReference<PrettyMapSettings> settings = new AtomicReference<>();
     private volatile PrettyMap map;
@@ -107,7 +111,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
             // The server runs this after all plugins have started, so the worlds they make are there by then
             getServer().getScheduler().runTask(this, () -> {
                 addWorlds();
-                this.markers.readFiles();
+                this.markers.readFiles(problems -> { });
                 this.missing.forEach((place, wanted) -> getLogger().severe("There is no world named " + wanted.world()
                         + " yet. If that stays so, change it in settings.yml."));
             });
@@ -120,7 +124,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onWorldLoad(@NotNull WorldLoadEvent event) {
         addWorlds();
-        this.markers.readFiles();
+        this.markers.readFiles(problems -> { });
     }
 
     /** Puts the worlds of the settings on the map that are there now and are not on it yet. */
@@ -141,7 +145,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
                 getLogger().warning(wanted.world() + " stands in settings.yml more than once. Only the first counts.");
                 continue;
             }
-            LiveChunks live = WorldWatch.start(this, world, shown.area());
+            LiveChunks live = WorldWatch.start(this, world, shown);
             getServer().getScheduler().runTaskAsynchronously(this, () -> add(running, world, shown, place, live));
         }
     }
@@ -178,15 +182,29 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         return out;
     }
 
-    private @NotNull String reload() {
+    /** @param answer hears of the settings at once, and of the markers when they are read */
+    private void reload(@NotNull Consumer<String> answer) {
         try {
             this.settings.set(this.loader.load());
-            this.markers.readFiles();
-            return "Read the settings and markers again. Worlds, port and packs change with the next restart.";
         } catch (IOException ex) {
             getLogger().log(Level.WARNING, "Could not read settings.yml; keeping the old settings.", ex);
-            return "Could not read settings.yml, so the old settings stay. The server's log says why.";
+            answer.accept("Could not read settings.yml, so the old settings and markers stay. The server's log says why.");
+            return;
         }
+        answer.accept("Read the settings again. Worlds, port and packs change with the next restart.");
+        this.markers.readFiles(problems -> answer.accept(aboutMarkers(problems)));
+    }
+
+    private static @NotNull String aboutMarkers(@Nullable List<String> problems) {
+        if (problems == null) {
+            return "Could not read markers.yml or the icons, so the old ones stay. The server's log says why.";
+        }
+        if (problems.isEmpty()) {
+            return "Read the markers and icons again.";
+        }
+        return "Read the markers and icons again, but left out " + problems.size() + ":\n"
+                + String.join("\n", problems.subList(0, Math.min(problems.size(), MOST_PROBLEMS)))
+                + (problems.size() > MOST_PROBLEMS ? "\nThe server's log names the others." : "");
     }
 
     @Override

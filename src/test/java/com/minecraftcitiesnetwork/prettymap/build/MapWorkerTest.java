@@ -50,7 +50,7 @@ class MapWorkerTest {
             try {
                 body.run(worker);
             } finally {
-                thread.interrupt();
+                worker.stop();
                 thread.join();
             }
         }

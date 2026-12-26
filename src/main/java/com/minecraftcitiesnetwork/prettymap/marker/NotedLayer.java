@@ -70,11 +70,15 @@ final class NotedLayer implements MarkerLayer {
         return MapWorld.idOf(key.namespace(), key.value());
     }
 
-    private static @NotNull Place place(@NotNull String world, @NotNull String id) {
+    static @NotNull String checkId(@NotNull String id) {
         if (id.length() > LONGEST_ID) {
             throw new IllegalArgumentException("The id of a marker is longer than " + LONGEST_ID + " characters: " + id);
         }
-        return new Place(world, id);
+        return id;
+    }
+
+    private static @NotNull Place place(@NotNull String world, @NotNull String id) {
+        return new Place(world, checkId(id));
     }
 
     @Override

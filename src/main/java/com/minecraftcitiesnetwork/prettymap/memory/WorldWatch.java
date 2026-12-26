@@ -1,7 +1,10 @@
 package com.minecraftcitiesnetwork.prettymap.memory;
 
+import com.minecraftcitiesnetwork.prettymap.anvil.FreshSaves;
+import com.minecraftcitiesnetwork.prettymap.anvil.RegionFolder;
 import com.minecraftcitiesnetwork.prettymap.build.LiveChunks;
 import com.minecraftcitiesnetwork.prettymap.build.MapArea;
+import com.minecraftcitiesnetwork.prettymap.build.MapWorld;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.logging.Level;
@@ -22,12 +25,14 @@ public final class WorldWatch {
     }
 
     /** Main thread only. */
-    public static @NotNull LiveChunks start(@NotNull Plugin plugin, @NotNull World world, @NotNull MapArea area) {
+    public static @NotNull LiveChunks start(@NotNull Plugin plugin, @NotNull World world, @NotNull MapWorld shown) {
+        MapArea area = shown.area();
         Map<String, Map<String, String>> known = new HashMap<>();
         BlockNames names = new BlockNames(block -> known.computeIfAbsent(block, WorldWatch::defaults));
         if (!Boolean.getBoolean(API_ONLY)) {
             try {
-                MemoryWatch watch = new MemoryWatch(world, area, ServerSections.find(chunkClass()), names);
+                MemoryWatch watch = new MemoryWatch(world, area, ServerSections.find(chunkClass()), names,
+                        new FreshSaves(new RegionFolder(shown.regions())));
                 watch.start();
                 plugin.getServer().getPluginManager().registerEvents(watch, plugin);
                 return watch;

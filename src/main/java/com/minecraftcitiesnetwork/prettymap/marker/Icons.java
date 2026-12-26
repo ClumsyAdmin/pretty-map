@@ -34,8 +34,8 @@ public final class Icons {
         this.folder = folder;
     }
 
-    /** Reads the owner's folder again. Returns what is wrong with files that cannot be used. */
-    public @NotNull List<String> read() throws IOException {
+    /** Reads the owner's folder again. */
+    public @NotNull Reading read() throws IOException {
         Files.createDirectories(this.folder);
         Map<String, byte[]> found = new HashMap<>();
         List<String> problems = new ArrayList<>();
@@ -54,8 +54,7 @@ public final class Icons {
                 }
             }
         }
-        this.own = Map.copyOf(found);
-        return problems;
+        return new Reading(problems, () -> this.own = Map.copyOf(found));
     }
 
     /** Takes a picture from a plugin. Returns the name that markers use. */

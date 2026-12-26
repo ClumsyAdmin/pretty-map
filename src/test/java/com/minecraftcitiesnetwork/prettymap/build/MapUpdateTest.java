@@ -57,6 +57,8 @@ class MapUpdateTest {
     private int savedAt = 1000;
     private int steps;
     private long clock = LATER;
+    /** After reading so many more chunks, the drawing is told to stop. */
+    private int stopAfter = Integer.MAX_VALUE;
 
     private final class Memory implements LiveChunks {
 
@@ -67,13 +69,14 @@ class MapUpdateTest {
 
         @Override
         public @Nullable List<ChunkSection> blocks(@NotNull ChunkPlace chunk) {
+            MapUpdateTest.this.stopAfter--;
             return MapUpdateTest.this.world.at(chunk.x(), chunk.z());
         }
     }
 
     private @NotNull WorldDrawing open(@NotNull String name, @NotNull LiveChunks live) throws IOException {
         return new WorldDrawing(new MapWorld("test", "", this.folder.resolve("region"), new MapArea(0, 0, 250, 63),
-                WorldKind.LAND), this.folder.resolve(name), live, Logger.getLogger("test"));
+                WorldKind.LAND), this.folder.resolve(name), live, () -> this.stopAfter <= 0, Logger.getLogger("test"));
     }
 
     private void drawAll(@NotNull WorldDrawing map) throws IOException {
@@ -178,7 +181,49 @@ class MapUpdateTest {
         }
     }
 
+    @Test
+    void aStopInTheMiddleLosesNothing() throws IOException {
+        saveWorld();
+        WorldDrawing map = open("map", new Memory());
+        for (int round = 0; round < ROUNDS; round++) {
+            for (int left = this.random.nextInt(1, 4); left > 0; left--) {
+                this.world.change(this.random.nextInt(-300, 300), this.random.nextInt(-300, 300));
+            }
+            this.stopAfter = this.random.nextInt(1, 1500);
+            map.look(0);
+            map.notice(0);
+            for (WorldDrawing.Task task = map.next(LATER); task != null && this.stopAfter > 0; task = map.next(LATER)) {
+                map.draw(task, this.builder, () -> { });
+            }
+            map.save(0);
+            this.stopAfter = Integer.MAX_VALUE;
+            // The server saves its worlds after the map has stopped
+            saveWorld();
+            this.world.built();
+            map = open("map", new Memory());
+            if (round % EVERY == EVERY - 1 || round == ROUNDS - 1) {
+                drawAll(map);
+                map.show(this.clock += 100_000);
+                compareFiles(map, round);
+                map.save(0);
+                map = open("map", new Memory());
+            }
+        }
+    }
+
     private void compare(@NotNull WorldDrawing map, int round) throws IOException {
+        List<String> files = compareFiles(map, round);
+        Assertions.assertEquals(files, this.page.keySet().stream()
+                .map(key -> key.level() + "/" + key.x() + "_" + key.z() + ".gz").sorted().toList());
+        for (Map.Entry<PieceStore.Key, byte[]> file : this.page.entrySet()) {
+            PieceStore.Key key = file.getKey();
+            Assertions.assertArrayEquals(Pack.unzip(Files.readAllBytes(this.folder.resolve("map/" + key.level() + "/"
+                    + key.x() + "_" + key.z() + ".gz"))), file.getValue(), "the page's " + key);
+        }
+    }
+
+    /** Compares with a map that was drawn only now, and returns the names of its files. */
+    private @NotNull List<String> compareFiles(@NotNull WorldDrawing map, int round) throws IOException {
         String name = "fresh" + round;
         WorldDrawing fresh = open(name, new LiveChunks() {
 
@@ -202,13 +247,7 @@ class MapUpdateTest {
         }
         Assertions.assertArrayEquals(Pack.unzip(fresh.ground().tops()), Pack.unzip(map.ground().tops()));
         Assertions.assertEquals(withoutVersions(fresh), withoutVersions(map));
-        Assertions.assertEquals(files, this.page.keySet().stream()
-                .map(key -> key.level() + "/" + key.x() + "_" + key.z() + ".gz").sorted().toList());
-        for (Map.Entry<PieceStore.Key, byte[]> file : this.page.entrySet()) {
-            PieceStore.Key key = file.getKey();
-            Assertions.assertArrayEquals(Pack.unzip(Files.readAllBytes(this.folder.resolve("map/" + key.level() + "/"
-                    + key.x() + "_" + key.z() + ".gz"))), file.getValue(), "the page's " + key);
-        }
+        return files;
     }
 
     private static @NotNull String withoutVersions(@NotNull WorldDrawing map) throws IOException {

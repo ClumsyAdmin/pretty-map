@@ -42,6 +42,7 @@ import org.jetbrains.annotations.Nullable;
 /** The map while it runs: the thread that draws it, and the server that shows it. Needs no Minecraft server. */
 public final class PrettyMap implements AutoCloseable {
 
+    /** It takes a fraction of a second. This is for a disk that does not answer. */
     private static final long STOP_WITHIN = 20_000;
     /** Pages load the heights anew rather than hear of more changes than this. */
     private static final int MOST_TOPS = 1000;
@@ -231,10 +232,10 @@ public final class PrettyMap implements AutoCloseable {
 
     @Override
     public void close() {
+        this.worker.stop();
         this.worlds.values().forEach(shown -> shown.feed.closeAll());
         this.server.close();
         this.faces.close();
-        this.thread.interrupt();
         try {
             this.thread.join(STOP_WITHIN);
             if (this.thread.isAlive()) {

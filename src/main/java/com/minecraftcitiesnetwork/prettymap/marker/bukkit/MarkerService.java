@@ -6,6 +6,7 @@ import com.minecraftcitiesnetwork.prettymap.marker.Icons;
 import com.minecraftcitiesnetwork.prettymap.marker.MarkerBook;
 import com.minecraftcitiesnetwork.prettymap.marker.MarkerFile;
 import com.minecraftcitiesnetwork.prettymap.marker.MarkerNews;
+import com.minecraftcitiesnetwork.prettymap.marker.Reading;
 import com.minecraftcitiesnetwork.prettymap.web.LiveFeed;
 import com.minecraftcitiesnetwork.prettymap.web.MapServer;
 import java.io.IOException;
@@ -16,8 +17,10 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import net.kyori.adventure.key.Key;
 import org.bukkit.World;
 import org.bukkit.event.EventHandler;
@@ -41,6 +44,7 @@ public final class MarkerService implements PrettyMapApi, MapServer.Extras, List
     /** Compares and sends, and reads the owner's file, so that the server never waits for that. */
     private final ScheduledExecutorService thread = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().name("PrettyMap markers").daemon().factory());
+    private volatile boolean isClosed;
 
     public MarkerService(@NotNull Plugin plugin) {
         this.plugin = plugin;
@@ -55,22 +59,50 @@ public final class MarkerService implements PrettyMapApi, MapServer.Extras, List
         this.thread.scheduleWithFixedDelay(this.news, 1, 1, TimeUnit.SECONDS);
     }
 
-    /** Reads markers.yml and the folder with icons again. Main thread only, but the work is done elsewhere. */
-    public void readFiles() {
+    /**
+     * Reads markers.yml and the folder with icons again. Main thread only, but the work is done elsewhere, one reading
+     * after the other.
+     *
+     * @param whenRead hears on the main thread what was left out, or null when nothing could be read and all stays as it
+     *                 was. Nobody hears anything once the plugin is disabled
+     */
+    public void readFiles(@NotNull Consumer<@Nullable List<String>> whenRead) {
         Map<String, Key> worlds = new HashMap<>();
         for (World world : this.plugin.getServer().getWorlds()) {
             worlds.put(world.getName(), world.key());
             worlds.put(world.key().asString(), world.key());
         }
         this.thread.execute(() -> {
+            List<String> problems = null;
+            Runnable show = () -> { };
             try {
-                List<String> problems = this.icons.read();
-                problems.addAll(this.file.read(worlds::get));
-                problems.forEach(problem -> this.plugin.getLogger().warning("Left out of the map: " + problem));
-            } catch (IOException ex) {
-                this.plugin.getLogger().log(Level.WARNING, "Could not read markers.yml or the icons.", ex);
+                Reading pictures = this.icons.read();
+                Reading markers = this.file.read(worlds::get);
+                problems = Stream.of(pictures, markers).flatMap(one -> one.problems().stream()).toList();
+                show = () -> {
+                    pictures.show().run();
+                    markers.show().run();
+                };
+            } catch (IOException | RuntimeException ex) {
+                if (!this.isClosed) {
+                    this.plugin.getLogger().log(Level.WARNING, "Could not read markers.yml or the icons.", ex);
+                }
             }
+            finish(problems, show, whenRead);
         });
+    }
+
+    /** Does nothing any more once this is closed. */
+    private synchronized void finish(@Nullable List<String> problems, @NotNull Runnable show,
+                                     @NotNull Consumer<@Nullable List<String>> whenRead) {
+        if (this.isClosed || !this.plugin.isEnabled()) {
+            return;
+        }
+        show.run();
+        if (problems != null) {
+            problems.forEach(problem -> this.plugin.getLogger().warning("Left out of the map: " + problem));
+        }
+        this.plugin.getServer().getScheduler().runTask(this.plugin, () -> whenRead.accept(problems));
     }
 
     /** From now on the pages of this world hear about its markers. */
@@ -117,7 +149,8 @@ public final class MarkerService implements PrettyMapApi, MapServer.Extras, List
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
+        this.isClosed = true;
         this.thread.shutdownNow();
     }
 }

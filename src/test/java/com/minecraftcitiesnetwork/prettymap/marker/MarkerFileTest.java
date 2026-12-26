@@ -24,7 +24,10 @@ class MarkerFileTest {
     private final MarkerBook book = new MarkerBook();
 
     private @NotNull List<String> read() throws IOException {
-        return new MarkerFile(this.folder, this.book).read(Map.of("world", Key.key("overworld"))::get);
+        Reading reading = new MarkerFile(this.folder, this.book).read(Map.of("world", Key.key("overworld"))::get);
+        Assertions.assertNull(this.book.takeNotes(), "nothing shows before all is read");
+        reading.show().run();
+        return reading.problems();
     }
 
     private @NotNull Map<String, Marker> markers() {
@@ -66,8 +69,9 @@ class MarkerFileTest {
                       short: {world: world, point: [1, 2]}
                       nothing: {world: world}
                       grey: {world: world, point: [1, 2, 3], colour: grey}
-                """);
-        Assertions.assertEquals(4, read().size());
+                      %s: {world: world, point: [1, 2, 3]}
+                """.formatted("x".repeat(200)));
+        Assertions.assertEquals(5, read().size());
         Map<String, Marker> markers = markers();
         Assertions.assertEquals(Set.of("good", "land"), markers.keySet());
         Assertions.assertInstanceOf(Shape.Ground.class, markers.get("land").shape());
