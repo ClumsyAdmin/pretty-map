@@ -1,0 +1,209 @@
+package com.minecraftcitiesnetwork.prettymap.anvil;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Takes the blocks out of saved chunks and steps over everything else, which is most of it. For one thread at a time, as
+ * it remembers names from chunk to chunk.
+ */
+final class ChunkNbt {
+
+    private static final int BYTE_ARRAY = 7;
+    private static final int STRING = 8;
+    private static final int LIST = 9;
+    private static final int COMPOUND = 10;
+    private static final int INT_ARRAY = 11;
+    private static final int LONG_ARRAY = 12;
+
+    private final KnownTexts names = new KnownTexts();
+    private final KnownTexts states = new KnownTexts();
+    private ByteBuffer in = ByteBuffer.allocate(0);
+
+    /** @param nbt starts with a chunk; what comes after it does not matter */
+    @NotNull List<ChunkSection> sections(@NotNull ByteBuffer nbt) {
+        this.in = nbt;
+        this.in.get();
+        string();
+        List<ChunkSection> sections = new ArrayList<>();
+        for (int type = this.in.get(); type != 0; type = this.in.get()) {
+            if (string().equals("sections") && type == LIST) {
+                int kind = this.in.get();
+                for (int left = this.in.getInt(); left > 0; left--) {
+                    ChunkSection section = kind == COMPOUND ? section() : null;
+                    if (section != null) {
+                        sections.add(section);
+                    }
+                }
+            } else {
+                skip(type);
+            }
+        }
+        return sections;
+    }
+
+    private @Nullable ChunkSection section() {
+        int y = 0;
+        Blocks blocks = null;
+        for (int type = this.in.get(); type != 0; type = this.in.get()) {
+            switch (string()) {
+                case "Y" -> y = ((Number) value(type)).intValue();
+                case "block_states" -> blocks = blocks(type);
+                default -> skip(type);
+            }
+        }
+        return blocks == null || blocks.kinds.length == 0 ? null : new ChunkSection(y, blocks.kinds, blocks.data);
+    }
+
+    private record Blocks(@NotNull String @NotNull [] kinds, long @Nullable [] data) {
+    }
+
+    private @Nullable Blocks blocks(int type) {
+        // A section of one kind of block may be saved as the bare list of its kinds.
+        if (type == LIST) {
+            return new Blocks(kinds(), null);
+        }
+        if (type != COMPOUND) {
+            skip(type);
+            return null;
+        }
+        String[] kinds = new String[0];
+        long[] data = null;
+        for (int kind = this.in.get(); kind != 0; kind = this.in.get()) {
+            String name = string();
+            if (name.equals("palette") && kind == LIST) {
+                kinds = kinds();
+            } else if (name.equals("data") && kind == LONG_ARRAY) {
+                data = (long[]) value(kind);
+            } else {
+                skip(kind);
+            }
+        }
+        return new Blocks(kinds, data);
+    }
+
+    private @NotNull String @NotNull [] kinds() {
+        int type = this.in.get();
+        String[] kinds = new String[Math.max(0, this.in.getInt())];
+        for (int i = 0; i < kinds.length; i++) {
+            int from = this.in.position();
+            skip(type);
+            kinds[i] = this.states.get(this.in.array(), from, this.in.position(), (start, end) -> {
+                this.in.position(start);
+                String name = stateName(value(type));
+                this.in.position(end);
+                return name;
+            });
+        }
+        return kinds;
+    }
+
+    /** The block's name with its properties in alphabetical order, as {@code name[a=1,b=2]}. */
+    private static @NotNull String stateName(@Nullable Object kind) {
+        if (!(kind instanceof Map<?, ?> map)) {
+            return String.valueOf(kind);
+        }
+        Object name = first(map, "Name", "id", "");
+        Object properties = first(map, "Properties", "properties", "Properties");
+        if (!(properties instanceof Map<?, ?> values) || values.isEmpty()) {
+            return String.valueOf(name);
+        }
+        StringBuilder out = new StringBuilder(String.valueOf(name)).append('[');
+        new TreeMap<>(values).forEach((key, value) -> out.append(key).append('=').append(value).append(','));
+        out.setCharAt(out.length() - 1, ']');
+        return out.toString();
+    }
+
+    private static @Nullable Object first(@NotNull Map<?, ?> map, @NotNull String... keys) {
+        for (String key : keys) {
+            if (map.get(key) != null) {
+                return map.get(key);
+            }
+        }
+        return null;
+    }
+
+    private @NotNull Object value(int type) {
+        return switch (type) {
+            case 1 -> this.in.get();
+            case 2 -> this.in.getShort();
+            case 3 -> this.in.getInt();
+            case 4 -> this.in.getLong();
+            case 5 -> this.in.getFloat();
+            case 6 -> this.in.getDouble();
+            case STRING -> string();
+            case LIST -> {
+                int kind = this.in.get();
+                int count = this.in.getInt();
+                List<Object> list = new ArrayList<>(Math.max(0, Math.min(count, 4096)));
+                for (int i = 0; i < count; i++) {
+                    list.add(value(kind));
+                }
+                yield list;
+            }
+            case COMPOUND -> {
+                Map<String, Object> map = new LinkedHashMap<>();
+                for (int kind = this.in.get(); kind != 0; kind = this.in.get()) {
+                    String name = string();
+                    map.put(name, value(kind));
+                }
+                yield map;
+            }
+            case LONG_ARRAY -> {
+                long[] longs = new long[this.in.getInt()];
+                this.in.asLongBuffer().get(longs);
+                move(longs.length * 8);
+                yield longs;
+            }
+            default -> {
+                skip(type);
+                yield "";
+            }
+        };
+    }
+
+    private void skip(int type) {
+        switch (type) {
+            case 1 -> move(1);
+            case 2 -> move(2);
+            case 3, 5 -> move(4);
+            case 4, 6 -> move(8);
+            case BYTE_ARRAY -> move(this.in.getInt());
+            case STRING -> move(this.in.getShort() & 0xffff);
+            case INT_ARRAY -> move(this.in.getInt() * 4);
+            case LONG_ARRAY -> move(this.in.getInt() * 8);
+            case LIST -> {
+                int kind = this.in.get();
+                for (int left = this.in.getInt(); left > 0; left--) {
+                    skip(kind);
+                }
+            }
+            case COMPOUND -> {
+                for (int kind = this.in.get(); kind != 0; kind = this.in.get()) {
+                    move(this.in.getShort() & 0xffff);
+                    skip(kind);
+                }
+            }
+            default -> throw new IllegalArgumentException("Unknown kind of data in a chunk: " + type);
+        }
+    }
+
+    private void move(int bytes) {
+        this.in.position(this.in.position() + bytes);
+    }
+
+    private @NotNull String string() {
+        int length = this.in.getShort() & 0xffff;
+        int from = this.in.position();
+        move(length);
+        return this.names.get(this.in.array(), from, from + length,
+                (start, end) -> new String(this.in.array(), start, end - start, StandardCharsets.UTF_8));
+    }
+}

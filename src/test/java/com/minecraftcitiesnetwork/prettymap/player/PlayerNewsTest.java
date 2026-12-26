@@ -1,0 +1,86 @@
+package com.minecraftcitiesnetwork.prettymap.player;
+
+import com.minecraftcitiesnetwork.prettymap.web.FeedPage;
+import com.minecraftcitiesnetwork.prettymap.web.LiveFeed;
+import java.util.List;
+import java.util.UUID;
+import org.jetbrains.annotations.NotNull;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class PlayerNewsTest {
+
+    private static final UUID A = new UUID(0, 1);
+    private static final UUID B = new UUID(0, 2);
+
+    private final LiveFeed feed = new LiveFeed();
+    private final PlayerNews news = new PlayerNews(this.feed);
+    private final FeedPage page = new FeedPage(this.feed);
+
+    private static @NotNull Spot spot(@NotNull UUID id, double x) {
+        return Spot.of(id, id.equals(A) ? "Ann" : "Ben", "", x, 64, -3.25, -90);
+    }
+
+    private static @NotNull String entry(@NotNull UUID id, int x) {
+        return "[\"" + id + "\",\"" + (id.equals(A) ? "Ann" : "Ben") + "\"," + x + ",640,-32,270,\"\"]";
+    }
+
+    @BeforeEach
+    void open() {
+        this.page.heard();
+    }
+
+    @Test
+    void onlyThoseWhoMovedAreSentAgain() {
+        this.news.tell(List.of(spot(A, 1), spot(B, 2)));
+        Assertions.assertEquals(List.of("players [" + entry(A, 10) + "," + entry(B, 20) + "]"), this.page.heard());
+        this.news.tell(List.of(spot(A, 1), spot(B, 2.5)));
+        Assertions.assertEquals(List.of("moved [1,25,640,-32,270]"), this.page.heard());
+        this.news.tell(List.of(spot(A, 1), spot(B, 2.5)));
+        Assertions.assertEquals(List.of(), this.page.heard());
+    }
+
+    @Test
+    void aFaceIsToldWhenItIsThere() {
+        this.news.tell(List.of(Spot.of(A, "Ann", "", 1, 64, 0, 0)));
+        this.page.heard();
+        this.news.tell(List.of(Spot.of(A, "Ann", "0a1b", 1, 64, 0, 0)));
+        Assertions.assertEquals(List.of("players [[\"" + A + "\",\"Ann\",10,640,0,0,\"0a1b\"]]"), this.page.heard());
+        this.news.tell(List.of(Spot.of(A, "Ann", "0a1b", 2, 64, 0, 0)));
+        Assertions.assertEquals(List.of("moved [0,20,640,0,0]"), this.page.heard());
+    }
+
+    @Test
+    void withoutFacesNoneAreTold() {
+        this.news.tell(List.of(Spot.of(A, "Ann", null, 1, 64, 0, 0)));
+        Assertions.assertEquals(List.of("players [[\"" + A + "\",\"Ann\",10,640,0,0]]"), this.page.heard());
+    }
+
+    @Test
+    void whoComesOrLeavesIsTold() {
+        this.news.tell(List.of(spot(A, 1), spot(B, 2)));
+        this.page.heard();
+        this.news.tell(List.of(spot(B, 2)));
+        Assertions.assertEquals(List.of("players [" + entry(B, 20) + "]"), this.page.heard());
+        this.news.tell(List.of());
+        Assertions.assertEquals(List.of("players []"), this.page.heard());
+    }
+
+    @Test
+    void aNewPageHearsWhereEverybodyIsNow() {
+        this.news.tell(List.of(spot(A, 1)));
+        this.news.tell(List.of(spot(A, 7)));
+        Assertions.assertEquals(List.of("players [" + entry(A, 70) + "]"), new FeedPage(this.feed).heard());
+    }
+
+    @Test
+    void oldPlacesAreForgottenWhenNobodyLooked() {
+        this.news.tell(List.of(spot(A, 1)));
+        this.news.forget();
+        FeedPage late = new FeedPage(this.feed);
+        Assertions.assertEquals(List.of("players []"), late.heard());
+        this.news.tell(List.of(spot(A, 1)));
+        Assertions.assertEquals(List.of("players [" + entry(A, 10) + "]"), late.heard());
+    }
+}

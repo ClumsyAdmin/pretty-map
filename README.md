@@ -1,11 +1,11 @@
-# LiveMap
+# PrettyMap
 
 A 3D web map of a Minecraft world, for Paper. One jar, no database and no other program.
 
 ## Install
 
 1. Put the jar into `plugins/` and start the server once.
-2. Open `plugins/LiveMap/settings.yml`. Set the worlds with their middle and radius, and set `accept-mojang-download` to `true`. The map needs Minecraft's textures. They belong to Mojang and are not in this plugin, so your server downloads its own copy.
+2. Open `plugins/PrettyMap/settings.yml`. Set the worlds with their middle and radius, and set `accept-mojang-download` to `true`. The map needs Minecraft's textures. They belong to Mojang and are not in this plugin, so your server downloads its own copy.
 3. Restart the server. The map is on port 8110 and fills up from the middle outwards.
 4. Put your web server with https in front of it. Safari runs the map several times slower without https.
 
@@ -27,12 +27,12 @@ Plugins can put points, lines and areas on the map, and `markers.yml` takes your
 
 ## Add-ons for other plugins
 
-Each is a small jar of its own that goes into `plugins/` next to LiveMap. LiveMap does not need them. They have no settings, and each layer has its switch under Layers on the page.
+Each is a small jar of its own that goes into `plugins/` next to PrettyMap. PrettyMap does not need them. They have no settings, and each layer has its switch under Layers on the page.
 
 | Jar | Needs | Layers |
 | --- | --- | --- |
-| `livemap-realty` | Realty, WorldGuard | Plots for sale and plots for rent, both off at first. They say the price, never whose the plot is. With `listing` in its `config.yml` each links to its page on your website |
-| `livemap-directions` | Directions, WorldGuard | Stations, bus stops, and train lines, which are off at first and go straight from station to station |
+| `prettymap-realty` | Realty, WorldGuard | Plots for sale and plots for rent, both off at first. They say the price, never whose the plot is. With `listing` in its `config.yml` each links to its page on your website |
+| `prettymap-directions` | Directions, WorldGuard | Stations, bus stops, and train lines, which are off at first and go straight from station to station |
 
 A plot's new price or tenant shows within about a second. Every hour all plots are read again.
 
@@ -40,19 +40,19 @@ A plot's new price or tenant shows within about a second. Every hour all plots a
 
 | Command | What it does | Permission |
 | --- | --- | --- |
-| `/livemap status` | Says how much is left to draw and how many pages are open | `livemap.admin` |
-| `/livemap redraw` | Draws everything again; the old map stays on show | `livemap.admin` |
-| `/livemap reload` | Reads the title, the drawing speed, `markers.yml` and the icons again; everything else needs a restart | `livemap.admin` |
-| `/livemap hide` | Takes you off the map, also after a restart | `livemap.hide` |
-| `/livemap show` | Brings you back | `livemap.hide` |
+| `/prettymap status` | Says how much is left to draw and how many pages are open | `prettymap.admin` |
+| `/prettymap redraw` | Draws everything again; the old map stays on show | `prettymap.admin` |
+| `/prettymap reload` | Reads the title, the drawing speed, `markers.yml` and the icons again; everything else needs a restart | `prettymap.admin` |
+| `/prettymap hide` | Takes you off the map, also after a restart | `prettymap.hide` |
+| `/prettymap show` | Brings you back | `prettymap.hide` |
 
-Operators have `livemap.admin`, everybody has `livemap.hide`.
+Operators have `prettymap.admin`, everybody has `prettymap.hide`.
 
 ## Players
 
-Players are on the map of the world they are in, with their name and face. Spectators, invisible players, players hidden by a vanish plugin and those who used `/livemap hide` are not. `show-players: false` leaves everybody out.
+Players are on the map of the world they are in, with their name and face. Spectators, invisible players, players hidden by a vanish plugin and those who used `/prettymap hide` are not. `show-players: false` leaves everybody out.
 
-For the faces your server gets the skins of players on the map from `textures.minecraft.net`, once for each skin, and keeps the 8 x 8 dots of the face in `plugins/LiveMap/faces/`. The browsers of visitors only ever ask your server. `player-faces: false` turns this off.
+For the faces your server gets the skins of players on the map from `textures.minecraft.net`, once for each skin, and keeps the 8 x 8 dots of the face in `plugins/PrettyMap/faces/`. The browsers of visitors only ever ask your server. `player-faces: false` turns this off.
 
 ## How it works
 

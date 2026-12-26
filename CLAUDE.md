@@ -1,8 +1,8 @@
-# LiveMap
+# PrettyMap
 
-Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.livemap`.
+Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prettymap`.
 
-- `./gradlew build` builds, tests and checks the style. The jar is `build/libs/livemap-<version>.jar`.
+- `./gradlew build` builds, tests and checks the style. The jar is `build/libs/prettymap-<version>.jar`.
 - `anvil` reads region files, `city` finds out what can be seen, `shape` reads models and textures, `store` writes the
   files, `build` is the thread that keeps them up to date, `skin` gets the faces of players, `web` serves it all. The
   page is in `src/main/resources/web`.
@@ -10,14 +10,14 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.livem
 - `api` is what other plugins use: change it only so that they keep working. `marker` keeps what they add and tells pages
   the difference. On the page `web/marker-book.js` follows that, and loads `web/markers.js` once there are markers.
 - `memory` finds out what is built. `ServerSections` is the only class that knows the insides of the server; without it
-  `EventWatch` does the same with Bukkit alone. `-Dlivemap.api-only=true` forces that.
+  `EventWatch` does the same with Bukkit alone. `-Dprettymap.api-only=true` forces that.
 - An update must give the same bytes as a full drawing: `PatchUpdateTest` and `MapUpdateTest` compare them after random
-  changes. `-Dlivemap.changes`, `-Dlivemap.rounds` and `-Dlivemap.seed` make them longer or different.
+  changes. `-Dprettymap.changes`, `-Dprettymap.rounds` and `-Dprettymap.seed` make them longer or different.
 - Browsers keep each version of a file for good, so a version must never be used for other content.
-- Only `LiveMapPlugin`, `Worlds`, `player`, `command`, `api`, `memory` and `marker.bukkit` may use Bukkit. Everything else runs and
+- Only `PrettyMapPlugin`, `Worlds`, `player`, `command`, `api`, `memory` and `marker.bukkit` may use Bukkit. Everything else runs and
   tests without a server.
-- `KnownCityTest` and `KnownShapesTest` compare with a map made by other means. They run only when `LIVEMAP_KNOWN` and
-  `LIVEMAP_WORLD` name its folders.
+- `KnownCityTest` and `KnownShapesTest` compare with a map made by other means. They run only when `PRETTYMAP_KNOWN` and
+  `PRETTYMAP_WORLD` name its folders.
 - Kinds of block keep their numbers for good (`blocks.txt`): pieces on disk use them. Raise `ChunkLedger.FORMAT` when
   the format of pieces changes.
 - `docs/map-format.md` describes every file of the map. Change it together with `PieceWriter` and `web/piece.js`.
@@ -34,11 +34,11 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.livem
 - `panel.js` opens and closes the one panel of the page: search, players, worlds, layers, or the marker that was clicked. A new
   part is a button and an element in `index.html`; nothing opens anywhere else. Whoever takes a click on the map calls
   `preventDefault()` on its `pointerup`, or the panel closes.
-- `modules/*` are jars of their own that show things of other plugins. They use `api` and nothing else of LiveMap, and
-  LiveMap knows nothing of them. Ask other plugins only for what is shown: Realty's lists look up the names of all owners.
+- `modules/*` are jars of their own that show things of other plugins. They use `api` and nothing else of PrettyMap, and
+  PrettyMap knows nothing of them. Ask other plugins only for what is shown: Realty's lists look up the names of all owners.
 - `search.js` finds things, and `markers.js` shows what was found, also when its layer is off. `travel.js` glides the camera
   to a place; whatever moves the camera otherwise has to stop it.
 - `marker-shapes.js` makes areas only once their layer is shown, as a layer can hold thousands.
 - `RegionFolder` and `ChunkNbt` use their buffers again for the next chunk, so nothing may keep a part of them.
-- `DrawingSpeed` times each step of drawing. It runs only when `LIVEMAP_SPEED` is set as well.
+- `DrawingSpeed` times each step of drawing. It runs only when `PRETTYMAP_SPEED` is set as well.
 - Never commit textures, models or worlds.

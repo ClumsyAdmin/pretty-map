@@ -1,4 +1,4 @@
-# Markers of your own, for which no plugin is needed. /livemap reload reads this file again, and open pages follow.
+# Markers of your own, for which no plugin is needed. /prettymap reload reads this file again, and open pages follow.
 #
 # A layer is what people switch on and off on the page. This example has one of each kind of marker:
 #

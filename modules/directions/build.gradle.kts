@@ -1,3 +1,3 @@
 plugins {
-    id("livemap-module")
+    id("prettymap-module")
 }

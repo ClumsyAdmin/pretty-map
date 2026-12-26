@@ -1,0 +1,123 @@
+package com.minecraftcitiesnetwork.prettymap.marker.bukkit;
+
+import com.minecraftcitiesnetwork.prettymap.api.PrettyMapApi;
+import com.minecraftcitiesnetwork.prettymap.api.MarkerLayer;
+import com.minecraftcitiesnetwork.prettymap.marker.Icons;
+import com.minecraftcitiesnetwork.prettymap.marker.MarkerBook;
+import com.minecraftcitiesnetwork.prettymap.marker.MarkerFile;
+import com.minecraftcitiesnetwork.prettymap.marker.MarkerNews;
+import com.minecraftcitiesnetwork.prettymap.web.LiveFeed;
+import com.minecraftcitiesnetwork.prettymap.web.MapServer;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.regex.Pattern;
+import net.kyori.adventure.key.Key;
+import org.bukkit.World;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.server.PluginDisableEvent;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.ServicePriority;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+/** Keeps the markers of all plugins and of the owner's file, whether or not the map itself is running. */
+public final class MarkerService implements PrettyMapApi, MapServer.Extras, Listener, AutoCloseable {
+
+    private static final Pattern ID = Pattern.compile("[a-z0-9_.-]{1,64}");
+
+    private final Plugin plugin;
+    private final MarkerBook book = new MarkerBook();
+    private final MarkerNews news;
+    private final Icons icons;
+    private final MarkerFile file;
+    /** Compares and sends, and reads the owner's file, so that the server never waits for that. */
+    private final ScheduledExecutorService thread = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().name("PrettyMap markers").daemon().factory());
+
+    public MarkerService(@NotNull Plugin plugin) {
+        this.plugin = plugin;
+        this.news = new MarkerNews(this.book, plugin.getLogger());
+        this.icons = new Icons(plugin.getDataFolder().toPath().resolve("icons"));
+        this.file = new MarkerFile(plugin.getDataFolder().toPath(), this.book);
+    }
+
+    public void start() {
+        this.plugin.getServer().getServicesManager().register(PrettyMapApi.class, this, this.plugin, ServicePriority.Normal);
+        this.plugin.getServer().getPluginManager().registerEvents(this, this.plugin);
+        this.thread.scheduleWithFixedDelay(this.news, 1, 1, TimeUnit.SECONDS);
+    }
+
+    /** Reads markers.yml and the folder with icons again. Main thread only, but the work is done elsewhere. */
+    public void readFiles() {
+        Map<String, Key> worlds = new HashMap<>();
+        for (World world : this.plugin.getServer().getWorlds()) {
+            worlds.put(world.getName(), world.key());
+            worlds.put(world.key().asString(), world.key());
+        }
+        this.thread.execute(() -> {
+            try {
+                List<String> problems = this.icons.read();
+                problems.addAll(this.file.read(worlds::get));
+                problems.forEach(problem -> this.plugin.getLogger().warning("Left out of the map: " + problem));
+            } catch (IOException ex) {
+                this.plugin.getLogger().log(Level.WARNING, "Could not read markers.yml or the icons.", ex);
+            }
+        });
+    }
+
+    /** From now on the pages of this world hear about its markers. */
+    public void open(@NotNull String worldId, @NotNull LiveFeed feed) {
+        this.news.open(worldId, feed);
+    }
+
+    private static @NotNull String nameOf(@NotNull Plugin owner) {
+        return owner.getName().toLowerCase(Locale.ROOT);
+    }
+
+    @Override
+    public @NotNull MarkerLayer layer(@NotNull Plugin owner, @NotNull String id, @NotNull String name) {
+        if (!ID.matcher(id).matches()) {
+            throw new IllegalArgumentException("The id of a layer has up to 64 lowercase letters, digits, dots, dashes"
+                    + " and underscores: " + id);
+        }
+        if (!owner.isEnabled()) {
+            throw new IllegalStateException(owner.getName() + " is not enabled, so nobody would remove its layer");
+        }
+        return this.book.layer(nameOf(owner) + ":" + id, name);
+    }
+
+    @Override
+    public @NotNull String addIcon(@NotNull Plugin owner, @NotNull String name, byte @NotNull [] png) {
+        return this.icons.add(nameOf(owner), name, png);
+    }
+
+    @EventHandler
+    public void onPluginDisable(@NotNull PluginDisableEvent event) {
+        String owner = nameOf(event.getPlugin());
+        this.book.deleteLayers(id -> id.startsWith(owner + ":"));
+        this.icons.removeAllOf(owner);
+    }
+
+    @Override
+    public byte @NotNull [] markers(@NotNull String worldId) throws IOException {
+        return this.news.all(worldId);
+    }
+
+    @Override
+    public byte @Nullable [] icon(@NotNull String name) {
+        return this.icons.get(name);
+    }
+
+    @Override
+    public void close() {
+        this.thread.shutdownNow();
+    }
+}

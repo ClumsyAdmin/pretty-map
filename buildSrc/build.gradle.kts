@@ -8,7 +8,7 @@ repositories {
 }
 
 dependencies {
-    // Puts Shadow on every build script's classpath, so livemap-shared-relocation can configure
+    // Puts Shadow on every build script's classpath, so prettymap-shared-relocation can configure
     // shadowJar. Projects therefore apply com.gradleup.shadow without a version: Gradle rejects a
     // versioned request for a plugin that is already on the classpath.
     implementation(libs.shadow.gradle.plugin)
