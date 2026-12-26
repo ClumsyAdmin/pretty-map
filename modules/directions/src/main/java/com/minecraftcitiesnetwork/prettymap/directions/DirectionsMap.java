@@ -18,7 +18,7 @@ import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/** The stops and train lines of Directions on the map, from {@link #start} until {@link #close}. */
+/** The stops of Directions on the map, from {@link #start} until {@link #close}. */
 final class DirectionsMap implements AutoCloseable {
 
     /** Directions does not tell when its files are read again, so they are looked at once a minute. */

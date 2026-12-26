@@ -7,14 +7,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 /**
  * The lines in the files of Directions, which has no other way to ask for them. They are only read, so Bukkit's own
@@ -22,12 +20,10 @@ import org.jetbrains.annotations.Nullable;
  */
 record Network(@NotNull List<Line> lines) {
 
-    private static final int GREY = 0x495057;
-
     /**
      * @param kind such as {@code bus} or {@code train}
      */
-    record Line(@NotNull String id, @NotNull String kind, @NotNull String name, int colour, @NotNull List<Stop> stops) {
+    record Line(@NotNull String id, @NotNull String kind, @NotNull String name, @NotNull List<Stop> stops) {
     }
 
     /** @param regionId the WorldGuard region it is in */
@@ -40,10 +36,10 @@ record Network(@NotNull List<Line> lines) {
                 : new YamlConfiguration();
         List<Line> lines = new ArrayList<>();
         for (String id : all == null ? List.<String>of() : all.getKeys(false)) {
-            Component name = name(names, "line-display-names", id);
+            String name = plain(name(names, "line-display-names", id));
             List<Stop> stops = all.getStringList(id + ".stops").stream()
                     .map(stop -> new Stop(stop, plain(name(names, "stop-display-names", stop)))).toList();
-            lines.add(new Line(id, all.getString(id + ".type", "").toLowerCase(Locale.ROOT), plain(name), colour(name), stops));
+            lines.add(new Line(id, all.getString(id + ".type", "").toLowerCase(Locale.ROOT), name, stops));
         }
         return new Network(lines);
     }
@@ -60,23 +56,5 @@ record Network(@NotNull List<Line> lines) {
 
     private static @NotNull String plain(@NotNull Component name) {
         return PlainTextComponentSerializer.plainText().serialize(name).strip();
-    }
-
-    private static int colour(@NotNull Component name) {
-        TextColor found = firstColour(name);
-        return found == null ? GREY : found.value();
-    }
-
-    private static @Nullable TextColor firstColour(@NotNull Component text) {
-        if (text.color() != null) {
-            return text.color();
-        }
-        for (Component part : text.children()) {
-            TextColor found = firstColour(part);
-            if (found != null) {
-                return found;
-            }
-        }
-        return null;
     }
 }

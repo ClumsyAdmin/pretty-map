@@ -20,7 +20,7 @@ class NetworkTest {
     }
 
     @Test
-    void linesHaveTheirNamesColoursAndStops() throws IOException, InvalidConfigurationException {
+    void linesHaveTheirNamesAndStops() throws IOException, InvalidConfigurationException {
         write("""
                 transfer-penalty: 50
                 lines:
@@ -37,7 +37,7 @@ class NetworkTest {
                   a: <bold>Old Town</bold>
                 """);
         List<Network.Line> lines = Network.read(this.folder).lines();
-        Assertions.assertEquals(new Network.Line("harbour", "train", "Harbour Line", 0xFFE22B,
+        Assertions.assertEquals(new Network.Line("harbour", "train", "Harbour Line",
                 List.of(new Network.Stop("a", "Old Town"), new Network.Stop("b", "b"))), lines.getFirst());
         Assertions.assertEquals("plain", lines.get(1).name());
     }

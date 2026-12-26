@@ -39,7 +39,7 @@ Players on the map and everything about other plugins are modules: small jars th
 | --- | --- | --- |
 | `prettymap-players` | | Players with their names and faces, the list of players, and `/prettymap hide` and `show` |
 | `prettymap-realty` | Realty, WorldGuard | Plots for sale and plots for rent, both off at first. They say the price, never whose the plot is. With `listing` in its `config.yml` each links to its page on your website |
-| `prettymap-directions` | Directions, WorldGuard | Stations, bus stops, and train lines, which are off at first and go straight from station to station |
+| `prettymap-directions` | Directions, WorldGuard | Stations and bus stops, with the lines that stop there. Draw the lines themselves in `markers.yml` |
 | `prettymap-chunkyborder` | Chunky, ChunkyBorder | The border of each world. Its name, colour, width and whether it is shown at first come from `map-options` in ChunkyBorder's `config.yml`. The map ends at the border, unless `show-beyond` in the module's `config.yml` is `true`. Give each world in `settings.yml` the middle and radius of its border, or there is empty sky around the land |
 | `prettymap-chestshop` | ChestShop and Treasury of [hibernia-economy](https://github.com/ParadauxIO/hibernia-economy) | Every shop with its item, prices, stock and owner, off at first. The search finds an item in all shops and lists the cheapest first. Shops that their owner has hidden from `/find` are left out |
 | `prettymap-nexo` | Nexo 1.31 | Furniture where it stands, with its colour, and lamps and doors as they are. Uses the resource pack that Nexo has made last, and changes the map when Nexo makes a new one, without a restart |
