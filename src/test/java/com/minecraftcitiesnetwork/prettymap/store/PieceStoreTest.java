@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.prettymap.store;
 
+import com.aayushatharva.brotli4j.decoder.Decoder;
 import com.minecraftcitiesnetwork.prettymap.city.Piece;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -90,6 +92,50 @@ class PieceStoreTest {
         Assertions.assertTrue(again.put(patch(0, 0, 1)).isEmpty());
         Assertions.assertFalse(store.put(patch(0, 0, 2)).isEmpty());
         Assertions.assertTrue(Packer.isQuick(Files.readAllBytes(file)));
+    }
+
+    private static void tidyAll(@NotNull PieceStore store) throws IOException {
+        while (store.tidy(System.currentTimeMillis() + 60_000)) {
+            // Goes on until there is nothing left
+        }
+    }
+
+    private static byte @NotNull [] unzip(@NotNull MapFile file) throws IOException {
+        return file.isBrotli() ? Decoder.decompress(file.packed()).getDecompressedData() : Pack.unzip(file.packed());
+    }
+
+    @Test
+    void brotliComesOnlyOnceSomebodyTookItAndOnlyForThisVersion() throws IOException {
+        Assumptions.assumeTrue(Brotli.works());
+        PieceStore store = new PieceStore(this.folder);
+        store.put(patch(0, 0, 1));
+        Path small = this.folder.resolve("0/0_0.br");
+        int version = store.stateOf(NEAR).version();
+        store.read(NEAR, version, -1, false);
+        tidyAll(store);
+        Assertions.assertTrue(Files.notExists(small), "nobody would take it");
+
+        byte[] content = unzip(store.read(NEAR, version, -1, true));
+        tidyAll(store);
+        MapFile file = store.read(NEAR, version, -1, true);
+        Assertions.assertTrue(file.isBrotli() && file.isFixed());
+        Assertions.assertArrayEquals(content, unzip(file));
+        Assertions.assertFalse(store.read(NEAR, version, -1, false).isBrotli());
+        Assertions.assertFalse(store.read(NEAR, version - 1, -1, true).isBrotli());
+
+        store.save();
+        PieceStore again = new PieceStore(this.folder);
+        Assertions.assertTrue(again.read(NEAR, version, -1, true).isBrotli(), "it outlives a restart");
+        again.put(patch(0, 0, 2));
+        Assertions.assertTrue(Files.notExists(small), "it holds what was there before");
+        int next = again.stateOf(NEAR).version();
+        Assertions.assertFalse(again.read(NEAR, next, -1, true).isBrotli());
+        tidyAll(again);
+        file = again.read(NEAR, next, -1, true);
+        Assertions.assertTrue(file.isBrotli());
+        Assertions.assertArrayEquals(unzip(again.read(NEAR, next, -1, false)), unzip(file));
+        again.clear();
+        Assertions.assertTrue(Files.notExists(small));
     }
 
     @Test

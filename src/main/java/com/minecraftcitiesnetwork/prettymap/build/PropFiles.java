@@ -71,7 +71,12 @@ public final class PropFiles {
         return this.version;
     }
 
-    public @Nullable MapFile read(long wanted, long has) throws IOException {
-        return this.content.read(wanted, has);
+    /** Makes the file smaller for those who can take it. Returns whether that was still to do. */
+    boolean tidy() throws IOException {
+        return this.content.tidy();
+    }
+
+    public @Nullable MapFile read(long wanted, long has, boolean takesBrotli) throws IOException {
+        return this.content.read(wanted, has, takesBrotli);
     }
 }

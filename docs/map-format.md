@@ -5,6 +5,12 @@ always up to date there. `list.gz`, `tops.gz`, `shapes.json.gz`, `textures.gz` a
 as the plugin answers for them from memory. `rough.gz` and the files in `tops/` are nowhere on disk. A web server in front
 has to pass all of those on, and everything with `from=` in its address.
 
+Next to a `.gz` file of the levels there may be the same one packed with brotli, `.br`, about a seventh smaller. Browsers
+take brotli only over https. The plugin makes these files once a browser has asked that takes them, only while there is
+nothing to draw, and deletes each when its file changes. Who asks for `<file>.gz?v=<version>` and says `br` in
+`Accept-Encoding` gets that one with `Content-Encoding: br`, and all others get gzip without that header. The page looks
+at the first bytes to see whether it still has to unpack. `shapes.json.gz`, `textures.gz` and `props.gz` come with brotli as well, out of memory.
+
 `rough.gz` holds the same as `tops.gz` for squares of 8 x 8 heights: the highest roof of each, and then the lowest ground.
 `tops/<x>_<z>.gz` holds the exact heights of 64 x 64 spots, first roofs and then ground; x and z are blocks divided by 512.
 The first picture needs only those, and `tops.gz` follows. All numbers are little endian.

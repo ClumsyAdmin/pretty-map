@@ -147,12 +147,13 @@ public final class PrettyMap implements AutoCloseable {
     }
 
     /** A file of the map for a page. Most lie in memory in their latest form, and on disk as they were a while ago. */
-    private @Nullable MapFile read(@NotNull String path, long wanted, long has) throws IOException {
+    private @Nullable MapFile read(@NotNull String path, long wanted, long has, boolean takesBrotli)
+            throws IOException {
         if (path.equals("shapes.json.gz") || path.equals("textures.gz")) {
-            return this.shapes.read(path, wanted, has);
+            return this.shapes.read(path, wanted, has, takesBrotli);
         }
         if (path.equals("props.gz")) {
-            return this.props.read(wanted, has);
+            return this.props.read(wanted, has, takesBrotli);
         }
         String name = path.replaceFirst("^worlds/[^/]+/", "");
         String folder = path.substring(0, path.length() - name.length());
@@ -168,7 +169,8 @@ public final class PrettyMap implements AutoCloseable {
         }
         if (piece.matches()) {
             return files.store.read(new PieceStore.Key(Integer.parseInt(piece.group(1)),
-                    Integer.parseInt(piece.group(2)), Integer.parseInt(piece.group(3))), wanted, has);
+                    Integer.parseInt(piece.group(2)), Integer.parseInt(piece.group(3))), wanted, has,
+                    takesBrotli);
         }
         return new MapFile(switch (name) {
             case "list.gz" -> files.store.list();

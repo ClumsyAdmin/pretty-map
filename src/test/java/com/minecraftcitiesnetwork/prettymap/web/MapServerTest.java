@@ -12,6 +12,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -48,7 +49,11 @@ class MapServerTest {
         this.server.moveTo(new WebAddress("127.0.0.1", 0, null));
     }
 
-    private @Nullable MapFile read(@NotNull String path, long wanted, long has) throws IOException {
+    private @Nullable MapFile read(@NotNull String path, long wanted, long has, boolean takesBrotli)
+            throws IOException {
+        if (takesBrotli && has < 0) {
+            return new MapFile("small".getBytes(StandardCharsets.UTF_8), true, true);
+        }
         Path file = this.folder.resolve("map").resolve(path);
         return Files.exists(file) ? new MapFile(Files.readAllBytes(file), wanted == 5) : null;
     }
@@ -100,6 +105,23 @@ class MapServerTest {
         HttpResponse<String> answer = get("/data/0/-1_2.gz?v=5");
         Assertions.assertEquals("piece", answer.body());
         Assertions.assertTrue(answer.headers().firstValue("Cache-Control").orElse("").contains("immutable"));
+    }
+
+    @Test
+    void onlyThoseWhoTakeBrotliGetIt() throws IOException, InterruptedException {
+        for (String accepted : List.of("br", "gzip, deflate, br, zstd", "gzip,br;q=0.5", "br; q=1.0")) {
+            HttpResponse<String> answer = get("/data/0/-1_2.gz?v=5", "Accept-Encoding", accepted);
+            Assertions.assertEquals("small", answer.body(), accepted);
+            Assertions.assertEquals("br", answer.headers().firstValue("Content-Encoding").orElse(""));
+            Assertions.assertEquals("Accept-Encoding", answer.headers().firstValue("Vary").orElse(""));
+        }
+        for (String accepted : List.of("gzip, deflate", "gzip, br;q=0", "br;q=0.000", "brown", "zstd")) {
+            HttpResponse<String> answer = get("/data/0/-1_2.gz?v=5", "Accept-Encoding", accepted);
+            Assertions.assertEquals("piece", answer.body(), accepted);
+            Assertions.assertTrue(answer.headers().firstValue("Content-Encoding").isEmpty());
+            Assertions.assertEquals("Accept-Encoding", answer.headers().firstValue("Vary").orElse(""));
+        }
+        Assertions.assertEquals("piece", get("/data/0/-1_2.gz", "Accept-Encoding", "br").body(), "no version");
     }
 
     @Test

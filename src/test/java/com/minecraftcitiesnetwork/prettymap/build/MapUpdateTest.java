@@ -128,7 +128,7 @@ class MapUpdateTest {
                 continue;
             }
             int has = this.pageVersions.getOrDefault(state.key(), -1);
-            MapFile file = map.store().read(state.key(), state.version(), has);
+            MapFile file = map.store().read(state.key(), state.version(), has, false);
             Assertions.assertNotNull(file);
             Assertions.assertTrue(file.isFixed());
             byte[] old = this.page.getOrDefault(state.key(), new byte[0]);

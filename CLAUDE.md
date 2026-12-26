@@ -35,6 +35,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   heights, and the shapes of blocks wait until a worker has begun. Nothing large may be asked for before that.
 - The page never gives up: whatever does not come is asked for again.
 - `PieceStore` packs quickly at first, and `tidy` makes files small while there is nothing to draw. Content and version stay.
+  After that it makes the `.br` files, for those who take brotli. brotli4j must not be relocated, and the shaded jar has it only for
+  Linux and Windows: to try it on a Mac, add `lib/osx-aarch64/libbrotli.dylib` from its `native-osx-aarch64` to the jar.
 - The page sleeps while nothing changes. Call `touch()` when the picture is another one, `wake()` when it may soon be.
 - Memory: give large arrays back with `free()` when done. Shaders hand as little as possible from corners to pixels,
   since the graphics chip keeps that for millions of corners. Upload a texture in one call.

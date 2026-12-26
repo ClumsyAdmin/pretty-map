@@ -12,11 +12,14 @@ let tellsWhatItKept = true;
 
 const pathOf = url => url.split('?')[0], versionOf = url => new URL(url).searchParams.get('v');
 
-/** Returns { bytes, size, times }: the unpacked file, how many bytes came, and how long fetching and unpacking took. */
+/**
+ * Returns { bytes, size, times }: the unpacked file, how many bytes came, and how long fetching and unpacking took. When
+ * the browser has unpacked it, size is that of the unpacked file, and the time for unpacking is part of fetching.
+ */
 export async function load(url, known) {
 	const start = performance.now(), packed = known ?? await get(url), fetched = performance.now();
-	const bytes = await unpack(packed), size = packed.byteLength;
-	free(packed);
+	const size = packed.byteLength, bytes = await unpack(packed);
+	if (bytes.buffer !== packed) free(packed);
 	return { bytes, size, times: [fetched - start, performance.now() - fetched] };
 }
 
@@ -65,7 +68,16 @@ async function get(url) {
 	return answer.arrayBuffer();
 }
 
+/** The page itself unpacks gzip, which the browser is not told about. What came with brotli the browser has unpacked. */
+function isPacked(bytes) {
+	if (bytes.byteLength < 8) return false;
+	// No file starts like this by itself: that would be a first piece of just this length, and no second one
+	const view = new DataView(bytes);
+	return view.getInt32(0, true) === 0x88b1f && view.getInt32(4, true) === 0;
+}
+
 async function unpack(packed) {
+	if (!isPacked(packed)) return new Uint8Array(packed);
 	const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
 	return new Uint8Array(await new Response(stream).arrayBuffer());
 }

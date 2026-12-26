@@ -1,6 +1,6 @@
 # Https and reverse proxies
 
-The map works over plain http, but give it https. Browsers then use HTTP/2, which loads the map faster from far away and lets people open any number of map tabs. With plain http the seventh tab waits for ever. Safari also runs the map several times slower without https.
+The map works over plain http, but give it https. Browsers then use HTTP/2, which loads the map faster from far away and lets people open any number of map tabs. The files are about a seventh smaller as well, as browsers take brotli only over https. The server makes those files by itself, as soon as the first visitor has come over https; they take up almost as much space on disk again as the map. That needs Linux or Windows on a usual processor; anywhere else the map stays with gzip. If the log says that brotli does not work, Java may not be allowed to run files from its temporary folder: name another one with `-Dcom.aayushatharva.brotli4j.native.workdir=<folder>`. With plain http the seventh tab waits for ever. Safari also runs the map several times slower without https.
 
 There are three ways. Pick the first one that you can use.
 

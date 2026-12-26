@@ -9,19 +9,23 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -37,6 +41,8 @@ public final class PieceStore {
     private static final int HEAD = 16;
     /** A file is packed again when nothing was new in it for so many milliseconds, as others would soon be another one. */
     private static final long QUIET = 30_000;
+    /** How the names of files with brotli end. */
+    private static final String BROTLI = ".br";
     private static final Pattern LOOSE = Pattern.compile("(\\d)/(-?\\d+)_(-?\\d+)");
     /** After the server was killed, versions go on this much higher, in case some were given out that nobody noted. */
     private static final int LEAP = 1000;
@@ -79,6 +85,12 @@ public final class PieceStore {
     private final Packer packer = new Packer();
     /** Files that were packed in a hurry, and when. The latest stand last. */
     private final Map<Key, Long> loose = new LinkedHashMap<>();
+    /** Files that lie there with brotli as well, for those who can take it. */
+    private final Set<Key> smaller = ConcurrentHashMap.newKeySet();
+    /** Whether any browser has asked that would take brotli. On a map without https none ever does. */
+    private volatile boolean isBrotliWanted;
+    /** Files that still have to be packed with brotli. Null until somebody wants that. */
+    private Deque<Key> large;
     /** The last file as it was, and as it is now. Kept, as such large arrays are work for the garbage collector. */
     private ByteBuffer old = NOTHING;
     private ByteBuffer fresh = NOTHING;
@@ -116,15 +128,49 @@ public final class PieceStore {
             this.version += LEAP;
         }
         this.settled = this.version;
+        findSmaller();
         if (!notes.isEmpty()) {
             save();
         }
+    }
+
+    private void findSmaller() throws IOException {
+        if (Files.notExists(this.folder)) {
+            return;
+        }
+        try (Stream<Path> files = Files.find(this.folder, 2, (file, about) -> file.toString().endsWith(BROTLI))) {
+            for (Path file : files.toList()) {
+                Matcher key = LOOSE.matcher(file.getParent().getFileName() + "/" + file.getFileName());
+                if (key.lookingAt()) {
+                    this.smaller.add(new Key(Integer.parseInt(key.group(1)), Integer.parseInt(key.group(2)),
+                            Integer.parseInt(key.group(3))));
+                }
+            }
+        }
+        for (Key key : List.copyOf(this.smaller)) {
+            if (!this.entries.containsKey(key)) {
+                dropSmaller(key);
+            }
+        }
+    }
+
+    /** Has to come before the file itself is another one. */
+    private void dropSmaller(@NotNull Key key) throws IOException {
+        if (this.smaller.contains(key)) {
+            Files.deleteIfExists(smallerFile(key));
+            this.smaller.remove(key);
+        }
+    }
+
+    private @NotNull Path smallerFile(@NotNull Key key) {
+        return this.folder.resolve(key.level + "/" + key.x + "_" + key.z + BROTLI);
     }
 
     /** Throws all files away. */
     public void clear() throws IOException {
         Files.deleteIfExists(listFile());
         for (Key key : this.entries.keySet()) {
+            dropSmaller(key);
             Files.deleteIfExists(file(key));
         }
         this.entries.clear();
@@ -206,6 +252,7 @@ public final class PieceStore {
             this.entries.remove(key);
             this.settled = this.version;
             forgetList();
+            dropSmaller(key);
             Files.deleteIfExists(file(key));
             return true;
         }
@@ -227,6 +274,7 @@ public final class PieceStore {
             this.steps.add(key, was.version, now.version, this.old, content);
             this.entries.put(key, new Entry(was.pieces, was.version, false));
         }
+        dropSmaller(key);
         // Noted first: a version that was given out once must never stand for other content
         this.journal.add(key.level, key.x, key.z, pieces, now.version);
         this.version = now.version;
@@ -247,14 +295,11 @@ public final class PieceStore {
      */
     public boolean tidy(long now) throws IOException {
         Iterator<Map.Entry<Key, Long>> oldest = this.loose.entrySet().iterator();
-        if (!oldest.hasNext()) {
-            return false;
+        Map.Entry<Key, Long> next = oldest.hasNext() ? oldest.next() : null;
+        if (next == null || now - next.getValue() < QUIET) {
+            return makeSmaller();
         }
-        Map.Entry<Key, Long> next = oldest.next();
         Key key = next.getKey();
-        if (now - next.getValue() < QUIET) {
-            return false;
-        }
         // Taken out first: a file that cannot be read must not hold up the others
         oldest.remove();
         if (this.entries.containsKey(key) && Files.exists(file(key))) {
@@ -263,8 +308,40 @@ public final class PieceStore {
                 this.old = this.packer.unzip(zipped, this.old);
                 Pack.write(file(key), this.packer.zip(this.old, false));
             }
+            if (this.large != null) {
+                this.large.add(key);
+            }
         }
         return true;
+    }
+
+    /** Packs one more file with brotli, if anybody would take it. Returns whether there was one. */
+    private boolean makeSmaller() throws IOException {
+        if (!this.isBrotliWanted || !Brotli.works()) {
+            return false;
+        }
+        if (this.large == null) {
+            // What everybody loads comes first
+            this.large = this.entries.keySet().stream().sorted(Comparator.comparingInt(Key::level).reversed())
+                    .collect(Collectors.toCollection(ArrayDeque::new));
+        }
+        while (!this.large.isEmpty()) {
+            Key key = this.large.remove();
+            // One that changed a moment ago comes back once it rests
+            if (this.smaller.contains(key) || this.loose.containsKey(key) || !load(key)) {
+                continue;
+            }
+            try {
+                Pack.write(smallerFile(key), Brotli.zip(Arrays.copyOf(this.old.array(), this.old.limit())));
+            } catch (IOException ex) {
+                // The next ones would fail as well, for example without room on the disk
+                this.large.clear();
+                throw ex;
+            }
+            this.smaller.add(key);
+            return true;
+        }
+        return false;
     }
 
     /** Gets what is in a file now. Returns false when there is none. */
@@ -308,13 +385,26 @@ public final class PieceStore {
      *
      * @param wanted the version it asks for, or -1
      * @param has    the version it has already, or -1. The answer may then be only what is different
+     * @param takesBrotli whether the answer may be packed with brotli
      */
-    public @Nullable MapFile read(@NotNull Key key, long wanted, long has) throws IOException {
+    public @Nullable MapFile read(@NotNull Key key, long wanted, long has, boolean takesBrotli) throws IOException {
+        this.isBrotliWanted |= takesBrotli;
         byte[] steps = has < 0 ? null : this.steps.between(key, has, wanted);
         if (steps != null) {
             return new MapFile(steps, true);
         }
         Entry before = this.entries.get(key);
+        if (takesBrotli && before != null && before.version == wanted && this.smaller.contains(key)) {
+            byte[] content = null;
+            try {
+                content = Files.readAllBytes(smallerFile(key));
+            } catch (NoSuchFileException ex) {
+                // It has just become another one
+            }
+            if (content != null && before == this.entries.get(key)) {
+                return new MapFile(content, true, true);
+            }
+        }
         try {
             byte[] content = Files.readAllBytes(file(key));
             return new MapFile(content, before != null && before.isWritten && before.version == wanted

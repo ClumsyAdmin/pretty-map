@@ -78,7 +78,7 @@ One world, a circle of 6 km across with a large city, drawn from nothing on the 
 | View | 3D | 3D | Flat |
 | Time | 1 min 27 s | 1 h 16 min | 20 s |
 | Processor time | 1.3 min | 153 min | 1.1 min |
-| Space on disk | 66 MB | 2.2 GB | 16 MB |
+| Space on disk | 66 MB, or 117 MB with https | 2.2 GB | 16 MB |
 
 - PrettyMap was allowed one whole processor core (`core-percent: 100`). Its default is half a core, which takes about twice as long. With `core-percent: 200` it took about 1 minute.
 - BlueMap used its default of one thread. Other work ran on the computer at the same time, so its time would be somewhat shorter on a quiet one. Processor time is the fairer figure.
@@ -116,6 +116,7 @@ The other columns come from each project's own documentation and files. Tell us 
 - With `core-percent` above 100, two more threads read the saved chunks of new land before they are drawn. Their work counts towards the limit too.
 - The main thread only looks up where players are, once a second and only while somebody has the map open.
 - It stops drawing while a tick takes more than 45 ms.
+- [brotli4j](https://github.com/hyperxpro/Brotli4j) makes the files of the map smaller for browsers that come over https. Without it, or where it does not run, they get gzip.
 - [Jetty](https://jetty.org) serves the page, inside the plugin. Files are packed already and browsers keep them for good, so a visit costs the server a few milliseconds.
 
 ## Limits

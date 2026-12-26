@@ -324,7 +324,7 @@ public final class MapWorker implements Runnable {
         saveIfDue();
         // With nothing to draw there is time to make the files smaller, one in each turn
         boolean hasTidied = next == null && !isBusy && this.pace.left(start, percent) <= 0
-                && this.worlds.stream().anyMatch(world -> world.tidy(now));
+                && (tidyShapes() || this.worlds.stream().anyMatch(world -> world.tidy(now)));
         if (!isIdle || hasTidied) {
             this.pace.add(start, this.clock.getCurrentThreadCpuTime() - worked, percent);
         }
@@ -408,6 +408,15 @@ public final class MapWorker implements Runnable {
     private void show() {
         long now = System.currentTimeMillis();
         each("show what is new in", world -> world.show(now, this.listener));
+    }
+
+    private boolean tidyShapes() {
+        try {
+            return this.shapeFiles.tidy() || this.propFiles.tidy();
+        } catch (IOException ex) {
+            this.logger.log(Level.FINE, "Could not pack the shapes of blocks again. They stay as they are.", ex);
+            return false;
+        }
     }
 
     private void saveIfDue() {

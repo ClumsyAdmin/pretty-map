@@ -119,8 +119,14 @@ public final class ShapeFiles {
         return this.version;
     }
 
+    /** Makes one of the files smaller for those who can take it. Returns whether there was one. */
+    boolean tidy() throws IOException {
+        return this.shapesFile.tidy() || this.texturesFile.tidy();
+    }
+
     /** One of the two files for a page, or null when it is not there yet. The version before may be all it needs. */
-    public @Nullable MapFile read(@NotNull String name, long wanted, long has) throws IOException {
-        return (name.equals("textures.gz") ? this.texturesFile : this.shapesFile).read(wanted, has);
+    public @Nullable MapFile read(@NotNull String name, long wanted, long has, boolean takesBrotli)
+            throws IOException {
+        return (name.equals("textures.gz") ? this.texturesFile : this.shapesFile).read(wanted, has, takesBrotli);
     }
 }

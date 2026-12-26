@@ -15,6 +15,7 @@ public interface MapFiles {
      * @param path   its place in the folder of the map, one of those that {@code docs/map-format.md} describes
      * @param wanted the version the page asks for, or -1
      * @param has    the version the page has already, or -1. The answer may then be only what is different
+     * @param takesBrotli whether the answer may be packed with brotli
      */
-    @Nullable MapFile read(@NotNull String path, long wanted, long has) throws IOException;
+    @Nullable MapFile read(@NotNull String path, long wanted, long has, boolean takesBrotli) throws IOException;
 }

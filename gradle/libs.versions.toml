@@ -17,6 +17,7 @@ chunkyborder = "1.2.89"
 nexo = "1.31.0"
 treasury = "2026.12.203.1-g6b7e02aed524"
 plugin-infrastructure = "1.0.0-SNAPSHOT"
+brotli4j = "1.24.0"
 log4j = "2.26.0"
 
 [libraries]
@@ -36,6 +37,11 @@ chunkyborder = { module = "org.popcraft:chunkyborder-common", version.ref = "chu
 nexo = { module = "com.nexomc:nexo", version.ref = "nexo" }
 treasury = { module = "io.paradaux:treasury-api", version.ref = "treasury" }
 log4j-core = { module = "org.apache.logging.log4j:log4j-core", version.ref = "log4j" }
+brotli = { module = "com.aayushatharva.brotli4j:brotli4j", version.ref = "brotli4j" }
+brotli-linux = { module = "com.aayushatharva.brotli4j:native-linux-x86_64", version.ref = "brotli4j" }
+brotli-linux-arm = { module = "com.aayushatharva.brotli4j:native-linux-aarch64", version.ref = "brotli4j" }
+brotli-windows = { module = "com.aayushatharva.brotli4j:native-windows-x86_64", version.ref = "brotli4j" }
+brotli-mac = { module = "com.aayushatharva.brotli4j:native-osx-aarch64", version.ref = "brotli4j" }
 jetty-server = { module = "org.eclipse.jetty:jetty-server", version.ref = "jetty" }
 jetty-http2 = { module = "org.eclipse.jetty.http2:jetty-http2-server", version.ref = "jetty" }
 jetty-alpn = { module = "org.eclipse.jetty:jetty-alpn-java-server", version.ref = "jetty" }

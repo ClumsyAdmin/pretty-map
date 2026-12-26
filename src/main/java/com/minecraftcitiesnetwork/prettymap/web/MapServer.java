@@ -42,6 +42,7 @@ public final class MapServer implements AutoCloseable {
     private static final Map<String, String> TYPES = Map.of("js", "text/javascript", "css", "text/css", "html",
             "text/html; charset=utf-8", "woff2", "font/woff2", "png", "image/png", "webp", "image/webp", "svg",
             "image/svg+xml", "json", "application/json", "gz", "application/octet-stream");
+    private static final Pattern BROTLI = Pattern.compile("(^|[, ])br *($|,|; *q=(1|0\\.0*[1-9]))");
     private static final String KEEP = "public, max-age=31536000, immutable";
     private static final String ASK = "no-cache";
     private static final String NEVER = "no-store";
@@ -204,11 +205,18 @@ public final class MapServer implements AutoCloseable {
     private void data(@NotNull Exchange exchange, @NotNull String path) throws IOException {
         Matcher version = VERSION.matcher(exchange.query());
         boolean isNamed = version.matches();
+        String accepted = exchange.asked(HttpHeader.ACCEPT_ENCODING);
         MapFile file = this.files.read(path, isNamed ? Long.parseLong(version.group(1)) : -1,
-                isNamed && version.group(2) != null ? Long.parseLong(version.group(2)) : -1);
+                isNamed && version.group(2) != null ? Long.parseLong(version.group(2)) : -1,
+                isNamed && accepted != null && BROTLI.matcher(accepted).find());
         if (file == null) {
             empty(exchange, 404);
         } else if (isNamed) {
+            // Whoever keeps answers for several visitors has to tell them apart
+            exchange.set(HttpHeader.VARY, "Accept-Encoding");
+            if (file.isBrotli()) {
+                exchange.set(HttpHeader.CONTENT_ENCODING, "br");
+            }
             // A file asked for by its version never changes. If it just did, nobody may keep it under this address
             send(exchange, file.packed(), "gz", file.isFixed() ? KEEP : NEVER);
         } else if (!isKnown(exchange, '"' + Integer.toHexString(Arrays.hashCode(file.packed())) + '"')) {

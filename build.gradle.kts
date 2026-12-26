@@ -30,6 +30,12 @@ dependencies {
     implementation(libs.jetty.server)
     implementation(libs.jetty.http2)
     implementation(libs.jetty.alpn)
+    // Not relocated: the library outside Java names its classes. Without a part for a computer, that one uses gzip
+    implementation(libs.brotli)
+    runtimeOnly(libs.brotli.linux)
+    runtimeOnly(libs.brotli.linux.arm)
+    runtimeOnly(libs.brotli.windows)
+    testRuntimeOnly(libs.brotli.mac)
     // compileOnly is not on the test runtime classpath; a test touching Adventure or Bukkit
     // types fails at discovery without this.
     testImplementation(libs.paper.api)
