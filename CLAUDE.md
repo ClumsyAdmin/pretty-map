@@ -73,4 +73,5 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   and the server loses what it still had to save there.
 - `RegionFolder` and `ChunkNbt` use their buffers again for the next chunk, so nothing may keep a part of them.
 - `DrawingSpeed` times each step of drawing. It runs only when `PRETTYMAP_SPEED` is set as well.
+- `docs/tried-and-left-out.md` says what was measured and did not go in, and why. Look there before trying it again.
 - Never commit textures, models or worlds.
