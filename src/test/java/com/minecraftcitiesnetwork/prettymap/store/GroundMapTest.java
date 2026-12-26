@@ -4,6 +4,7 @@ import com.minecraftcitiesnetwork.prettymap.city.Patch;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -21,7 +22,7 @@ class GroundMapTest {
         GroundMap ground = open(2);
         ground.put(-1, 0, land());
         Assertions.assertFalse(ground.draw(store).files().isEmpty());
-        ground.save(this.folder.resolve("tops.gz"));
+        ground.save();
         byte[] tops = Pack.unzip(ground.tops());
         int size = ground.size();
         Assertions.assertEquals(size * size * 2, tops.length);
@@ -56,22 +57,22 @@ class GroundMapTest {
         }
         Assertions.assertArrayEquals(expected, rough);
 
-        byte[] west = Pack.unzip(ground.topsAt(-1, 0));
+        byte[] both = Pack.unzip(ground.topsAt(List.of(new GroundMap.Place(size / 128, 0), new GroundMap.Place(-1, 0))));
+        Assertions.assertEquals(2 * 2 * 64 * 64, both.length);
         int corner = size / 2 * size + size / 2 - 64;
         for (int i = 0; i < 64 * 64; i++) {
             int spot = corner + i / 64 * size + i % 64;
-            Assertions.assertEquals(tops[spot], west[i]);
-            Assertions.assertEquals(tops[size * size + spot], west[64 * 64 + i]);
+            Assertions.assertEquals(0, both[i], "beside the map");
+            Assertions.assertEquals(tops[spot], both[2 * 64 * 64 + i]);
+            Assertions.assertEquals(tops[size * size + spot], both[3 * 64 * 64 + i]);
         }
-        Assertions.assertNull(ground.topsAt(-size / 128 - 1, 0));
-        Assertions.assertNull(ground.topsAt(0, size / 128));
     }
 
     @Test
     void theFileOfAnotherAreaIsLeftAlone() throws IOException {
         GroundMap ground = open(2);
         ground.put(0, 0, land());
-        ground.save(this.folder.resolve("tops.gz"));
+        ground.save();
         for (byte top : Pack.unzip(open(4).tops())) {
             Assertions.assertEquals(0, top);
         }

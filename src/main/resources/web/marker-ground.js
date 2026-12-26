@@ -1,4 +1,5 @@
 // Lays a flat area on the ground: cuts it into small parts, and lifts each corner to the height there.
+import { BLOCK_BITS } from './heights.js';
 
 /** The page knows one height for so many blocks. */
 const SPOT = 8;
@@ -9,10 +10,49 @@ const LIFT = 1.5;
  * @param parts corners, the order in which they make triangles, and pieces of line, as marker-shapes.js makes them
  * @param radius how far from the middle there is ground. Lines farther out stay whole, as they may be endless
  */
-export function layOnGround({ corners, order, lines }, groundAt, radius) {
-	const lift = ([x, , z]) => [x, between(groundAt, x, z) + LIFT, z], cutter = new Cutter(corners);
+export function cutForGround({ corners, order, lines }, radius) {
+	const cutter = new Cutter(corners);
 	for (let i = 0; i < order.length; i += 3) cutter.cut(order[i], order[i + 1], order[i + 2]);
-	return { corners: cutter.corners.map(lift), order: cutter.order, lines: lines.flatMap(line => split(line, radius)).map(ends => ends.map(lift)) };
+	return { corners: cutter.corners, order: cutter.order, lines: lines.flatMap(line => split(line, radius)) };
+}
+
+/** Lifts what was cut to the ground. */
+export function layOnGround({ corners, order, lines }, groundAt) {
+	const lift = ([x, , z]) => [x, between(groundAt, x, z) + LIFT, z];
+	return { corners: corners.map(lift), order, lines: lines.map(ends => ends.map(lift)) };
+}
+
+/**
+ * Where heights have to be known for that: one block in each place whose heights come together.
+ *
+ * @param middle from where the parts are counted
+ */
+export function blocksUnder({ corners, lines }, [middleX, middleZ]) {
+	const blocks = new Map();
+	const note = (x, z) => {
+		const block = [x + middleX, z + middleZ];
+		blocks.set((block[0] >> BLOCK_BITS) * 2 ** 20 + (block[1] >> BLOCK_BITS), block);
+		return 0;
+	};
+	for (const [x, , z] of corners) between(note, x, z);
+	for (const ends of lines) for (const [x, , z] of ends) between(note, x, z);
+	return [...blocks.values()];
+}
+
+/**
+ * The same for the area inside a ring, without cutting it first. Null when it is too large for that: it could touch many
+ * places that it does not lie in.
+ */
+export function blocksAround(ring) {
+	let west = Infinity, east = -Infinity, north = Infinity, south = -Infinity;
+	for (let i = 0; i < ring.length; i += 2) {
+		west = Math.min(west, ring[i]);
+		east = Math.max(east, ring[i]);
+		north = Math.min(north, ring[i + 1]);
+		south = Math.max(south, ring[i + 1]);
+	}
+	if (Math.max(east - west, south - north) + 2 * SPOT >= 1 << BLOCK_BITS) return null;
+	return [west - SPOT, east + SPOT].flatMap(x => [[x, north - SPOT], [x, south + SPOT]]);
 }
 
 const lengthOf = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);

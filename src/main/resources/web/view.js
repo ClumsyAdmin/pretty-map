@@ -79,7 +79,7 @@ async function enter(id, place) {
 	const world = city.worlds.find(world => world.id === id);
 	wanted = world;
 	if (id !== city.about.id) {
-		const fetched = await city.fetch(world);
+		const fetched = await city.fetch(world, place ?? places.get(id));
 		await takeShapes(fetched);
 		// Somebody may have chosen yet another one in the meantime
 		if (wanted !== world) return;
@@ -258,9 +258,9 @@ window.view = {
 	ground: (x, y) => controls.ground(x, y),
 	zoom: (factor, x, y) => controls.zoom(factor, x, y),
 	stop: () => controls.stop(),
-	/** A promise, kept once `heightAt` is exact everywhere and not only around the first picture. */
-	heights: city.isComplete,
-	heightAt: (x, z, plane) => city.heights.at(x, z, plane),
+	/** Lower than it is where the heights are not here yet. `whenHeights` waits for them. */
+	heightAt: (x, z, plane) => city.heights.atLeast(x, z, plane),
+	whenHeights: (blocks, use) => city.heights.when(blocks, use),
 	eye: () => camera.eye,
 	busy: () => pieces.coming + painter.coming,
 	isComplete: () => pieces.isComplete,

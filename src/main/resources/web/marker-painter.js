@@ -1,7 +1,7 @@
 // Draws the markers into the picture of the city, so that buildings can stand before them.
 import { makePrograms } from './graphics.js';
 import { FILLS, LINES, SIGNS } from './marker-shaders.js';
-import { buildShape, LINE } from './marker-shapes.js';
+import { LINE } from './marker-shapes.js';
 
 const BYTES = 4, HEIGHT_OF_ZERO = 64;
 /** Enough against flicker on walls, and from far away against the coarse shapes of buildings. */
@@ -61,11 +61,11 @@ export class MarkerPainter {
 		list.count = count;
 	}
 
-	/** Takes the lines and areas of a layer. */
-	take({ id, markers }, middle, land) {
+	/** Takes the lines and areas of a layer, once markers.js has made them. */
+	take({ id, markers }) {
 		const shapes = [];
 		for (const marker of markers.values()) {
-			if (!marker.point) shapes.push(marker.shape ??= buildShape(marker, middle, land));
+			if (!marker.point) shapes.push(marker.shape);
 		}
 		if (!shapes.length) return this.drop(id);
 		let lists = this.#layers.get(id);

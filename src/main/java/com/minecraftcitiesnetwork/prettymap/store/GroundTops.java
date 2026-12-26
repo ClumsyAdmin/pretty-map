@@ -2,11 +2,12 @@ package com.minecraftcitiesnetwork.prettymap.store;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 /**
- * What tops.gz holds, and rough.gz and the files in tops/ parts of: how high everything reaches at each spot, and then how high the ground around it is. Both are
+ * What tops.gz holds, and rough.gz and the files in tops/ parts of: how high everything reaches at each spot, and then
+ * how high the ground around it is. Both are
  * halved to fit into a byte. As in {@link GroundLevel}, empty parts take no memory.
  */
 final class GroundTops {
@@ -74,21 +75,13 @@ final class GroundTops {
         return tile == null ? 0 : tile[(z & WIDE - 1) << BITS | x & WIDE - 1] & 255;
     }
 
-    /** Both heights of 64 x 64 spots, or null when that place is not on the map. */
-    byte @Nullable [] tile(int x, int z) {
-        if (x < 0 || z < 0 || x >= this.tiles || z >= this.tiles) {
-            return null;
-        }
-        byte[] both = new byte[WIDE * WIDE * 2];
-        int from = 0;
+    /** Appends both heights of 64 x 64 spots. Where there is no map, all of them are 0. */
+    void writeTile(int x, int z, @NotNull ByteBuffer out) {
+        boolean isOnMap = x >= 0 && z >= 0 && x < this.tiles && z < this.tiles;
         for (byte[][] layer : new byte[][][] {this.highest, this.ground}) {
-            byte[] tile = layer[z * this.tiles + x];
-            if (tile != null) {
-                System.arraycopy(tile, 0, both, from, tile.length);
-            }
-            from += WIDE * WIDE;
+            byte[] tile = isOnMap ? layer[z * this.tiles + x] : null;
+            out.put(tile == null ? new byte[WIDE * WIDE] : tile);
         }
-        return both;
     }
 
     void writeTo(@NotNull OutputStream out) throws IOException {

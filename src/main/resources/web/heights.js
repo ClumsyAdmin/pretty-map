@@ -1,11 +1,25 @@
-// How high the roofs and the ground are, one number for each 8 x 8 blocks. docs/map-format.md describes the files.
+// How high the roofs and the ground are, one number for each 8 x 8 blocks. The page knows rough heights of the whole world,
+// and exact ones only of the places it needs. docs/map-format.md describes the files.
 
 /** Heights are halved to fit into a byte, and counted from the bottom of the world. */
 export const BOTTOM = -64;
 export const ROOFS = 0, GROUND = 1;
 
-/** Spots are 8 blocks wide, rough ones 8 spots, and the files in tops/ hold 64 x 64 spots. */
-const SPOT_BITS = 3, ROUGH_BITS = 3, TILE_BITS = 6, TILE = 1 << TILE_BITS;
+/** Spots are 8 blocks wide, rough ones 8 spots, and places with exact heights 64 spots. */
+const SPOT_BITS = 3, ROUGH_BITS = 3, PLACE_BITS = 6, PLACE = 1 << PLACE_BITS;
+/** So many bits of x and z tell where in its place a block is. */
+export const BLOCK_BITS = SPOT_BITS + PLACE_BITS;
+export const BYTES = PLACE * PLACE * 2;
+/** So many places are kept that nobody needs just now. */
+const KEPT = 64;
+
+/** The names of the places that a camera needs first: where it looks, and where it stands. index.html does the same. */
+export function namesFor({ size, west, north }, [x, z, d, p = 0, r = 0]) {
+	const back = d * Math.sin(p * Math.PI / 180), turn = r * Math.PI / 180, last = size - 1 >> PLACE_BITS;
+	const inside = (at, from) => (from >> BLOCK_BITS) + Math.min(last, Math.max(0, (at >> BLOCK_BITS) - (from >> BLOCK_BITS)));
+	const nameAt = (x, z) => `${inside(x, west)}_${inside(z, north)}`;
+	return [...new Set([nameAt(x, z), nameAt(x - back * Math.sin(turn), z + back * Math.cos(turn))])];
+}
 
 export class Heights {
 	#size;
@@ -13,63 +27,122 @@ export class Heights {
 	#north;
 	/** The highest roof and the lowest ground of 8 x 8 spots each. */
 	#rough;
-	/** By their name: exact heights of some places, until all are here. */
-	#tiles;
-	#all = null;
-	/** What changed while all heights were on their way. */
-	#late = [];
+	/** By number: { name, bytes, used, users, promise, late }. Without bytes they are on their way, and `late` is what changed meanwhile. */
+	#places = new Map();
+	#load;
+	#onNews;
+	/** Places that are sent for together. */
+	#asked = [];
+	#time = 0;
+	/** The middles of what `keepAround` keeps, and all of it. */
+	#middles = '';
+	#around = new Set();
 
-	/** All that is known of a world. `tiles` are [name, bytes]. */
-	constructor({ size, west, north }, rough, tiles) {
+	/**
+	 * @param load gets names, and promises their bytes, one after the other. It has to go on until it has them
+	 * @param onNews is called when exact heights have come
+	 */
+	constructor({ size, west, north }, rough, load, onNews) {
 		this.#size = size;
 		this.#west = west;
 		this.#north = north;
 		this.#rough = rough;
-		this.#tiles = new Map(tiles);
+		this.#load = load;
+		this.#onNews = onNews;
 	}
 
-	/** Knows everything at once. */
-	static of(world, all) {
-		const heights = new Heights(world, null, []);
-		heights.complete(all);
-		return heights;
+	/** The names of all places it has, or waits for. */
+	get names() {
+		return [...this.#places.values()].map(({ name }) => name);
 	}
 
-	/** All heights are here. */
-	complete(all) {
-		this.#all = all;
-		this.#tiles.clear();
-		if (!this.#rough) {
-			this.#rough = new Uint8Array(2 * (this.#size >> ROUGH_BITS) ** 2);
-			for (let i = 0; i < this.#rough.length; i++) this.#refreshRough(i);
+	/** Takes places that are here already. */
+	put(names, bytes) {
+		names.forEach((name, i) => {
+			const [x, z] = name.split('_').map(Number), number = this.#numberOf(x << BLOCK_BITS, z << BLOCK_BITS);
+			this.#places.set(number, { name, number, bytes: bytes.slice(i * BYTES, (i + 1) * BYTES), used: 0, users: 0 });
+		});
+	}
+
+	#spot(at, from) {
+		return Math.min(this.#size - 1, Math.max(0, at - from >> SPOT_BITS));
+	}
+
+	#numberOf(x, z) {
+		return (this.#spot(z, this.#north) >> PLACE_BITS) * (this.#size >> PLACE_BITS) + (this.#spot(x, this.#west) >> PLACE_BITS);
+	}
+
+	/** A place, which is sent for when nobody has done so. */
+	#place(number) {
+		let place = this.#places.get(number);
+		if (!place) {
+			const wide = this.#size >> PLACE_BITS;
+			place = { name: `${number % wide + (this.#west >> BLOCK_BITS)}_${(number / wide | 0) + (this.#north >> BLOCK_BITS)}`,
+				number, bytes: null, users: 0, late: [] };
+			place.promise = new Promise(resolve => {
+				place.resolve = resolve;
+			});
+			this.#places.set(number, place);
+			if (this.#asked.push(place) === 1) queueMicrotask(() => this.#ask());
 		}
-		this.change(this.#late);
-		this.#late = [];
+		place.used = ++this.#time;
+		return place;
 	}
 
-	#refreshRough(i) {
-		const wide = this.#size >> ROUGH_BITS, plane = i < wide * wide ? ROOFS : GROUND, at = i - plane * wide * wide;
-		const from = ((plane * this.#size + (at / wide | 0) * 8) * this.#size) + at % wide * 8;
-		let value = this.#all[from];
-		for (let z = 0; z < 8; z++) {
-			for (let x = 0; x < 8; x++) {
-				const height = this.#all[from + z * this.#size + x];
-				if (plane === ROOFS ? height > value : height < value) value = height;
+	async #ask() {
+		const places = this.#asked;
+		this.#asked = [];
+		const all = await this.#load(places.map(({ name }) => name));
+		places.forEach((place, i) => {
+			place.bytes = all.slice(i * BYTES, (i + 1) * BYTES);
+			for (const [spot, height] of place.late) place.bytes[spot] = height;
+			place.late = null;
+			this.#refreshRough(place);
+		});
+		for (const place of places) place.resolve();
+		this.#onNews();
+	}
+
+	/** Rough heights become exact again. */
+	#refreshRough({ number, bytes }, only) {
+		const places = this.#size >> PLACE_BITS, wide = this.#size >> ROUGH_BITS, inPlace = PLACE >> ROUGH_BITS;
+		const west = number % places * inPlace, north = (number / places | 0) * inPlace;
+		for (const plane of [ROOFS, GROUND]) {
+			for (let i = 0; i < inPlace * inPlace; i++) {
+				if (only !== undefined && only !== plane * inPlace * inPlace + i) continue;
+				const row = i / inPlace | 0, column = i % inPlace, from = (plane * PLACE + (row << ROUGH_BITS)) * PLACE + (column << ROUGH_BITS);
+				let value = bytes[from];
+				for (let k = 0; k < 64; k++) {
+					const height = bytes[from + (k >> 3) * PLACE + (k & 7)];
+					if (plane === ROOFS ? height > value : height < value) value = height;
+				}
+				this.#rough[(plane * wide + north + row) * wide + west + column] = value;
 			}
 		}
-		this.#rough[i] = value;
 	}
 
-	/** Takes over what is different now: the place of each height in tops.gz, and then its new number. */
+	/**
+	 * Takes over what is different now: the place of each height in a list of all, and then its new number. Where exact
+	 * heights are not here, the rough ones only grow apart, so that they still leave nothing out.
+	 */
 	change(changes) {
-		if (!this.#all) return void (this.#late = this.#late.concat(changes));
-		const rough = new Set(), size = this.#size;
+		const size = this.#size, wide = size >> ROUGH_BITS, touched = new Map();
 		for (let i = 0; i < changes.length; i += 2) {
-			const at = changes[i], row = at / size | 0, plane = row < size ? ROOFS : GROUND;
-			this.#all[at] = changes[i + 1];
-			rough.add((plane * (size >> ROUGH_BITS) + (row - plane * size >> ROUGH_BITS)) * (size >> ROUGH_BITS) + (at % size >> ROUGH_BITS));
+			const height = changes[i + 1], line = Math.floor(changes[i] / size), column = changes[i] % size;
+			const plane = line < size ? ROOFS : GROUND, row = line - plane * size;
+			const place = this.#places.get((row >> PLACE_BITS) * (size >> PLACE_BITS) + (column >> PLACE_BITS));
+			const x = column & PLACE - 1, z = row & PLACE - 1, spot = (plane * PLACE + z) * PLACE + x;
+			if (place?.bytes) {
+				place.bytes[spot] = height;
+				const inPlace = PLACE >> ROUGH_BITS, square = (plane * inPlace + (z >> ROUGH_BITS)) * inPlace + (x >> ROUGH_BITS);
+				touched.set(`${place.number} ${square}`, [place, square]);
+				continue;
+			}
+			place?.late.push([spot, height]);
+			const rough = (plane * wide + (row >> ROUGH_BITS)) * wide + (column >> ROUGH_BITS);
+			this.#rough[rough] = Math[plane === ROOFS ? 'max' : 'min'](this.#rough[rough], height);
 		}
-		for (const i of rough) this.#refreshRough(i);
+		for (const [place, square] of touched.values()) this.#refreshRough(place, square);
 	}
 
 	/** How high the roofs of a square reach, in blocks from the bottom of the world. Knows nothing of single masts. */
@@ -92,23 +165,65 @@ export class Heights {
 
 	/** Squares are as wide as pieces, and so never smaller than a rough spot. */
 	#eachRough(x, z, width, plane, look) {
-		const wide = this.#size >> ROUGH_BITS, bits = SPOT_BITS + ROUGH_BITS;
-		const spot = v => Math.min(wide - 1, Math.max(0, v >> bits));
-		const [west, east] = [x - this.#west, x - this.#west + width - 1].map(spot);
-		const [north, south] = [z - this.#north, z - this.#north + width - 1].map(spot);
+		const wide = this.#size >> ROUGH_BITS, rough = (at, from) => this.#spot(at, from) >> ROUGH_BITS;
+		const west = rough(x, this.#west), east = rough(x + width - 1, this.#west);
+		const north = rough(z, this.#north), south = rough(z + width - 1, this.#north);
 		for (let row = north; row <= south; row++) {
 			for (let column = west; column <= east; column++) look(this.#rough[(plane * wide + row) * wide + column]);
 		}
 	}
 
-	/** How high the roofs or the ground are at a block. */
+	/** How high the roofs or the ground are at a block. Null when that is not here yet: it is on its way then. */
 	at(x, z, plane) {
-		const size = this.#size, spot = v => Math.min(size - 1, Math.max(0, v >> SPOT_BITS));
-		const column = spot(x - this.#west), row = spot(z - this.#north);
-		if (this.#all) return this.#all[(plane * size + row) * size + column] * 2 + BOTTOM;
-		const spotX = column + (this.#west >> SPOT_BITS), spotZ = row + (this.#north >> SPOT_BITS);
-		const tile = this.#tiles.get(`${spotX >> TILE_BITS}_${spotZ >> TILE_BITS}`), wide = size >> ROUGH_BITS;
-		return BOTTOM + 2 * (tile ? tile[(plane * TILE + (spotZ & TILE - 1)) * TILE + (spotX & TILE - 1)]
-			: this.#rough[(plane * wide + (row >> ROUGH_BITS)) * wide + (column >> ROUGH_BITS)]);
+		const column = this.#spot(x, this.#west), row = this.#spot(z, this.#north);
+		const { bytes } = this.#place((row >> PLACE_BITS) * (this.#size >> PLACE_BITS) + (column >> PLACE_BITS));
+		if (!bytes) return null;
+		return bytes[(plane * PLACE + (row & PLACE - 1)) * PLACE + (column & PLACE - 1)] * 2 + BOTTOM;
+	}
+
+	/** The same, or something lower as long as it is not here. */
+	atLeast(x, z, plane) {
+		return this.at(x, z, plane) ?? this.lowestIn(x, z, 1) + BOTTOM;
+	}
+
+	/** Sends for what lies around these blocks, so that it is here before the camera is. Lets go of what is far away. */
+	keepAround(blocks) {
+		const middles = blocks.map(([x, z]) => this.#numberOf(x, z));
+		if (middles.join() === this.#middles) return;
+		this.#middles = middles.join();
+		this.#around = new Set(middles);
+		const step = 1 << BLOCK_BITS;
+		for (const [x, z] of blocks) {
+			for (let i = 0; i < 9; i++) this.#around.add(this.#numberOf(x + (i % 3 - 1) * step, z + ((i / 3 | 0) - 1) * step));
+		}
+		for (const number of this.#around) this.#place(number);
+		this.#letGo();
+	}
+
+	#letGo() {
+		if (this.#places.size <= KEPT) return;
+		const idle = [...this.#places.values()].filter(({ number, bytes, users }) => bytes && !users && !this.#around.has(number));
+		idle.sort((a, b) => b.used - a.used);
+		for (const { number } of idle.slice(KEPT)) this.#places.delete(number);
+	}
+
+	/**
+	 * Calls `use` once `at` knows all of these blocks: right away when it does already, and otherwise later. Returns
+	 * whether it did so right away.
+	 *
+	 * @param blocks x and z of each
+	 */
+	when(blocks, use) {
+		const places = [...new Set(blocks.map(([x, z]) => this.#numberOf(x, z)))].map(number => this.#place(number));
+		for (const place of places) place.users++;
+		const finish = () => {
+			for (const place of places) place.users--;
+			use(this);
+			this.#letGo();
+		};
+		const missing = places.filter(({ bytes }) => !bytes);
+		if (missing.length) Promise.all(missing.map(({ promise }) => promise)).then(finish);
+		else finish();
+		return !missing.length;
 	}
 }

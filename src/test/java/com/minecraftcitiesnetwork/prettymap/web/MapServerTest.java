@@ -49,6 +49,9 @@ class MapServerTest {
     }
 
     private @Nullable MapFile read(@NotNull String path, long wanted, long has) throws IOException {
+        if (path.startsWith("tops/")) {
+            return new MapFile(path.getBytes(StandardCharsets.UTF_8), false);
+        }
         Path file = this.folder.resolve("map").resolve(path);
         return Files.exists(file) ? new MapFile(Files.readAllBytes(file), wanted == 5) : null;
     }
@@ -114,6 +117,15 @@ class MapServerTest {
     @Test
     void everyWorldHasItsOwnFiles() throws IOException, InterruptedException {
         Assertions.assertEquals("end", get("/data/worlds/the_end/0/1_1.gz?v=1").body());
+    }
+
+    @Test
+    void heightsOfSeveralPlacesComeTogether() throws IOException, InterruptedException {
+        Assertions.assertEquals("tops/-1_2,3_-4.gz", get("/data/tops/-1_2,3_-4.gz").body());
+        Assertions.assertEquals(200, get("/data/tops/1_1" + ",1_1".repeat(31) + ".gz").statusCode());
+        for (String names : new String[] {"1_1" + ",1_1".repeat(32), "", "1_1,", ",1_1", "1_1,,1_1", "1"}) {
+            Assertions.assertEquals(404, get("/data/tops/" + names + ".gz").statusCode(), names);
+        }
     }
 
     @Test

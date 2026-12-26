@@ -1,7 +1,9 @@
 // What the server knows about the city: its place, the shapes of blocks, which files there are, and how high it is.
 import { load, loadChange } from './file.js';
-import { Heights } from './heights.js';
+import { homeOf } from './camera.js';
+import { BYTES, Heights, namesFor } from './heights.js';
 import { PROPS } from './levels.js';
+import { touch } from './redraw.js';
 import { readAddress } from './worlds.js';
 
 const TRY_AGAIN = 2000;
@@ -29,15 +31,39 @@ async function unzip(url) {
 // A world has no files yet when it has only just come onto the map
 const loadList = async ({ folder }) => (await unzip(`data/${folder}list.gz`) || new Response('{}')).json();
 const bytesOf = async answer => new Uint8Array(await answer.arrayBuffer());
-const loadTops = async ({ folder, size }) => bytesOf(await unzip(`data/${folder}tops.gz`) || new Response(new Uint8Array(size * size * 2)));
-const loadHeights = async world => Heights.of(world, await loadTops(world));
+/** So many places at once fit into one address. */
+const PLACES = 32;
 
-/** Only what the first picture needs. The rest has to follow. */
-async function loadFirstHeights(world) {
-	const files = await Promise.all(['rough', ...earlyTops.map(name => `tops/${name}`)].map(name => unzip(`data/${world.folder}${name}.gz`)));
-	const [rough, ...tiles] = await Promise.all(files.map(file => file && bytesOf(file)));
-	return rough ? new Heights(world, rough, earlyTops.map((name, i) => [name, tiles[i]]).filter(([, tile]) => tile)) : loadHeights(world);
+/** The exact heights of places, one after the other. */
+async function loadTops({ folder }, names) {
+	const lists = Array.from({ length: Math.ceil(names.length / PLACES) }, (_, i) => names.slice(i * PLACES, (i + 1) * PLACES));
+	const parts = await Promise.all(lists.map(async list => {
+		const file = await unzip(`data/${folder}tops/${list}.gz`);
+		return file ? bytesOf(file) : new Uint8Array(list.length * BYTES);
+	}));
+	const all = new Uint8Array(names.length * BYTES);
+	parts.forEach((part, i) => all.set(part, i * PLACES * BYTES));
+	return all;
 }
+
+/** Rough heights of the whole world, and exact ones of the places with these names. */
+async function loadHeights(world, names) {
+	const [rough, tops] = await Promise.all([unzip(`data/${world.folder}rough.gz`).then(file => file && bytesOf(file)), loadTops(world, names)]);
+	const heights = new Heights(world, rough || new Uint8Array((world.size >> 3) ** 2 * 2), names => loadTops(world, names), touch);
+	heights.put(names, tops);
+	return heights;
+}
+
+/** The place from before the graphics were lost, as view.js wrote it down. */
+function keptPlace() {
+	try {
+		const { x, z, d, p, r } = JSON.parse(sessionStorage.back);
+		return [x, z, d, p, r];
+	} catch {
+		return null;
+	}
+}
+
 const shapesAddresses = version => ['shapes.json.gz', 'textures.gz'].map(name =>
 	new URL(`data/${name}?v=${version}`, location).href);
 const loadShapes = version => Promise.all(shapesAddresses(version).map(loadSurely));
@@ -63,7 +89,8 @@ function* filesIn(list) {
 
 /** Starts as soon as this file is here, while the rest of the page is still on its way. */
 const start = loadAbout().then(async ({ worlds, ...about }) => {
-	const { world } = readAddress(worlds), [list, heights] = await Promise.all([loadList(world), known ? loadFirstHeights(world) : loadHeights(world)]);
+	const { world, place } = readAddress(worlds), names = namesFor(world, keptPlace() ?? place ?? homeOf(world));
+	const [list, heights] = await Promise.all([loadList(world), loadHeights(world, names)]);
 	return { worlds, about, world, list, heights };
 });
 
@@ -88,21 +115,22 @@ export class City {
 	version;
 	/** How high everything is in the open world. */
 	heights;
-	/** Kept once all heights are here, and not only those around the first picture. */
-	isComplete;
 
 	static async load() {
 		const city = new City(), { world, list, heights, ...rest } = await start;
 		Object.assign(city, rest);
 		shapesAddresses(city.about.shapes).forEach(url => city.firstAddress(url));
 		city.show({ world, list, heights });
-		city.isComplete = known ? loadTops(world).then(all => heights.complete(all)) : Promise.resolve();
 		return city;
 	}
 
-	/** Fetches what `show` needs to go over to another world. The shapes are the same for all, but may have grown. */
-	async fetch(world) {
-		const [{ shapes, props }, list, heights] = await Promise.all([json('map.json'), loadList(world), loadHeights(world)]);
+	/**
+	 * Fetches what `show` needs to go over to another world, at a place or where all of it is in the picture. The shapes
+	 * are the same for all, but may have grown.
+	 */
+	async fetch(world, place) {
+		const names = namesFor(world, place ?? homeOf(world));
+		const [{ shapes, props }, list, heights] = await Promise.all([json('map.json'), loadList(world), loadHeights(world, names)]);
 		return { world, shapes, props, list, heights };
 	}
 
@@ -165,7 +193,7 @@ export class City {
 	}
 
 	async refreshHeights() {
-		const { about } = this, heights = await loadHeights(about);
+		const { about } = this, heights = await loadHeights(about, this.heights.names);
 		if (about === this.about) this.heights = heights;
 	}
 

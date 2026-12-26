@@ -10,7 +10,8 @@
 // What map.json says, and the files of the coarsest level of each world. The server writes it here
 const known = null;
 // No preload links for these: Safari would load them twice. city.js and pieces.js take them from here
-const early = {}, earlyPieces = {}, earlyTops = [];
+const early = {}, earlyPieces = {};
+let earlyTops;
 // So many blocks wide is a file of the coarsest level
 const STROKES = 8192;
 // #x,z,distance,pitch,turn on the first world, and #name/x,z,... on another
@@ -20,13 +21,12 @@ const world = known?.about.worlds.find(({ id }) => id === worldName) ?? known?.a
 const folder = `data/${world ? world.folder : worldName && `worlds/${worldName}/`}`;
 if (world) {
 	const place = address.slice(slash + 1).split(',').map(Number), isPlace = place.length > 2 && place.every(Number.isFinite);
-	const [x, z, d, p = 0, r = 0] = isPlace ? place : [...world.middle, world.radius * 1.6, 48, 0];
+	const [x, z, d, p = 0, r = 0] = isPlace ? place : [...world.middle, Math.min(9000, world.radius * 1.6), 48, 0];
 	const back = d * Math.sin(p * Math.PI / 180), turn = r * Math.PI / 180;
-	// The camera needs to know exactly how high it is at two places: where it looks, and where it stands
-	for (const [atX, atZ] of [[x, z], [x - back * Math.sin(turn), z + back * Math.cos(turn)]]) {
-		const name = `${atX >> 9}_${atZ >> 9}`;
-		if (!earlyTops.includes(name)) earlyTops.push(name);
-	}
+	// The camera needs to know exactly how high it is at two places, as namesFor in heights.js says
+	const inside = (at, from) => (from >> 9) + Math.min((world.size >> 6) - 1, Math.max(0, (at >> 9) - (from >> 9)));
+	earlyTops = [...new Set([[x, z], [x - back * Math.sin(turn), z + back * Math.cos(turn)]]
+		.map(([x, z]) => `${inside(x, world.west)}_${inside(z, world.north)}`))];
 	// The whole city in big strokes. Finer pieces would only hold it up, as all share one line
 	const files = known.rough[world.folder];
 	for (let i = 0; i < files.length; i += 3) {
@@ -37,8 +37,9 @@ if (world) {
 		earlyPieces[url] = fetch(url).then(answer => answer.ok ? answer.arrayBuffer() : null).catch(() => null);
 	}
 }
-for (const url of ['map.json', `${folder}list.gz`, ...world ? [`${folder}rough.gz`, ...earlyTops.map(name => `${folder}tops/${name}.gz`)]
-	: [`${folder}tops.gz`]]) early[url] = fetch(url).catch(() => null);
+for (const url of ['map.json', `${folder}list.gz`, `${folder}rough.gz`, ...world ? [`${folder}tops/${earlyTops}.gz`] : []]) {
+	early[url] = fetch(url).catch(() => null);
+}
 // They turn files into faces. Started here, they are ready by the time the first files are asked for. pieces.js takes them
 const workers = Array.from({ length: Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 4) - 2)) },
 	() => new Worker('mesher.js', { type: 'module' }));
