@@ -111,9 +111,12 @@ JSON. Everything is written in columns, which packs to less than half: `solid[7]
 
 ## list.gz
 
-JSON. For each level a flat list of four numbers per file: x, z, which of its four pieces there are (one bit each), and
-its version. The version goes into the address of the file, so browsers keep every file until it changes. `version` is
-the highest version that was ever given out. A version never stands for two contents, so none is used again.
+JSON. `version` is the highest version that was ever given out. `files` has four lists for each level, with one number
+for each file: x, z, which of its four pieces there are (one bit each), and its version. All but the pieces are written
+as the difference to the file before, starting from 0, since that packs far smaller and pages read it faster.
+
+The version goes into the address of the file, so browsers keep every file until it changes. A version never stands for
+two contents, so none is used again. Older maps have a list without `files`; the plugin reads it and writes a new one.
 
 ## Changes
 

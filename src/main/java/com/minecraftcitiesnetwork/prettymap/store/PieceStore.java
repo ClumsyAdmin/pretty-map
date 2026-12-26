@@ -1,6 +1,7 @@
 package com.minecraftcitiesnetwork.prettymap.store;
 
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.minecraftcitiesnetwork.prettymap.city.Piece;
 import java.io.IOException;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.ToIntFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -32,8 +34,9 @@ import org.jetbrains.annotations.Nullable;
 public final class PieceStore {
 
     private static final int NUMBERS = 4;
-    /** In the list, the highest version so far. */
+    /** In the list, the highest version so far, and the files of each level. */
     private static final String VERSION = "version";
+    private static final String FILES = "files";
     private static final int HEAD = 16;
     /** A file is packed again when nothing was new in it for so many milliseconds, as others would soon be another one. */
     private static final long QUIET = 30_000;
@@ -143,19 +146,43 @@ public final class PieceStore {
     }
 
     private void read(@NotNull String text) {
-        for (Map.Entry<String, JsonElement> level : JsonParser.parseString(text).getAsJsonObject().entrySet()) {
+        JsonObject list = JsonParser.parseString(text).getAsJsonObject();
+        this.version = list.get(VERSION).getAsInt();
+        if (!list.has(FILES)) {
+            readRows(list);
+            return;
+        }
+        for (Map.Entry<String, JsonElement> level : list.getAsJsonObject(FILES).entrySet()) {
+            int[][] columns = level.getValue().getAsJsonArray().asList().stream().map(PieceStore::numbers)
+                    .toArray(int[][]::new);
+            int x = 0;
+            int z = 0;
+            int version = 0;
+            for (int i = 0; i < columns[0].length; i++) {
+                x += columns[0][i];
+                z += columns[1][i];
+                version += columns[3][i];
+                this.entries.put(new Key(Integer.parseInt(level.getKey()), x, z), new Entry(columns[2][i], version, true));
+            }
+        }
+    }
+
+    /** The list as it was written before it had columns: all numbers of a file, and then those of the next. */
+    private void readRows(@NotNull JsonObject list) {
+        for (Map.Entry<String, JsonElement> level : list.entrySet()) {
             if (level.getKey().equals(VERSION)) {
-                this.version = Math.max(this.version, level.getValue().getAsInt());
                 continue;
             }
-            int[] numbers = level.getValue().getAsJsonArray().asList().stream().mapToInt(JsonElement::getAsInt)
-                    .toArray();
+            int[] numbers = numbers(level.getValue());
             for (int i = 0; i + NUMBERS <= numbers.length; i += NUMBERS) {
                 this.entries.put(new Key(Integer.parseInt(level.getKey()), numbers[i], numbers[i + 1]),
                         new Entry(numbers[i + 2], numbers[i + 3], true));
-                this.version = Math.max(this.version, numbers[i + 3]);
             }
         }
+    }
+
+    private static int @NotNull [] numbers(@NotNull JsonElement list) {
+        return list.getAsJsonArray().asList().stream().mapToInt(JsonElement::getAsInt).toArray();
     }
 
     /** The highest version that any file has. */
@@ -339,27 +366,45 @@ public final class PieceStore {
         for (Map.Entry<Key, Entry> entry : this.entries.entrySet()) {
             levels.computeIfAbsent(entry.getKey().level, level -> new ArrayList<>()).add(entry);
         }
-        StringBuilder out = new StringBuilder(this.entries.size() * 16 + 64).append('{');
-        levels.forEach((level, files) -> {
+        // Not only for pages: the highest one may have been given to a file that is gone, and must not be used again
+        StringBuilder out = new StringBuilder(this.entries.size() * 8 + 64).append("{\"").append(VERSION).append("\":")
+                .append(version).append(",\"").append(FILES).append("\":{");
+        String between = "";
+        for (Map.Entry<Integer, List<Map.Entry<Key, Entry>>> level : levels.entrySet()) {
+            List<Map.Entry<Key, Entry>> files = level.getValue();
             files.sort(Comparator.comparingInt((Map.Entry<Key, Entry> file) -> file.getKey().x)
                     .thenComparingInt(file -> file.getKey().z));
-            out.append(out.length() > 1 ? "," : "").append('"').append(level).append("\":[");
-            for (Map.Entry<Key, Entry> file : files) {
-                out.append(out.charAt(out.length() - 1) == '[' ? "" : ",").append(file.getKey().x).append(',')
-                        .append(file.getKey().z).append(',').append(file.getValue().pieces).append(',')
-                        .append(file.getValue().version);
-            }
+            out.append(between).append('"').append(level.getKey()).append("\":[");
+            appendSteps(out, files, file -> file.getKey().x);
+            out.append(',');
+            appendSteps(out, files, file -> file.getKey().z);
+            out.append(',').append(files.stream().map(file -> String.valueOf(file.getValue().pieces))
+                    .collect(Collectors.joining(",", "[", "]"))).append(',');
+            appendSteps(out, files, file -> file.getValue().version);
             out.append(']');
-        });
-        // Not only for pages: the highest one may have been given to a file that is gone, and must not be used again
-        out.append(out.length() > 1 ? "," : "").append('"').append(VERSION).append("\":").append(version);
-        byte[] now = Pack.zip(out.append('}').toString().getBytes(StandardCharsets.UTF_8));
+            between = ",";
+        }
+        byte[] now = Pack.zip(out.append("}}").toString().getBytes(StandardCharsets.UTF_8));
         synchronized (this.listLock) {
             if (from == this.listChanges) {
                 this.list = now;
             }
         }
         return now;
+    }
+
+    /** Each number as how much it is more than the one before, as those are nearly all the same and take little room. */
+    private static void appendSteps(@NotNull StringBuilder out, @NotNull List<Map.Entry<Key, Entry>> files,
+                                    @NotNull ToIntFunction<Map.Entry<Key, Entry>> number) {
+        int before = 0;
+        String between = "[";
+        for (Map.Entry<Key, Entry> file : files) {
+            int now = number.applyAsInt(file);
+            out.append(between).append(now - before);
+            before = now;
+            between = ",";
+        }
+        out.append(']');
     }
 
     private void forgetList() {

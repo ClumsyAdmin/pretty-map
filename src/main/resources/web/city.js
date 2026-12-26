@@ -79,13 +79,16 @@ async function loadSurely(url) {
 	}
 }
 
-/** Every file of the list as [level, x, z, which of its four pieces there are, version]. */
-function* filesIn(list) {
-	for (const [level, numbers] of Object.entries(list)) {
-		if (level === 'version') continue;
-		for (let i = 0; i < numbers.length; i += 4) yield [+level, ...numbers.slice(i, i + 4)];
+/** Calls `take` with every file of the list: level, x, z, which of its four pieces there are, version. */
+function readList({ files = {} }, take) {
+	for (const [level, [xs, zs, pieces, versions]] of Object.entries(files)) {
+		let x = 0, z = 0, version = 0;
+		for (let i = 0; i < xs.length; i++) take(+level, x += xs[i], z += zs[i], pieces[i], version += versions[i]);
 	}
 }
+
+/** Small whole numbers are what a Map finds fastest. Files that share one would lie four million blocks apart. */
+const placeOf = (x, z) => (x & 0x7fff) << 15 | z & 0x7fff;
 
 /** Starts as soon as this file is here, while the rest of the page is still on its way. */
 const start = loadAbout().then(async ({ worlds, ...about }) => {
@@ -107,8 +110,8 @@ async function loadAbout() {
 export class City {
 	/** Promises the shapes, which only the workers read, and the pictures of blocks. The first picture does without them. */
 	shapes;
-	#pieces;
-	#versions;
+	/** Of each level, by place: sixteen times the version of the file, and which of its four pieces there are. */
+	#files;
 	/** The address of each file when it was loaded first, by the same without a version. */
 	#first = new Map();
 	/** The highest version of any file that this page has heard of. */
@@ -138,15 +141,17 @@ export class City {
 		/** What the server says about the open world: where it lies, and what kind it is. */
 		this.about = { ...this.about, ...world };
 		this.heights = heights;
-		this.#pieces = Array.from({ length: PROPS + 1 }, () => new Map());
-		this.#versions = new Map();
+		this.#files = Array.from({ length: PROPS + 1 }, () => new Map());
 		this.version = list.version ?? 0;
-		for (const file of filesIn(list)) this.note(file);
+		readList(list, (...file) => this.note(file));
 	}
 
 	note([level, x, z, pieces, version]) {
-		this.#pieces[level].set(`${x}_${z}`, pieces);
-		this.#versions.set(`${level}/${x}_${z}`, version);
+		this.#files[level].set(placeOf(x, z), version * 16 + pieces);
+	}
+
+	#versionOf(level, x, z) {
+		return Math.floor(this.#files[level].get(placeOf(x, z)) / 16);
 	}
 
 	/** Under which address a file was loaded first, when that is another one than now. Otherwise notes this one. */
@@ -158,20 +163,21 @@ export class City {
 
 	/** Whether there is a piece at this place. Four neighbours share a file, which has one bit for each. */
 	has(level, x, z) {
-		return (this.#pieces[level].get(`${x >> 1}_${z >> 1}`) >> (x & 1 | (z & 1) << 1) & 1) === 1;
+		return (this.#files[level].get(placeOf(x >> 1, z >> 1)) % 16 >> (x & 1 | (z & 1) << 1) & 1) === 1;
 	}
 
 	/** The places of all pieces of a level. */
 	places(level) {
-		return [...this.#pieces[level]].flatMap(([place, pieces]) => {
-			const [x, z] = place.split('_').map(Number);
-			return [0, 1, 2, 3].filter(i => pieces >> i & 1).map(i => [x * 2 + (i & 1), z * 2 + (i >> 1)]);
+		return [...this.#files[level]].flatMap(([place, file]) => {
+			// Shifted up and down again, so that places below zero are below zero
+			const x = place << 2 >> 17, z = place << 17 >> 17;
+			return [0, 1, 2, 3].filter(i => file % 16 >> i & 1).map(i => [x * 2 + (i & 1), z * 2 + (i >> 1)]);
 		});
 	}
 
 	/** The version is part of the address, so browsers keep a file until it changes. */
 	address(level, x, z) {
-		return new URL(`data/${this.about.folder}${level}/${x}_${z}.gz?v=${this.#versions.get(`${level}/${x}_${z}`)}`, location).href;
+		return new URL(`data/${this.about.folder}${level}/${x}_${z}.gz?v=${this.#versionOf(level, x, z)}`, location).href;
 	}
 
 	/** They are large, and the first picture does without them. Has to follow once that has all it needs. */
@@ -205,8 +211,10 @@ export class City {
 	/** What changed on the server since this page last heard of it. */
 	async missed() {
 		const [about, list] = await Promise.all([json('map.json'), loadList(this.about)]);
-		const files = [...filesIn(list)].filter(([level, x, z, , version]) =>
-			this.#versions.get(`${level}/${x}_${z}`) !== version);
+		const files = [];
+		readList(list, (level, x, z, pieces, version) => {
+			if (this.#versionOf(level, x, z) !== version) files.push([level, x, z, pieces, version]);
+		});
 		return { shapes: about.shapes, props: about.props, files, version: list.version };
 	}
 }

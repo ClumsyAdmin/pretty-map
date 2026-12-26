@@ -3,6 +3,7 @@ package com.minecraftcitiesnetwork.prettymap.store;
 import com.minecraftcitiesnetwork.prettymap.city.Piece;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -51,6 +52,31 @@ class PieceStoreTest {
         PieceStore again = new PieceStore(this.folder);
         Assertions.assertEquals(store.stateOf(NEAR).version(), again.stateOf(NEAR).version());
         Assertions.assertTrue(again.put(patch(0, 0, 1)).isEmpty());
+    }
+
+    @Test
+    void theListIsWrittenAsPagesReadIt() throws IOException {
+        PieceStore store = new PieceStore(this.folder);
+        store.put(patch(-2, 6, 1));
+        store.put(patch(2, -4, 1));
+        Assertions.assertEquals("{\"version\":4,\"files\":{\"0\":[[-4,8],[12,-20],[1,1],[1,2]],"
+                + "\"2\":[[-1,2],[3,-5],[1,1],[2,2]]}}", new String(Pack.unzip(store.list()), StandardCharsets.UTF_8));
+        store.save();
+        PieceStore again = new PieceStore(this.folder);
+        for (int level : new int[] {0, 2}) {
+            Assertions.assertEquals(2, store.filesOf(level).size());
+            Assertions.assertEquals(store.filesOf(level), again.filesOf(level));
+        }
+    }
+
+    @Test
+    void aListFromBeforeItHadColumnsIsStillRead() throws IOException {
+        Files.write(this.folder.resolve("list.gz"),
+                Pack.zip("{\"0\":[-4,12,1,7,4,-8,9,3],\"version\":11}".getBytes(StandardCharsets.UTF_8)));
+        PieceStore store = new PieceStore(this.folder);
+        Assertions.assertEquals(11, store.version());
+        Assertions.assertEquals(List.of(new PieceStore.State(new PieceStore.Key(0, -4, 12), 1, 7),
+                new PieceStore.State(new PieceStore.Key(0, 4, -8), 9, 3)), store.filesOf(0));
     }
 
     @Test

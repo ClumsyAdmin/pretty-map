@@ -12,7 +12,6 @@ import com.minecraftcitiesnetwork.prettymap.store.Pack;
 import com.minecraftcitiesnetwork.prettymap.store.PieceStore;
 import com.minecraftcitiesnetwork.prettymap.store.StepsReader;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -27,6 +26,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -477,9 +477,9 @@ class MapUpdateTest {
         return files;
     }
 
-    private static @NotNull String withoutVersions(@NotNull WorldDrawing map) throws IOException {
-        return new String(Pack.unzip(map.store().list()), StandardCharsets.UTF_8)
-                .replaceAll("(-?\\d+,-?\\d+,\\d+),\\d+", "$1").replaceAll("\"version\":\\d+", "");
+    private static @NotNull List<String> withoutVersions(@NotNull WorldDrawing map) {
+        return IntStream.rangeClosed(0, 7).boxed().flatMap(level -> map.store().filesOf(level).stream())
+                .map(file -> file.key() + " " + file.pieces()).toList();
     }
 
     private @NotNull List<String> files(@NotNull String map) throws IOException {
