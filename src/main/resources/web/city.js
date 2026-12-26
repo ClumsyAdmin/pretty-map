@@ -1,20 +1,22 @@
 // What the server knows about the city: its place, the shapes of blocks, which files there are, and how high it is.
 import { load, loadChange } from './file.js';
+import { Heights } from './heights.js';
 import { PROPS } from './levels.js';
 import { readAddress } from './worlds.js';
 
-/** Heights in tops.gz are halved to fit into a byte, and counted from the bottom of the world. */
-export const BOTTOM = -64;
-const SPOT_BITS = 3; // one height per 8 x 8 blocks
-
-export const ROOFS = 0, GROUND = 1;
+const TRY_AGAIN = 2000;
 
 const json = async url => (await ask(url)).json();
 
-/** The first time, the answers index.html asked for early; from then on, new ones. */
-function ask(url) {
-	const answer = early[url] ?? fetch(url);
+/** The first time, the answers index.html asked for early; from then on, new ones. Goes on asking until one comes. */
+async function ask(url) {
+	const first = early[url] ?? fetch(url).catch(() => null);
 	delete early[url];
+	let answer = await first;
+	while (!answer || answer.status >= 500) {
+		await new Promise(done => setTimeout(done, TRY_AGAIN));
+		answer = await fetch(url).catch(() => null);
+	}
 	return answer;
 }
 
@@ -26,11 +28,30 @@ async function unzip(url) {
 
 // A world has no files yet when it has only just come onto the map
 const loadList = async ({ folder }) => (await unzip(`data/${folder}list.gz`) || new Response('{}')).json();
-const loadTops = async ({ folder, size }) =>
-	new Uint8Array(await (await unzip(`data/${folder}tops.gz`) || new Response(new Uint8Array(size * size * 2))).arrayBuffer());
+const bytesOf = async answer => new Uint8Array(await answer.arrayBuffer());
+const loadTops = async ({ folder, size }) => bytesOf(await unzip(`data/${folder}tops.gz`) || new Response(new Uint8Array(size * size * 2)));
+const loadHeights = async world => Heights.of(world, await loadTops(world));
+
+/** Only what the first picture needs. The rest has to follow. */
+async function loadFirstHeights(world) {
+	const files = await Promise.all(['rough', ...earlyTops.map(name => `tops/${name}`)].map(name => unzip(`data/${world.folder}${name}.gz`)));
+	const [rough, ...tiles] = await Promise.all(files.map(file => file && bytesOf(file)));
+	return rough ? new Heights(world, rough, earlyTops.map((name, i) => [name, tiles[i]]).filter(([, tile]) => tile)) : loadHeights(world);
+}
 const shapesAddresses = version => ['shapes.json.gz', 'textures.gz'].map(name =>
 	new URL(`data/${name}?v=${version}`, location).href);
-const loadShapes = version => Promise.all(shapesAddresses(version).map(url => load(url).then(({ bytes }) => bytes)));
+const loadShapes = version => Promise.all(shapesAddresses(version).map(loadSurely));
+
+/** Without the shapes there are no real blocks, so it goes on asking for them. */
+async function loadSurely(url) {
+	for (;;) {
+		try {
+			return (await load(url)).bytes;
+		} catch {
+			await new Promise(done => setTimeout(done, TRY_AGAIN));
+		}
+	}
+}
 
 /** Every file of the list as [level, x, z, which of its four pieces there are, version]. */
 function* filesIn(list) {
@@ -42,13 +63,13 @@ function* filesIn(list) {
 
 /** Starts as soon as this file is here, while the rest of the page is still on its way. */
 const start = loadAbout().then(async ({ worlds, ...about }) => {
-	const { world } = readAddress(worlds), [list, tops] = await Promise.all([loadList(world), loadTops(world)]);
-	// The shapes are large, and the first picture does without them
-	return { worlds, about, shapes: loadShapes(about.shapes), world, list, tops };
+	const { world } = readAddress(worlds), [list, heights] = await Promise.all([loadList(world), known ? loadFirstHeights(world) : loadHeights(world)]);
+	return { worlds, about, world, list, heights };
 });
 
 /** While the server is starting there is no world on the map yet. */
 async function loadAbout() {
+	if (known?.about.worlds.length) return known.about;
 	for (;;) {
 		const about = await json('map.json');
 		if (about.worlds.length) return about;
@@ -65,25 +86,30 @@ export class City {
 	#first = new Map();
 	/** The highest version of any file that this page has heard of. */
 	version;
+	/** How high everything is in the open world. */
+	heights;
+	/** Kept once all heights are here, and not only those around the first picture. */
+	isComplete;
 
 	static async load() {
-		const city = new City(), { world, list, tops, ...rest } = await start;
+		const city = new City(), { world, list, heights, ...rest } = await start;
 		Object.assign(city, rest);
 		shapesAddresses(city.about.shapes).forEach(url => city.firstAddress(url));
-		city.show({ world, list, tops });
+		city.show({ world, list, heights });
+		city.isComplete = known ? loadTops(world).then(all => heights.complete(all)) : Promise.resolve();
 		return city;
 	}
 
 	/** Fetches what `show` needs to go over to another world. The shapes are the same for all, but may have grown. */
 	async fetch(world) {
-		const [{ shapes, props }, list, tops] = await Promise.all([json('map.json'), loadList(world), loadTops(world)]);
-		return { world, shapes, props, list, tops };
+		const [{ shapes, props }, list, heights] = await Promise.all([json('map.json'), loadList(world), loadHeights(world)]);
+		return { world, shapes, props, list, heights };
 	}
 
-	show({ world, list, tops }) {
+	show({ world, list, heights }) {
 		/** What the server says about the open world: where it lies, and what kind it is. */
 		this.about = { ...this.about, ...world };
-		this.tops = tops;
+		this.heights = heights;
 		this.#pieces = Array.from({ length: PROPS + 1 }, () => new Map());
 		this.#versions = new Map();
 		this.version = list.version ?? 0;
@@ -120,6 +146,11 @@ export class City {
 		return new URL(`data/${this.about.folder}${level}/${x}_${z}.gz?v=${this.#versions.get(`${level}/${x}_${z}`)}`, location).href;
 	}
 
+	/** They are large, and the first picture does without them. Has to follow once that has all it needs. */
+	loadShapes() {
+		this.shapes = loadShapes(this.about.shapes);
+	}
+
 	/** Returns whether the shapes are others than before. */
 	async refresh(shapesVersion) {
 		const isOther = shapesVersion !== this.about.shapes;
@@ -133,14 +164,14 @@ export class City {
 		return isOther;
 	}
 
-	async refreshTops() {
-		const { about } = this, tops = await loadTops(about);
-		if (about === this.about) this.tops = tops;
+	async refreshHeights() {
+		const { about } = this, heights = await loadHeights(about);
+		if (about === this.about) this.heights = heights;
 	}
 
-	/** Takes over the heights that are others now: the place of each in the file, and then its new number. */
-	changeTops(changes) {
-		for (let i = 0; i < changes.length; i += 2) this.tops[changes[i]] = changes[i + 1];
+	/** What the server says now, when index.html could have been an old one out of the browser's store. */
+	async confirm() {
+		return known ? json('map.json') : this.about;
 	}
 
 	/** What changed on the server since this page last heard of it. */
@@ -149,38 +180,5 @@ export class City {
 		const files = [...filesIn(list)].filter(([level, x, z, , version]) =>
 			this.#versions.get(`${level}/${x}_${z}`) !== version);
 		return { shapes: about.shapes, props: about.props, files, version: list.version };
-	}
-
-	/** How high the roofs of a square reach, in blocks from the bottom of the world. Knows nothing of single masts. */
-	highestIn(x, z, width) {
-		let highest = 0;
-		this.#eachSpot(x, z, width, i => {
-			highest = Math.max(highest, this.tops[i]);
-		});
-		return highest * 2;
-	}
-
-	/** The same for the lowest ground. */
-	lowestIn(x, z, width) {
-		const ground = GROUND * this.about.size ** 2;
-		let lowest = 255;
-		this.#eachSpot(x, z, width, i => {
-			lowest = Math.min(lowest, this.tops[ground + i]);
-		});
-		return lowest * 2;
-	}
-
-	#eachSpot(x, z, width, look) {
-		const { size, west, north } = this.about, spot = v => Math.min(size - 1, Math.max(0, v >> SPOT_BITS));
-		for (let row = spot(z - north), last = spot(z - north + width - 1); row <= last; row++) {
-			for (let i = spot(x - west), end = spot(x - west + width - 1); i <= end; i++) look(row * size + i);
-		}
-	}
-
-	/** How high the roofs or the ground are at a block. */
-	heightAt(x, z, plane) {
-		const { size, west, north } = this.about;
-		const spot = v => Math.min(size - 1, Math.max(0, v >> SPOT_BITS));
-		return this.tops[(plane * size + spot(z - north)) * size + spot(x - west)] * 2 + BOTTOM;
 	}
 }

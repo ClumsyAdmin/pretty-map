@@ -239,6 +239,12 @@ public final class PieceStore {
         return this.folder.resolve(key.level + "/" + key.x + "_" + key.z + ".gz");
     }
 
+    /** All files of a level as they are now. Any thread may ask. */
+    public @NotNull List<State> filesOf(int level) {
+        return this.entries.keySet().stream().filter(key -> key.level == level)
+                .sorted(Comparator.comparingInt(Key::x).thenComparingInt(Key::z)).map(this::stateOf).toList();
+    }
+
     public @NotNull State stateOf(@NotNull Key key) {
         Entry entry = this.entries.get(key);
         return entry == null ? new State(key, 0, 0) : new State(key, entry.pieces, entry.version);

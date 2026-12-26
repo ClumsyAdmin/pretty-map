@@ -6,6 +6,9 @@ import { meshBlocks } from './mesh-blocks.js';
 import { meshCells } from './mesh-cells.js';
 import { meshGround } from './mesh-ground.js';
 import { tableOf } from './quad-table.js';
+// Others use these. Named here as well, so that browsers ask for them together with the others
+import './mesh-parts.js';
+import './piece.js';
 
 const HEAD = 16;
 /** What is known about blocks, or a promise of it. */
@@ -19,7 +22,7 @@ expectShapes();
  * Takes { shapes }: reads the shapes for all workers, and answers with the tables for them and the graphics chip.
  * Takes { tables }: those tables, worked out by another worker.
  * And takes { ids, kind, url, base }: the names of the four pieces of a file, null for those nobody needs, where the file
- * is, and where it was when it was loaded before, if it was.
+ * is, and where it was when it was loaded before, if it was. `packed` is the file itself when the page has it already.
  */
 onmessage = async ({ data: message }) => {
 	if (message.expectShapes) return expectShapes();
@@ -33,9 +36,9 @@ onmessage = async ({ data: message }) => {
 	}
 	if (message.tables) return learn(message.tables);
 	const left = new Set(message.ids.filter(Boolean));
-	let size = 0, times = [0, 0];
+	let size = 0, times = [0, 0], isLost = false;
 	try {
-		const file = await (message.base ? loadChange(message.url, message.base) : load(message.url));
+		const file = await (message.base ? loadChange(message.url, message.base) : load(message.url, message.packed));
 		({ size, times } = file);
 		const lengths = new Uint32Array(file.bytes.slice(0, HEAD).buffer);
 		let from = HEAD;
@@ -51,9 +54,10 @@ onmessage = async ({ data: message }) => {
 		if (!message.base) free(file.bytes);
 	} catch (error) {
 		console.warn(error);
+		isLost = true;
 	}
 	// Every piece that was asked for gets an answer
-	for (const id of left) postMessage({ id, error: 'nothing there' });
+	for (const id of left) postMessage({ id, error: 'nothing there', isLost });
 	postMessage({ done: true, size, times, url: message.url });
 };
 

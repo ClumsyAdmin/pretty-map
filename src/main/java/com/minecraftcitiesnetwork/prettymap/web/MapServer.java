@@ -3,14 +3,12 @@ package com.minecraftcitiesnetwork.prettymap.web;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
 import com.minecraftcitiesnetwork.prettymap.store.Pack;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -34,10 +32,9 @@ import org.jetbrains.annotations.Nullable;
 /** Serves the page, the drawn map and the live news. Gives out nothing but files whose names it knows. */
 public final class MapServer implements AutoCloseable {
 
-    private static final Pattern PAGE = Pattern.compile("/[a-z0-9-]+(\\.[a-z0-9-]+)*\\.(js|css|html|woff2|png|webp|svg)");
     private static final Pattern DATA =
             Pattern.compile("/data/(shapes\\.json\\.gz|textures\\.gz|props\\.gz|(worlds/[a-z0-9_][a-z0-9_.-]*/)?"
-                    + "(list\\.gz|tops\\.gz|[0-7]/-?\\d{1,7}_-?\\d{1,7}\\.gz))");
+                    + "(list\\.gz|rough\\.gz|tops\\.gz|([0-7]|tops)/-?\\d{1,7}_-?\\d{1,7}\\.gz))");
     private static final Pattern FACE = Pattern.compile("/faces/([0-9a-f]+)\\.png");
     private static final Pattern ICON = Pattern.compile("/icons/([a-z0-9_.-]{1,130})\\.png");
     private static final Pattern VERSION = Pattern.compile("v=(\\d{1,18})(?:&from=(\\d{1,18}))?");
@@ -59,12 +56,12 @@ public final class MapServer implements AutoCloseable {
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
     private final MapFiles files;
     private final Supplier<String> about;
+    private final Supplier<String> known;
     private final Function<String, LiveFeed> feeds;
     private final People people;
     private final Logger logger;
     private final Extras extras;
-    /** The files of the page, packed once. */
-    private final Map<String, byte[]> pageFiles = new ConcurrentHashMap<>();
+    private final PageFiles pageFiles = new PageFiles();
 
     /** What comes from the memory of the plugin and not from files. */
     public interface Extras {
@@ -81,13 +78,15 @@ public final class MapServer implements AutoCloseable {
      *
      * @param files   the drawn map
      * @param about   what the page has to know before anything else, as JSON
+     * @param known   what index.html brings along of that and of the drawn map, so that a page need not ask first
      * @param feeds   finds the news of a world by its name, which is empty when the page did not name one
      */
     public MapServer(@NotNull MapFiles files, @NotNull Supplier<String> about,
-                     @NotNull Function<String, LiveFeed> feeds, @NotNull People people, @NotNull Extras extras,
+                     @NotNull Supplier<String> known, @NotNull Function<String, LiveFeed> feeds, @NotNull People people, @NotNull Extras extras,
                      @NotNull Logger logger) throws IOException {
         this.files = files;
         this.about = about;
+        this.known = known;
         this.feeds = feeds;
         this.people = people;
         this.extras = extras;
@@ -161,26 +160,18 @@ public final class MapServer implements AutoCloseable {
         } else if (path.startsWith("/faces/")) {
             face(exchange, FACE.matcher(path));
         } else {
-            page(exchange, path.equals("/") ? "/index.html" : path);
+            page(exchange, path.equals("/") ? PageFiles.START : path);
         }
     }
 
     private void page(@NotNull Exchange exchange, @NotNull String path) throws IOException {
-        if (!PAGE.matcher(path).matches()) {
+        PageFiles.PageFile file = path.equals(PageFiles.START) ? this.pageFiles.start(this.known.get())
+                : this.pageFiles.find(path);
+        if (file == null) {
             empty(exchange, 404);
             return;
         }
-        byte[] content = this.pageFiles.get(path);
-        if (content == null) {
-            try (InputStream in = MapServer.class.getResourceAsStream("/web" + path)) {
-                if (in == null) {
-                    empty(exchange, 404);
-                    return;
-                }
-                content = Pack.zip(in.readAllBytes());
-                this.pageFiles.put(path, content);
-            }
-        }
+        byte[] content = file.packed();
         if (isKnown(exchange, '"' + Integer.toHexString(Arrays.hashCode(content)) + '"')) {
             return;
         }
@@ -191,7 +182,8 @@ public final class MapServer implements AutoCloseable {
         } else {
             content = Pack.unzip(content);
         }
-        send(exchange, content, ending(path), path.equals("/index.html") ? ASK : SHARE);
+        String keep = file.isFixed() ? KEEP : file.name().equals(PageFiles.START) ? ASK : SHARE;
+        send(exchange, content, ending(path), keep);
     }
 
     private void icon(@NotNull Exchange exchange, @NotNull String name) {

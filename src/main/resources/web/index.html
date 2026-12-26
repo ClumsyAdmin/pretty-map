@@ -7,13 +7,55 @@
 <link rel="icon" href="data:,">
 <!-- Everything the first picture needs is sent for at once, not one file after the other -->
 <script>
-// No preload links for these: Safari would load them twice. city.js takes them from here.
-// The first world drawn lies in data/, and #name/... in the address asks for another
-const world = /^#([\w.-]+)\//.exec(location.hash), folder = world ? `data/worlds/${world[1]}/` : 'data/';
-const early = Object.fromEntries(['map.json', `${folder}list.gz`, `${folder}tops.gz`].map(url => [url, fetch(url)]));
+// What map.json says, and the files of the coarsest level of each world. The server writes it here
+const known = null;
+// No preload links for these: Safari would load them twice. city.js and pieces.js take them from here
+const early = {}, earlyPieces = {}, earlyTops = [];
+// So many blocks wide is a file of the coarsest level
+const STROKES = 8192;
+// #x,z,distance,pitch,turn on the first world, and #name/x,z,... on another
+const address = location.hash.slice(1), slash = address.indexOf('/');
+const worldName = slash >= 0 || !address.includes(',') ? address.split('/')[0] : '';
+const world = known?.about.worlds.find(({ id }) => id === worldName) ?? known?.about.worlds[0];
+const folder = `data/${world ? world.folder : worldName && `worlds/${worldName}/`}`;
+if (world) {
+	const place = address.slice(slash + 1).split(',').map(Number), isPlace = place.length > 2 && place.every(Number.isFinite);
+	const [x, z, d, p = 0, r = 0] = isPlace ? place : [...world.middle, world.radius * 1.6, 48, 0];
+	const back = d * Math.sin(p * Math.PI / 180), turn = r * Math.PI / 180;
+	// The camera needs to know exactly how high it is at two places: where it looks, and where it stands
+	for (const [atX, atZ] of [[x, z], [x - back * Math.sin(turn), z + back * Math.cos(turn)]]) {
+		const name = `${atX >> 9}_${atZ >> 9}`;
+		if (!earlyTops.includes(name)) earlyTops.push(name);
+	}
+	// The whole city in big strokes. Finer pieces would only hold it up, as all share one line
+	const files = known.rough[world.folder];
+	for (let i = 0; i < files.length; i += 3) {
+		const [fileX, fileZ, version] = files.slice(i, i + 3);
+		const far = Math.hypot((fileX + .5) * STROKES - x, (fileZ + .5) * STROKES - z);
+		if (far > STROKES) continue;
+		const url = new URL(`${folder}6/${fileX}_${fileZ}.gz?v=${version}`, location).href;
+		earlyPieces[url] = fetch(url).then(answer => answer.ok ? answer.arrayBuffer() : null).catch(() => null);
+	}
+}
+for (const url of ['map.json', `${folder}list.gz`, ...world ? [`${folder}rough.gz`, ...earlyTops.map(name => `${folder}tops/${name}.gz`)]
+	: [`${folder}tops.gz`]]) early[url] = fetch(url).catch(() => null);
+// They turn files into faces. Started here, they are ready by the time the first files are asked for. pieces.js takes them
+const workers = Array.from({ length: Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 4) - 2)) },
+	() => new Worker('mesher.js', { type: 'module' }));
+// What the workers are made of, or they would ask for it only once mesher.js is here. They find it in the browser's store.
+// Safari does not look there for what is still on its way, and would load it twice. Only Safari knows this event
+if (!window.GestureEvent) {
+	for (const url of ['block-shapes.js', 'mesh-blocks.js', 'mesh-cells.js', 'mesh-ground.js', 'mesh-parts.js', 'piece.js']) {
+		fetch(url).catch(() => null);
+	}
+}
+// Without all of its scripts the page stays empty, so it is opened again when one did not come
+const openAgain = () => setTimeout(() => location.reload(), 5000);
+addEventListener('error', ({ target }) => target.tagName === 'SCRIPT' && openAgain(), true);
+// An error with a message is one in the script itself
+for (const worker of workers) worker.addEventListener('error', ({ message }) => message || openAgain());
 </script>
 <script type="module" src="city.js"></script>
-<script type="module" src="workers.js"></script>
 <link rel="modulepreload" href="view.js">
 <link rel="modulepreload" href="camera.js">
 <link rel="modulepreload" href="choose.js">
@@ -25,6 +67,7 @@ const early = Object.fromEntries(['map.json', `${folder}list.gz`, `${folder}tops
 <link rel="modulepreload" href="follow.js">
 <link rel="modulepreload" href="free.js">
 <link rel="modulepreload" href="graphics.js">
+<link rel="modulepreload" href="heights.js">
 <link rel="modulepreload" href="levels.js">
 <link rel="modulepreload" href="marker-book.js">
 <link rel="modulepreload" href="news.js">

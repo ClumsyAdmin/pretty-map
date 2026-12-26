@@ -37,6 +37,37 @@ class GroundMapTest {
     }
 
     @Test
+    void theSmallFilesSayTheSameAsTheLargeOne() throws IOException {
+        GroundMap ground = open(2);
+        ground.put(-1, 0, land());
+        ground.draw(new PieceStore(this.folder));
+        byte[] tops = Pack.unzip(ground.tops());
+        byte[] rough = Pack.unzip(ground.rough());
+        int size = ground.size();
+        int wide = size / 8;
+        Assertions.assertEquals(wide * wide * 2, rough.length);
+        byte[] expected = new byte[rough.length];
+        Arrays.fill(expected, wide * wide, expected.length, (byte) 255);
+        for (int i = 0; i < tops.length; i++) {
+            int plane = i / (size * size);
+            int at = (plane * wide + i / size % size / 8) * wide + i % size / 8;
+            expected[at] = (byte) (plane == 0 ? Math.max(expected[at] & 255, tops[i] & 255)
+                    : Math.min(expected[at] & 255, tops[i] & 255));
+        }
+        Assertions.assertArrayEquals(expected, rough);
+
+        byte[] west = Pack.unzip(ground.topsAt(-1, 0));
+        int corner = size / 2 * size + size / 2 - 64;
+        for (int i = 0; i < 64 * 64; i++) {
+            int spot = corner + i / 64 * size + i % 64;
+            Assertions.assertEquals(tops[spot], west[i]);
+            Assertions.assertEquals(tops[size * size + spot], west[64 * 64 + i]);
+        }
+        Assertions.assertNull(ground.topsAt(-size / 128 - 1, 0));
+        Assertions.assertNull(ground.topsAt(0, size / 128));
+    }
+
+    @Test
     void theFileOfAnotherAreaIsLeftAlone() throws IOException {
         GroundMap ground = open(2);
         ground.put(0, 0, land());

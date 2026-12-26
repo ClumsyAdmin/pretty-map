@@ -3,15 +3,17 @@ package com.minecraftcitiesnetwork.prettymap.store;
 import java.io.IOException;
 import java.io.OutputStream;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /**
- * What tops.gz holds: how high everything reaches at each spot, and then how high the ground around it is. Both are
+ * What tops.gz holds, and rough.gz and the files in tops/ parts of: how high everything reaches at each spot, and then how high the ground around it is. Both are
  * halved to fit into a byte. As in {@link GroundLevel}, empty parts take no memory.
  */
 final class GroundTops {
 
     private static final int BITS = 6;
-    private static final int WIDE = 1 << BITS;
+    static final int WIDE = 1 << BITS;
+    private static final int ROUGH = 8;
 
     private final int size;
     private final int tiles;
@@ -46,6 +48,47 @@ final class GroundTops {
         }
         layer[at][spot] = height;
         return true;
+    }
+
+    /** For each 8 x 8 spots the highest of all, and then the lowest ground. */
+    void writeRoughTo(@NotNull OutputStream out) throws IOException {
+        int wide = this.size / ROUGH;
+        byte[] rough = new byte[wide * wide * 2];
+        for (int i = 0; i < wide * wide; i++) {
+            int x = i % wide * ROUGH;
+            int z = i / wide * ROUGH;
+            int highest = 0;
+            int lowest = 255;
+            for (int k = 0; k < ROUGH * ROUGH; k++) {
+                highest = Math.max(highest, get(this.highest, x + k % ROUGH, z + k / ROUGH));
+                lowest = Math.min(lowest, get(this.ground, x + k % ROUGH, z + k / ROUGH));
+            }
+            rough[i] = (byte) highest;
+            rough[wide * wide + i] = (byte) lowest;
+        }
+        out.write(rough);
+    }
+
+    private int get(byte @NotNull [][] layer, int x, int z) {
+        byte[] tile = layer[(z >> BITS) * this.tiles + (x >> BITS)];
+        return tile == null ? 0 : tile[(z & WIDE - 1) << BITS | x & WIDE - 1] & 255;
+    }
+
+    /** Both heights of 64 x 64 spots, or null when that place is not on the map. */
+    byte @Nullable [] tile(int x, int z) {
+        if (x < 0 || z < 0 || x >= this.tiles || z >= this.tiles) {
+            return null;
+        }
+        byte[] both = new byte[WIDE * WIDE * 2];
+        int from = 0;
+        for (byte[][] layer : new byte[][][] {this.highest, this.ground}) {
+            byte[] tile = layer[z * this.tiles + x];
+            if (tile != null) {
+                System.arraycopy(tile, 0, both, from, tile.length);
+            }
+            from += WIDE * WIDE;
+        }
+        return both;
     }
 
     void writeTo(@NotNull OutputStream out) throws IOException {

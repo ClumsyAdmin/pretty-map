@@ -47,6 +47,7 @@ public final class GroundMap {
     /** Counts how often the heights became others. */
     private volatile int topsVersion;
     private volatile Packed packedTops;
+    private volatile Packed packedRough;
 
     private record Packed(int version, byte @NotNull [] content) {
     }
@@ -276,6 +277,23 @@ public final class GroundMap {
             this.packedTops = packed;
         }
         return packed.content;
+    }
+
+    /** The file rough.gz as it is now: small enough to come before the first picture. Any thread may ask. */
+    public byte @NotNull [] rough() throws IOException {
+        int version = this.topsVersion;
+        Packed packed = this.packedRough;
+        if (packed == null || packed.version != version) {
+            packed = new Packed(version, Pack.zip(this.tops::writeRoughTo));
+            this.packedRough = packed;
+        }
+        return packed.content;
+    }
+
+    /** One of the files in tops/, or null when that place is not on the map. Any thread may ask. */
+    public byte @Nullable [] topsAt(int x, int z) throws IOException {
+        byte[] tile = this.tops.tile(x - this.spotX / GroundTops.WIDE, z - this.spotZ / GroundTops.WIDE);
+        return tile == null ? null : Pack.zip(tile);
     }
 
     /** Writes everything down for the next start. */

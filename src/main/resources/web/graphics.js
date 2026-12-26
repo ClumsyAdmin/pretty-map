@@ -66,10 +66,14 @@ function finishProgram(gl, { program, shaders }) {
 	return { program, at };
 }
 
-/** Returns for each its program, and where its settings are by name. Browsers make them side by side. */
-export function makePrograms(gl, ...sources) {
-	return sources.map(source => startProgram(gl, source)).map(started => finishProgram(gl, started));
+/** Browsers make programs side by side. Returns a function that waits for them, and then gives what `makePrograms` does. */
+export function startPrograms(gl, ...sources) {
+	const started = sources.map(source => startProgram(gl, source));
+	return () => started.map(one => finishProgram(gl, one));
 }
+
+/** Returns for each its program, and where its settings are by name. */
+export const makePrograms = (gl, ...sources) => startPrograms(gl, ...sources)();
 
 /** The same for one, while the page goes on drawing. */
 export async function makeProgramAside(gl, source) {

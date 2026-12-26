@@ -45,7 +45,10 @@ public final class PrettyMap implements AutoCloseable {
     private static final long STOP_WITHIN = 20_000;
     /** Pages load the heights anew rather than hear of more changes than this. */
     private static final int MOST_TOPS = 1000;
-    private static final Pattern PIECE = Pattern.compile("([0-7])/(-?\\d{1,7})_(-?\\d{1,7})\\.gz");
+    private static final Pattern PIECE = Pattern.compile("([0-7]|tops)/(-?\\d{1,7})_(-?\\d{1,7})\\.gz");
+    /** The level that a page loads before all others, and the most files of it that index.html names. */
+    private static final int COARSEST = 6;
+    private static final int MOST_COARSE = 300;
 
     /**
      * @param path   where its map lies in the folder
@@ -98,7 +101,7 @@ public final class PrettyMap implements AutoCloseable {
         this.worker = new MapWorker(this.packs, this.shapes, this.props, around.isServerBusy(), () -> settings.get().corePercent(), this::tell, logger);
         this.people = around.people();
         PrettyMapSettings now = settings.get();
-        this.server = new MapServer(this::read, this::about, this::feedFor, this.people, extras, logger);
+        this.server = new MapServer(this::read, this::about, this::known, this::feedFor, this.people, extras, logger);
         try {
             this.server.moveTo(now.webAddress());
         } catch (IOException ex) {
@@ -159,11 +162,19 @@ public final class PrettyMap implements AutoCloseable {
             return null;
         }
         Matcher piece = PIECE.matcher(name);
+        if (piece.matches() && piece.group(1).equals("tops")) {
+            byte[] tops = files.ground.topsAt(Integer.parseInt(piece.group(2)), Integer.parseInt(piece.group(3)));
+            return tops == null ? null : new MapFile(tops, false);
+        }
         if (piece.matches()) {
             return files.store.read(new PieceStore.Key(Integer.parseInt(piece.group(1)),
                     Integer.parseInt(piece.group(2)), Integer.parseInt(piece.group(3))), wanted, has);
         }
-        return new MapFile(name.equals("list.gz") ? files.store.list() : files.ground.tops(), false);
+        return new MapFile(switch (name) {
+            case "list.gz" -> files.store.list();
+            case "rough.gz" -> files.ground.rough();
+            default -> files.ground.tops();
+        }, false);
     }
 
     /** Null when there is no such world. No name stands for the first one. */
@@ -199,6 +210,24 @@ public final class PrettyMap implements AutoCloseable {
                 .forEach(shown -> list.add(about(shown)));
         json.add("worlds", list);
         return json.toString();
+    }
+
+    /** What index.html brings along: the same, and for each folder the files of the coarsest level. */
+    private @NotNull String known() {
+        // Asked first: a world that comes in the meantime may lack in there, but not in the files
+        String about = about();
+        JsonObject rough = new JsonObject();
+        for (Shown shown : this.worlds.values()) {
+            Opened files = shown.files.get();
+            if (files == null) {
+                continue;
+            }
+            JsonArray numbers = new JsonArray();
+            files.store.filesOf(COARSEST).stream().limit(MOST_COARSE).forEach(file ->
+                    IntStream.of(file.key().x(), file.key().z(), file.version()).forEach(numbers::add));
+            rough.add(shown.path, numbers);
+        }
+        return "{\"about\":" + about + ",\"rough\":" + rough + "}";
     }
 
     private static @NotNull JsonObject about(@NotNull Shown shown) {

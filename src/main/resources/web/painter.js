@@ -1,5 +1,5 @@
 // Draws the chosen pieces.
-import { drawFaces, FACES_UNIT, loadTextures, makeCorners, makePrograms } from './graphics.js';
+import { drawFaces, FACES_UNIT, loadTextures, makeCorners, startPrograms } from './graphics.js';
 import { BLOCKS, LAST_CELLS, PROPS, widthOf } from './levels.js';
 import { touch } from './redraw.js';
 import { BLOCKS as BLOCK_SHADERS, CELLS, COLUMNS, SEA } from './shaders.js';
@@ -9,6 +9,9 @@ import { LOOKS } from './worlds.js';
 const ROOMS_UNTIL = 150, SMALL_UNTIL = 220;
 
 const TRY_AGAIN = 5000;
+
+/** Long before the first picture: these take the graphics chip a while. */
+export const startPainter = gl => startPrograms(gl, BLOCK_SHADERS, CELLS, COLUMNS, SEA);
 
 export class Painter {
 	#gl;
@@ -28,10 +31,11 @@ export class Painter {
 	only = null;
 	all = false;
 
-	constructor(gl, city) {
+	/** `programs` is what `startPainter` returned. */
+	constructor(gl, city, programs) {
 		this.#gl = gl;
 		this.#city = city;
-		[this.#blocks, this.#cells, this.#columns, this.#sea] = makePrograms(gl, BLOCK_SHADERS, CELLS, COLUMNS, SEA);
+		[this.#blocks, this.#cells, this.#columns, this.#sea] = programs();
 		this.#corners = makeCorners(gl);
 	}
 

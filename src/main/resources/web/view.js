@@ -8,7 +8,7 @@ import { Film } from './film.js';
 import { follow } from './follow.js';
 import { openGraphics, reopenWhenLost } from './graphics.js';
 import { listen } from './news.js';
-import { Painter } from './painter.js';
+import { Painter, startPainter } from './painter.js';
 import { Pieces } from './pieces.js';
 import { redraw, run, touch, wake } from './redraw.js';
 import { Sharpness } from './sharpness.js';
@@ -30,9 +30,10 @@ reopenWhenLost(canvas, () => {
 	if (hasDrawn) sessionStorage.back = JSON.stringify(Object.fromEntries(PLACE.map(key => [key, camera[key]])));
 });
 
+const programs = startPainter(gl);
 const city = await City.load();
 const camera = new Camera(city);
-const painter = new Painter(gl, city);
+const painter = new Painter(gl, city, programs);
 const film = new Film(gl);
 const pieces = new Pieces(gl, city, showTable);
 const chooser = new Chooser(pieces, camera, city);
@@ -137,6 +138,12 @@ async function showTable({ table, tints, isOther }) {
 	touch();
 }
 
+const shapesAtFirst = city.about.shapes;
+city.confirm().then(about => {
+	// Unless news were faster
+	if (city.about.shapes === shapesAtFirst) lastNews = lastNews.then(() => takeShapes(about));
+}).catch(error => console.warn(error));
+
 let lastNews = Promise.resolve();
 
 /** One after the other, or an older change could undo a newer one. */
@@ -148,8 +155,8 @@ function renew(change) {
 async function take({ shapes, props, files, version, tops }, id) {
 	await takeShapes({ shapes, props });
 	if (city.about.id !== id) return;
-	if (tops) city.changeTops(tops);
-	else await city.refreshTops();
+	if (tops) city.heights.change(tops);
+	else await city.refreshHeights();
 	if (city.about.id !== id) return;
 	pieces.renew(files);
 	city.version = version;
@@ -251,7 +258,9 @@ window.view = {
 	ground: (x, y) => controls.ground(x, y),
 	zoom: (factor, x, y) => controls.zoom(factor, x, y),
 	stop: () => controls.stop(),
-	heightAt: (x, z, plane) => city.heightAt(x, z, plane),
+	/** A promise, kept once `heightAt` is exact everywhere and not only around the first picture. */
+	heights: city.isComplete,
+	heightAt: (x, z, plane) => city.heights.at(x, z, plane),
 	eye: () => camera.eye,
 	busy: () => pieces.coming + painter.coming,
 	isComplete: () => pieces.isComplete,
@@ -261,7 +270,11 @@ window.view = {
 	get matrix() { return camera.matrix; },
 	set sharp(value) { sharpness.fix(value); },
 };
-sendShapes();
+// A map without any pieces must not wait for ever
+Promise.race([pieces.hasBegun, new Promise(done => setTimeout(done, 1000))]).then(() => {
+	city.loadShapes();
+	return sendShapes();
+}).catch(error => console.warn(error));
 open();
 if (!app) {
 	addEventListener('hashchange', () => {

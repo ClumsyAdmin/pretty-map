@@ -3,7 +3,6 @@ import { free } from './free.js';
 import { discard, upload } from './graphics.js';
 import { BLOCKS, COARSEST, LAST_CELLS, nameOf, namesAbove, PROPS, ROUGH, TALLEST, widthOf } from './levels.js';
 import { touch, wake } from './redraw.js';
-import { workers } from './workers.js';
 
 /** Files on their way at the same time, and those among them that are only loaded ahead. */
 const FILES_AT_ONCE = 20, FILES_AHEAD = 6;
@@ -37,6 +36,7 @@ export class Pieces {
 	#grounds = new Map();
 	#missing = 0;
 	#onTable;
+	#begin;
 	#files = 0;
 	#bytes = 0;
 	/** Counts the worlds: what comes for an earlier one is thrown away. */
@@ -49,6 +49,11 @@ export class Pieces {
 	/** The number of the frame that is being drawn. */
 	frame = 0;
 
+	/** Kept as soon as a worker has said something: from then on nothing holds up the first picture any more. */
+	hasBegun = new Promise(resolve => {
+		this.#begin = resolve;
+	});
+
 	/** `onTable` gets what the graphics chip has to know about the shapes of blocks, worked out by a worker. */
 	constructor(gl, city, onTable) {
 		this.#gl = gl;
@@ -60,6 +65,7 @@ export class Pieces {
 	#hire(worker) {
 		worker.files = 0;
 		worker.onmessage = ({ data }) => {
+			this.#begin();
 			if (data.tables) {
 				for (const other of workers) if (other !== worker) other.postMessage({ tables: data.tables });
 				this.#onTable(data);
@@ -106,14 +112,14 @@ export class Pieces {
 	topOf(level, x, z) {
 		if (level > LAST_CELLS) return TALLEST;
 		const name = nameOf(level, x, z), width = widthOf(level);
-		if (!this.#tops.has(name)) this.#tops.set(name, this.#city.highestIn(x * width, z * width, width) + ABOVE_ROOFS);
+		if (!this.#tops.has(name)) this.#tops.set(name, this.#city.heights.highestIn(x * width, z * width, width) + ABOVE_ROOFS);
 		return this.#tops.get(name);
 	}
 
 	/** How low the ground of a place lies: a guess that misses pits. */
 	groundOf(level, x, z) {
 		const name = nameOf(level, x, z), width = widthOf(level);
-		if (!this.#grounds.has(name)) this.#grounds.set(name, this.#city.lowestIn(x * width, z * width, width) - BELOW_GROUND);
+		if (!this.#grounds.has(name)) this.#grounds.set(name, this.#city.heights.lowestIn(x * width, z * width, width) - BELOW_GROUND);
 		return this.#grounds.get(name);
 	}
 
@@ -195,7 +201,10 @@ export class Pieces {
 		worker.files++;
 		this.#files++;
 		this.coming += ids.filter(Boolean).length;
-		worker.postMessage({ ids, kind: kindOf(level), url, base });
+		const send = packed => worker.postMessage({ ids, kind: kindOf(level), url, base, packed }, packed ? [packed] : []);
+		if (earlyPieces[url]) earlyPieces[url].then(send);
+		else send();
+		delete earlyPieces[url];
 	}
 
 	/** Hands finished pieces to the graphics chip. */
@@ -216,6 +225,7 @@ export class Pieces {
 		if (mesh.error) {
 			if (piece.state === 'here') setTimeout(() => this.#spoil(piece), TRY_AGAIN);
 			else piece.state = 'none';
+			if (mesh.isLost) setTimeout(() => this.#wantAgain(piece), TRY_AGAIN);
 			touch();
 			return;
 		}
@@ -283,6 +293,12 @@ export class Pieces {
 		workers[0].postMessage({ shapes }, [shapes.buffer]);
 	}
 
+	#wantAgain(piece) {
+		if (piece.state !== 'none') return;
+		piece.state = 'wanted';
+		touch();
+	}
+
 	#spoil(piece) {
 		piece.isOld = true;
 		touch();
@@ -314,7 +330,7 @@ export class Pieces {
 		const width = widthOf(level);
 		for (let i = 0; i < 4; i++) {
 			const x = fileX * 2 + (i & 1), z = fileZ * 2 + (i >> 1);
-			this.#noteTop(level, x, z, this.#city.highestIn(x * width, z * width, width) + ABOVE_ROOFS);
+			this.#noteTop(level, x, z, this.#city.heights.highestIn(x * width, z * width, width) + ABOVE_ROOFS);
 		}
 	}
 

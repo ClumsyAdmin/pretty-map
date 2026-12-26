@@ -13,6 +13,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -40,7 +42,7 @@ class MapServerTest {
         Files.writeString(this.folder.resolve("map/worlds/the_end/0/1_1.gz"), "end");
         Files.writeString(this.folder.resolve("map/worlds/the_end/chunks.gz"), "private");
         Files.writeString(this.folder.resolve("secret.gz"), "private");
-        this.server = new MapServer(this::read, () -> "{}",
+        this.server = new MapServer(this::read, () -> "{}", () -> "{\"about\":\"</script>\"}",
                 world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, new OneFace(), new NoExtras(),
                 Logger.getLogger("test"));
         this.server.moveTo(new WebAddress("127.0.0.1", 0, null));
@@ -128,6 +130,23 @@ class MapServerTest {
         HttpResponse<String> packed = get("/view.js", "Accept-Encoding", "gzip, br");
         Assertions.assertEquals("gzip", packed.headers().firstValue("Content-Encoding").orElse(""));
         Assertions.assertFalse(packed.body().contains("import"));
+    }
+
+    @Test
+    void scriptsAreKeptForGoodUnderTheirVersion() throws IOException, InterruptedException {
+        Matcher script = Pattern.compile("\"(page/[0-9a-f]+)/city\\.js\"").matcher(get("/").body());
+        Assertions.assertTrue(script.find());
+        HttpResponse<String> answer = get("/" + script.group(1) + "/city.js");
+        Assertions.assertEquals(get("/city.js").body(), answer.body());
+        Assertions.assertTrue(keeping(answer).contains("immutable"));
+        Assertions.assertFalse(keeping(get("/city.js")).contains("immutable"));
+        Assertions.assertFalse(keeping(get("/page/0/city.js")).contains("immutable"));
+        Assertions.assertEquals("no-cache", keeping(get("/")));
+        Assertions.assertEquals(404, get("/" + script.group(1) + "/none.js").statusCode());
+    }
+
+    private static String keeping(HttpResponse<String> answer) {
+        return answer.headers().firstValue("Cache-Control").orElse("");
     }
 
     @Test

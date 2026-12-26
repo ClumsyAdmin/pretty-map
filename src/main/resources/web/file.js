@@ -13,8 +13,8 @@ let tellsWhatItKept = true;
 const pathOf = url => url.split('?')[0], versionOf = url => new URL(url).searchParams.get('v');
 
 /** Returns { bytes, size, times }: the unpacked file, how many bytes came, and how long fetching and unpacking took. */
-export async function load(url) {
-	const start = performance.now(), packed = await get(url), fetched = performance.now();
+export async function load(url, known) {
+	const start = performance.now(), packed = known ?? await get(url), fetched = performance.now();
 	const bytes = await unpack(packed), size = packed.byteLength;
 	free(packed);
 	return { bytes, size, times: [fetched - start, performance.now() - fetched] };

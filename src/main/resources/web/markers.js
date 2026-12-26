@@ -1,5 +1,5 @@
 // Points, lines and areas on the map. Loaded once there are any.
-import { BOTTOM, GROUND } from './city.js';
+import { BOTTOM, GROUND } from './heights.js';
 import { book } from './marker-book.js';
 import { Card } from './marker-card.js';
 import { isShown, listLayers } from './marker-layers.js';
@@ -23,6 +23,8 @@ const NEAR = 250, AROUND = 3, LEAST = 120;
 const GUEST = 'found', SPOT = 'spot';
 
 const { canvas, gl } = view;
+// Areas lie on the ground
+await view.heights;
 const painter = new MarkerPainter(gl), signs = new Signs(gl);
 const card = new Card(), part = document.querySelector('#card');
 /** Ids of layers whose lines and areas have to be made before they can be seen. */

@@ -1,5 +1,5 @@
 // Looks at a place on the ground from a distance, and works out what that means for the picture.
-import { BOTTOM, GROUND, ROOFS } from './city.js';
+import { BOTTOM, GROUND, ROOFS } from './heights.js';
 import { touch } from './redraw.js';
 
 /** Where the camera looks between islands, until it has been over one. */
@@ -59,7 +59,7 @@ export class Camera {
 	}
 
 	#floor() {
-		const { kind, sea } = this.#city.about, height = this.#city.heightAt(this.x, this.z, GROUND);
+		const { kind, sea } = this.#city.about, height = this.#city.heights.at(this.x, this.z, GROUND);
 		// Between islands there is nothing to stand on: stays as high as it is
 		if (kind === 'floating') return height > BOTTOM ? height : this.y - 2;
 		return Math.max(sea - 1, height);
@@ -69,13 +69,13 @@ export class Camera {
 		const pitch = radians(degrees), turn = radians(this.r);
 		const x = this.x - Math.sin(pitch) * Math.sin(turn) * this.d;
 		const z = this.z + Math.sin(pitch) * Math.cos(turn) * this.d;
-		const lowest = Math.max(this.#groundAround(x, z) + 5, this.#city.heightAt(x, z, ROOFS) + 3);
+		const lowest = Math.max(this.#groundAround(x, z) + 5, this.#city.heights.at(x, z, ROOFS) + 3);
 		return this.y + Math.cos(pitch) * this.d < lowest;
 	}
 
 	#groundAround(x, z) {
 		return Math.max(BOTTOM, ...[[0, 0], [-6, 0], [6, 0], [0, -6], [0, 6]].map(([dx, dz]) =>
-			this.#city.heightAt(x + dx, z + dz, GROUND)));
+			this.#city.heights.at(x + dx, z + dz, GROUND)));
 	}
 
 	/** Works out the matrix, and what lies in the picture. Heights in here are counted from the bottom of the world. */
@@ -95,7 +95,7 @@ export class Camera {
 		Object.assign(this, { back, right, up, forward: [Math.sin(turn), 0, -Math.cos(turn)] });
 
 		const eye = [this.x + back[0] * this.reach, this.y - BOTTOM + back[1] * this.reach, this.z + back[2] * this.reach];
-		eye[1] = Math.max(eye[1], this.#city.heightAt(eye[0], eye[2], GROUND) - BOTTOM + 3);
+		eye[1] = Math.max(eye[1], this.#city.heights.at(eye[0], eye[2], GROUND) - BOTTOM + 3);
 		this.eye = eye;
 
 		// Everything is drawn relative to the eye, so the matrix only turns and projects
