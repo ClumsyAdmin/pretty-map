@@ -41,9 +41,13 @@ public final class BlockDefaults implements Function<String, Map<String, String>
         return from < 0 ? Map.of() : Map.copyOf(BlockNames.properties(block.substring(from + 1, block.length() - 1)));
     }
 
-    /** Empty when this version of Minecraft does not know the block: it is drawn from the pack, or not at all. */
+    /**
+     * Empty when this version of Minecraft does not know the block: it is drawn from the pack, or not at all.
+     *
+     * @param block its name. Without a namespace it is one of Minecraft's own, as in Minecraft itself
+     */
     @Override
     public @NotNull Map<String, String> apply(@NotNull String block) {
-        return this.known.getOrDefault(block, Map.of());
+        return this.known.getOrDefault(block.indexOf(':') < 0 ? "minecraft:" + block : block, Map.of());
     }
 }

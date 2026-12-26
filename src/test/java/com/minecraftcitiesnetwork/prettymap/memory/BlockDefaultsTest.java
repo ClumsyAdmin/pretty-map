@@ -18,6 +18,12 @@ class BlockDefaultsTest {
     }
 
     @Test
+    void aNameWithoutNamespaceIsOneOfMinecraft() {
+        Assertions.assertEquals(this.defaults.apply("minecraft:lever"), this.defaults.apply("lever"));
+        Assertions.assertEquals(Map.of(), this.defaults.apply("other:lever"));
+    }
+
+    @Test
     void aBlockThatNobodyKnowsHasNone() {
         Assertions.assertEquals(Map.of(), this.defaults.apply("minecraft:gone"));
     }
