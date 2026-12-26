@@ -31,8 +31,8 @@ link: ''
 certificate: ''
 certificate-key: ''
 
-# How much of the processor drawing may use, in percent of one core. With more than 100, up to 200, more threads read
-# the world, so the first drawing is done sooner. It stops by itself while the server is busy.
+# How much of the processor drawing may use, in percent of one core. With more than 100, up to 800, more threads read
+# and build new land, so the first drawing is done sooner. It stops by itself while the server is busy.
 core-percent: 50
 
 # Packs with your own textures, as folders or zips, from the server's folder. The first one wins.

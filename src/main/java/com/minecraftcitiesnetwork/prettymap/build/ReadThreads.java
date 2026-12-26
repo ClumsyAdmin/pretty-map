@@ -13,7 +13,7 @@ import org.jetbrains.annotations.NotNull;
 /** The threads that read chunks ahead. There are none while there is nothing to read. */
 final class ReadThreads implements AutoCloseable {
 
-    /** Reading is a quarter of the work, so two are always ahead of the one thread that draws. */
+    /** Reading is a third of the work, so two are always ahead of one thread that draws. */
     private static final int COUNT = 2;
     private static final long KEEP_SECONDS = 5;
     private static final long STOP_SECONDS = 2;
@@ -26,6 +26,16 @@ final class ReadThreads implements AutoCloseable {
 
     ReadThreads() {
         this.threads.allowCoreThreadTimeOut(true);
+    }
+
+    /** @param builders how many patches are built at once. As many threads keep ahead of them */
+    void keepAheadOf(int builders) {
+        int count = Math.max(COUNT, builders);
+        if (count > this.threads.getMaximumPoolSize()) {
+            this.threads.setMaximumPoolSize(count);
+        }
+        this.threads.setCorePoolSize(count);
+        this.threads.setMaximumPoolSize(count);
     }
 
     <T> @NotNull Future<T> submit(@NotNull Callable<T> work) {

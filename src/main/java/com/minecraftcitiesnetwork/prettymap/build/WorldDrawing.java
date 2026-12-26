@@ -1,6 +1,7 @@
 package com.minecraftcitiesnetwork.prettymap.build;
 
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
+import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
 import com.minecraftcitiesnetwork.prettymap.anvil.RegionFolder;
 import com.minecraftcitiesnetwork.prettymap.city.Looks;
 import com.minecraftcitiesnetwork.prettymap.city.Patch;
@@ -83,6 +84,8 @@ final class WorldDrawing {
     private final Restless restless = new Restless();
     private final Views views = new Views();
     private final Map<ChunkLedger.Place, Integer> failed = new HashMap<>();
+    /** Patches that other threads build now, with the chunks as they were when those began. */
+    private final Map<ChunkLedger.Place, Flight> flights = new HashMap<>();
     /** Cannot be drawn. Left alone until something in them changes. */
     private final Set<ChunkLedger.Place> broken = new HashSet<>();
     private final Set<PieceStore.Key> unsent = new HashSet<>();
@@ -159,6 +162,7 @@ final class WorldDrawing {
 
     /** Draws everything anew, while the old map stays on show. */
     void redraw() {
+        this.flights.clear();
         this.failed.clear();
         this.broken.clear();
         this.views.clear();
@@ -179,6 +183,7 @@ final class WorldDrawing {
             if (number != this.ledger.cut(patch)) {
                 this.ledger.setCut(patch, number);
                 this.ledger.drawn().remove(patch);
+                this.flights.remove(patch);
                 this.failed.remove(patch);
                 this.broken.remove(patch);
                 this.views.take(patch);
@@ -198,6 +203,8 @@ final class WorldDrawing {
     void showProps(@NotNull Props props) {
         this.props = props;
         this.arePropsNew = true;
+        // They would be written with things that are not ready
+        this.flights.clear();
     }
 
     /** Finds out where something else stands than when the patches were drawn, while the map was off or since. */
@@ -246,7 +253,7 @@ final class WorldDrawing {
                 this.isUnsaved = true;
                 this.broken.remove(patch);
                 if (isShown(patch)) {
-                    this.waiting.add(patch, chunk, now, 0);
+                    addWaiting(patch, chunk, now, 0);
                 }
             }
         }
@@ -273,9 +280,20 @@ final class WorldDrawing {
         this.propWriter = new PropWriter(looks);
     }
 
-    /** Whether blocks of the patch are on the map now. */
+    /** Whether blocks of the patch are on the map now, or on their way there. */
     private boolean isShown(@NotNull ChunkLedger.Place patch) {
-        return this.ledger.drawn().contains(patch) && this.ledger.cut(patch) != LandCut.NOTHING;
+        return this.flights.containsKey(patch)
+                || this.ledger.drawn().contains(patch) && this.ledger.cut(patch) != LandCut.NOTHING;
+    }
+
+    /** Puts a patch on the list. One that is being built just now has to be finished first. */
+    private void addWaiting(@NotNull ChunkLedger.Place patch, @NotNull ChunkPlace chunk, long now, long later) {
+        Flight flight = this.flights.get(patch);
+        if (flight == null) {
+            this.waiting.add(patch, chunk, now, later);
+        } else {
+            flight.late().add(chunk);
+        }
     }
 
     /** Patches that still have to be drawn, as of the last {@link #next}. */
@@ -292,7 +310,7 @@ final class WorldDrawing {
             return null;
         }
         List<ChunkLedger.Place> open = this.patches.stream().filter(this::isOpen).toList();
-        this.left = open.size();
+        this.left = open.size() + this.flights.size();
         ChunkLedger.Place built = this.waiting.first();
         if (built != null && this.waiting.dueAt(built) <= now) {
             // Below zero, so that it comes before new land, and what waits for longest comes first
@@ -303,7 +321,7 @@ final class WorldDrawing {
     }
 
     private boolean isOpen(@NotNull ChunkLedger.Place patch) {
-        return !this.ledger.drawn().contains(patch) && !this.broken.contains(patch);
+        return !this.ledger.drawn().contains(patch) && !this.broken.contains(patch) && !this.flights.containsKey(patch);
     }
 
     /** What is nearest to the middle comes first, and what failed before comes last. */
@@ -383,7 +401,7 @@ final class WorldDrawing {
         around.removeIf(patch -> patch.equals(drawn) || !isShown(patch));
         if (!around.isEmpty()) {
             long later = this.restless.delay(chunk, this.ledger.fingerprint(chunk.x(), chunk.z()), now);
-            around.forEach(patch -> this.waiting.add(patch, chunk, now, later));
+            around.forEach(patch -> addWaiting(patch, chunk, now, later));
         }
     }
 
@@ -480,16 +498,13 @@ final class WorldDrawing {
         Set<ChunkPlace> built = this.waiting.take(place);
         boolean isDrawn = false;
         try {
-            ReadAhead ahead = isReadAhead && !task.isChange && startReading(place) ? this.readAhead : null;
+            ReadAhead ahead = isReadAhead && !task.isChange && startReading(place, 1) ? this.readAhead : null;
             isDrawn = drawPatch(place, built, task.isChange, ahead, builder, shapes);
         } catch (CancellationException ex) {
             built.forEach(chunk -> this.waiting.add(place, chunk, start, 0));
             return false;
         } catch (RuntimeException ex) {
-            this.broken.add(place);
-            this.ledger.drawn().remove(place);
-            this.logger.log(Level.SEVERE, "Could not draw " + this.world.id() + " at block " + place.x() * Patch.SIZE
-                    + ", " + place.z() * Patch.SIZE + ". Drawing the rest without it.", ex);
+            leaveOut(place, ex);
             return false;
         }
         long now = System.currentTimeMillis();
@@ -497,6 +512,92 @@ final class WorldDrawing {
         this.waiting.rest(place, now, (this.clock.getCurrentThreadCpuTime() - worked) / 1_000_000);
         if (!isDrawn && task.isChange) {
             built.forEach(chunk -> this.waiting.add(place, chunk, now, TRY_AGAIN));
+        }
+        return isDrawn;
+    }
+
+    private void leaveOut(@NotNull ChunkLedger.Place place, @NotNull RuntimeException ex) {
+        this.broken.add(place);
+        this.ledger.drawn().remove(place);
+        this.logger.log(Level.SEVERE, "Could not draw " + this.world.id() + " at block " + place.x() * Patch.SIZE
+                + ", " + place.z() * Patch.SIZE + ". Drawing the rest without it.", ex);
+    }
+
+    /**
+     * Whether a patch of new land may be handed to another thread. One without any land on the map takes no time, and
+     * what was drawn before is best drawn at once.
+     */
+    boolean canTakeOff(@NotNull Task task) {
+        return !task.isChange && this.ledger.cut(task.place) != LandCut.NOTHING;
+    }
+
+    /**
+     * Reads the chunks of a patch of new land, so that another thread can build it. {@link #land} has to follow.
+     *
+     * @param more so many patches after this one are read ahead
+     * @return null when it has to wait, as something could not be read or the map is stopped
+     */
+    @Nullable Flight takeOff(@NotNull Task task, int more) {
+        ChunkLedger.Place place = task.place;
+        ReadAhead ahead = startReading(place, more) ? this.readAhead : null;
+        ChunkReader reader = new ChunkReader(this.regions, ahead, this.live, this.ledger);
+        Map<ChunkPlace, List<ChunkSection>> chunks = new HashMap<>();
+        Set<ChunkPlace> built = this.waiting.take(place);
+        try {
+            for (ChunkPlace chunk : chunksOf(place)) {
+                if (this.isStopped.getAsBoolean()) {
+                    return null;
+                }
+                chunks.put(chunk, reader.read(chunk.x(), chunk.z()));
+            }
+        } catch (RuntimeException ex) {
+            leaveOut(place, ex);
+            return null;
+        } finally {
+            // The ledger knows these as they are now, so others that show them otherwise have to be drawn again
+            long now = System.currentTimeMillis();
+            reader.changed().forEach(chunk -> wait(chunk, place, now));
+        }
+        if (isTriedAgain(place, reader)) {
+            return null;
+        }
+        Flight flight = new Flight(this, place, new PatchView(place.x(), place.z(), this.world.kind(),
+                this.ledger.cut(place) == LandCut.WHOLE ? null : this.cut.leftOut(place.x(), place.z())), built, chunks);
+        this.flights.put(place, flight);
+        return flight;
+    }
+
+    /**
+     * Writes down what another thread has built.
+     *
+     * @param patch   null when that failed
+     * @param failure null when it did not
+     * @param cost    the processor time it took, in milliseconds
+     * @return whether the patch is drawn now
+     */
+    boolean land(@NotNull Flight flight, @Nullable Patch patch, @Nullable RuntimeException failure, long cost,
+                 @NotNull Shapes shapes) {
+        ChunkLedger.Place place = flight.place();
+        // Otherwise it has to look different by now, and will be drawn again as a whole
+        if (!this.flights.remove(place, flight)) {
+            return false;
+        }
+        boolean isDrawn = false;
+        try {
+            if (failure != null) {
+                throw failure;
+            }
+            isDrawn = store(place, flight.view(), patch, flight.built(), false, shapes);
+        } catch (RuntimeException ex) {
+            leaveOut(place, ex);
+        }
+        long now = System.currentTimeMillis();
+        this.waiting.rest(place, now, cost);
+        if (isDrawn) {
+            flight.late().forEach(chunk -> this.waiting.add(place, chunk, now, 0));
+        } else if (!flight.late().isEmpty()) {
+            // Whatever was wrong with it may be gone
+            this.broken.remove(place);
         }
         return isDrawn;
     }
@@ -527,12 +628,24 @@ final class WorldDrawing {
             // With a view, only what was built is drawn: something else that is different is up next
             wait(chunk, known == null || built.contains(chunk) ? place : null, now);
         }
-        if (chunks.failure() != null) {
-            if (this.failed.merge(place, 1, Integer::sum) < TRIES) {
-                return false;
-            }
-            this.logger.log(Level.WARNING, "Drawing the map without some chunks that cannot be read.", chunks.failure());
+        return !isTriedAgain(place, chunks) && store(place, view, patch, built, isChange, shapes);
+    }
+
+    /** Whether something could not be read, but may be when the patch has its next turn. */
+    private boolean isTriedAgain(@NotNull ChunkLedger.Place place, @NotNull ChunkReader chunks) {
+        if (chunks.failure() == null) {
+            return false;
         }
+        if (this.failed.merge(place, 1, Integer::sum) < TRIES) {
+            return true;
+        }
+        this.logger.log(Level.WARNING, "Drawing the map without some chunks that cannot be read.", chunks.failure());
+        return false;
+    }
+
+    /** Writes a patch down as it was built. Returns whether that worked. */
+    private boolean store(@NotNull ChunkLedger.Place place, @NotNull PatchView view, @NotNull Patch patch,
+                          @NotNull Set<ChunkPlace> built, boolean isChange, @NotNull Shapes shapes) {
         try {
             List<Piece> stands = drawProps(place, view);
             shapes.noteNames();
@@ -547,7 +660,7 @@ final class WorldDrawing {
             this.failed.remove(place);
             this.isUnsaved = true;
             if (isChange) {
-                this.views.keep(place, view, now);
+                this.views.keep(place, view, System.currentTimeMillis());
             }
             return true;
         } catch (IOException ex) {
@@ -557,15 +670,16 @@ final class WorldDrawing {
         }
     }
 
-    /** Has the chunks of this patch read, and then those of the patch after it. Returns whether that worked. */
-    private boolean startReading(@NotNull ChunkLedger.Place place) {
+    /** Has the chunks of this patch read, and then those of so many patches after it. Returns whether that worked. */
+    private boolean startReading(@NotNull ChunkLedger.Place place, int more) {
         if (this.ledger.cut(place) == LandCut.NOTHING) {
             return false;
         }
         Set<ChunkPlace> chunks = new LinkedHashSet<>(chunksOf(place));
         this.patches.stream().filter(patch -> !patch.equals(place) && isOpen(patch)
                         && this.ledger.cut(patch) != LandCut.NOTHING)
-                .min(Comparator.comparingDouble(this::rank)).ifPresent(patch -> chunks.addAll(chunksOf(patch)));
+                .sorted(Comparator.comparingDouble(this::rank)).limit(more)
+                .forEach(patch -> chunks.addAll(chunksOf(patch)));
         chunks.removeIf(this.live::holds);
         try {
             this.readAhead.need(chunks);
@@ -584,6 +698,11 @@ final class WorldDrawing {
             }
         }
         return all;
+    }
+
+    /** What is being built now is thrown away. Those patches are drawn again. */
+    void forgetFlights() {
+        this.flights.clear();
     }
 
     /** Gives back the memory that only drawing needs. */

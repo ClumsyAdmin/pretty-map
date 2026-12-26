@@ -1,0 +1,70 @@
+package com.minecraftcitiesnetwork.prettymap.build;
+
+import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
+import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
+import com.minecraftcitiesnetwork.prettymap.city.Patch;
+import com.minecraftcitiesnetwork.prettymap.city.PatchBuilder;
+import com.minecraftcitiesnetwork.prettymap.city.PatchView;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.jetbrains.annotations.NotNull;
+
+/**
+ * A patch of new land whose chunks were read, and which another thread builds now. {@link WorldDrawing} makes them, and
+ * writes down what comes out. Only {@link #build} may run on that other thread.
+ */
+final class Flight {
+
+    /** In nanoseconds. */
+    private final long start = System.nanoTime();
+    private final WorldDrawing world;
+    private final ChunkLedger.Place place;
+    private final PatchView view;
+    /** What was built in the patch before its chunks were read. */
+    private final Set<ChunkPlace> built;
+    /** What was built after that, which this drawing does not show. */
+    private final Set<ChunkPlace> late = new HashSet<>();
+    private Map<ChunkPlace, List<ChunkSection>> chunks;
+
+    Flight(@NotNull WorldDrawing world, @NotNull ChunkLedger.Place place, @NotNull PatchView view,
+           @NotNull Set<ChunkPlace> built, @NotNull Map<ChunkPlace, List<ChunkSection>> chunks) {
+        this.world = world;
+        this.place = place;
+        this.view = view;
+        this.built = built;
+        this.chunks = chunks;
+    }
+
+    @NotNull Patch build(@NotNull PatchBuilder builder) {
+        Map<ChunkPlace, List<ChunkSection>> read = this.chunks;
+        // They are large, and nobody needs them after this
+        this.chunks = null;
+        return builder.build(this.view, (x, z) -> read.getOrDefault(new ChunkPlace(x, z), List.of()));
+    }
+
+    long start() {
+        return this.start;
+    }
+
+    @NotNull WorldDrawing world() {
+        return this.world;
+    }
+
+    @NotNull ChunkLedger.Place place() {
+        return this.place;
+    }
+
+    @NotNull PatchView view() {
+        return this.view;
+    }
+
+    @NotNull Set<ChunkPlace> built() {
+        return this.built;
+    }
+
+    @NotNull Set<ChunkPlace> late() {
+        return this.late;
+    }
+}

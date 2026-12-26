@@ -5,10 +5,10 @@ import com.google.gson.JsonObject;
 import com.minecraftcitiesnetwork.prettymap.city.Looks;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.jetbrains.annotations.NotNull;
@@ -32,7 +32,8 @@ public final class BlockShapes implements Looks {
     private final ShapeTable table;
     private final ModelReader reader;
     private final List<String> names = new ArrayList<>();
-    private final Map<String, Integer> numbers = new HashMap<>();
+    /** A number is in here only once all facts about it are, so whoever finds one needs no lock. */
+    private final Map<String, Integer> numbers = new ConcurrentHashMap<>();
     private final List<Entry> entries = new ArrayList<>();
     // Read from other threads without a lock, so they are swapped whole when they grow
     private volatile Facts facts = new Facts(new byte[0], new int[0], new float[0]);
@@ -84,7 +85,13 @@ public final class BlockShapes implements Looks {
     }
 
     @Override
-    public synchronized int numberOf(@NotNull String state) {
+    public int numberOf(@NotNull String state) {
+        // Several threads ask for the same few all the time
+        Integer known = this.numbers.get(state);
+        return known != null ? known : learn(state);
+    }
+
+    private synchronized int learn(@NotNull String state) {
         Integer known = this.numbers.get(state);
         if (known != null) {
             return known;

@@ -18,7 +18,7 @@ import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
@@ -96,7 +96,11 @@ public final class MapWorker implements Runnable {
      * longer instead, so all of it together keeps to its share.
      */
     private final Pace changePace = new Pace();
-    private final CountDownLatch stop = new CountDownLatch(1);
+    private volatile boolean isStopped;
+    /** Something happened that the thread should not sleep through. */
+    private final Semaphore alarm = new Semaphore(0);
+    /** They build new land while the map may use more than one core. */
+    private final BuildThreads builders = new BuildThreads(this.alarm::release);
     private boolean isRedrawnAll;
     private volatile boolean isRedrawWanted;
     private volatile int left;
@@ -107,6 +111,8 @@ public final class MapWorker implements Runnable {
     private long lastNotice;
     private long lastDraw;
     private PatchBuilder builder;
+    /** Whether anybody still has the large working memory that drawing needs. */
+    private boolean hasMemory;
 
     public MapWorker(@NotNull Packs packs, @NotNull ShapeFiles shapeFiles, @NotNull PropFiles propFiles,
                      @NotNull BooleanSupplier isServerBusy, @NotNull IntSupplier share,
@@ -171,11 +177,12 @@ public final class MapWorker implements Runnable {
      * would shut whatever file it has open, down to the models of blocks. Any thread may call this.
      */
     public void stop() {
-        this.stop.countDown();
+        this.isStopped = true;
+        this.alarm.release();
     }
 
     private boolean isStopped() {
-        return this.stop.getCount() == 0;
+        return this.isStopped;
     }
 
     /** Patches of all worlds that still have to be drawn. */
@@ -224,6 +231,7 @@ public final class MapWorker implements Runnable {
             this.hasEnded = true;
             // The next start works out the shapes of blocks anyway, so the server need not wait for those
             saveWorlds();
+            this.builders.close();
             this.readers.close();
             closeAssets();
         }
@@ -269,7 +277,10 @@ public final class MapWorker implements Runnable {
         }
     }
 
-    private void readPacksAgain() {
+    private void readPacksAgain() throws InterruptedException {
+        // Blocks that they meet from here on would get numbers that the new shapes do not know of
+        this.builders.settle();
+        this.worlds.forEach(WorldDrawing::forgetFlights);
         try {
             readPacks();
         } catch (IOException | RuntimeException ex) {
@@ -309,13 +320,25 @@ public final class MapWorker implements Runnable {
             this.lastLook = now;
             each("look at the saved files of", world -> world.look(now));
         }
-        WorldDrawing.Task next = next(now);
         boolean isBusy = this.isServerBusy.getAsBoolean();
         int percent = Math.clamp(this.share.getAsInt(), 1, isBusy ? SHARE_WHILE_BUSY : Integer.MAX_VALUE);
-        boolean isIdle = next == null || isBusy && !next.isChange();
+        int atOnce = BuildThreads.count(percent);
+        landAll(percent, atOnce);
+        if (this.builders.busy() == 0 && BuildThreads.count(this.share.getAsInt()) < 2) {
+            // The share is a smaller one now
+            this.builders.relax();
+        }
+        WorldDrawing.Task next = next(now);
+        // With all builders at work, new land has to wait until one of them is done
+        boolean isIdle = next == null
+                || !next.isChange() && (isBusy || atOnce > 1 && this.builders.busy() >= atOnce);
         long wait = isIdle ? 0 : (next.isChange() ? this.changePace : this.pace).left(System.nanoTime(), percent);
         if (!isIdle && wait <= 0) {
-            draw(next, percent);
+            if (atOnce > 1 && next.world().canTakeOff(next)) {
+                takeOff(next, percent, atOnce);
+            } else {
+                draw(next, percent);
+            }
             return;
         }
         long start = System.nanoTime();
@@ -323,13 +346,15 @@ public final class MapWorker implements Runnable {
         show();
         saveIfDue();
         // With nothing to draw there is time to make the files smaller, one in each turn
-        boolean hasTidied = next == null && !isBusy && this.pace.left(start, percent) <= 0
+        boolean hasTidied = next == null && !isBusy && this.builders.busy() == 0 && this.pace.left(start, percent) <= 0
                 && this.worlds.stream().anyMatch(world -> world.tidy(now));
         if (!isIdle || hasTidied) {
             this.pace.add(start, this.clock.getCurrentThreadCpuTime() - worked, percent);
         }
-        if (isIdle && this.builder != null && now - this.lastDraw > KEEP_BUILDER) {
+        if (isIdle && this.hasMemory && this.builders.busy() == 0 && now - this.lastDraw > KEEP_BUILDER) {
+            this.hasMemory = false;
             this.builder = null;
+            this.builders.relax();
             this.worlds.forEach(WorldDrawing::relax);
         }
         long due = Math.min(this.lastNotice + NOTICE_EVERY,
@@ -361,6 +386,7 @@ public final class MapWorker implements Runnable {
         long worked = this.clock.getCurrentThreadCpuTime();
         if (this.builder == null) {
             this.builder = new PatchBuilder(this.shapes);
+            this.hasMemory = true;
         }
         if (task.world().draw(task, this.builder, () -> this.shapeFiles.noteNames(this.shapes),
                 percent > ONE_CORE)) {
@@ -372,14 +398,57 @@ public final class MapWorker implements Runnable {
         show();
         saveIfDue();
         this.lastDraw = System.currentTimeMillis();
+        addToPace(start, this.clock.getCurrentThreadCpuTime() - worked, percent);
+    }
+
+    /** Hands new land to one of the builders. This thread reads its chunks before, and writes the pieces after. */
+    private void takeOff(@NotNull WorldDrawing.Task task, int percent, int count) {
+        long start = System.nanoTime();
+        long worked = this.clock.getCurrentThreadCpuTime();
+        this.readers.keepAheadOf(count);
+        Flight flight = task.world().takeOff(task, count);
+        if (flight != null) {
+            this.hasMemory = true;
+            this.builders.submit(flight, this.shapes, count);
+        }
+        this.lastDraw = System.currentTimeMillis();
+        addToPace(start, this.clock.getCurrentThreadCpuTime() - worked, percent);
+    }
+
+    /** Writes down all that the builders have finished. */
+    private void landAll(int percent, int count) {
+        for (BuildThreads.Built built = this.builders.poll(); built != null; built = this.builders.poll()) {
+            long worked = this.clock.getCurrentThreadCpuTime();
+            if (built.failure() instanceof Error error) {
+                throw error;
+            }
+            try {
+                if (built.flight().world().land(built.flight(), built.patch(), (RuntimeException) built.failure(),
+                        built.worked() / NANOS, () -> this.shapeFiles.noteNames(this.shapes))) {
+                    this.done++;
+                }
+            } finally {
+                this.builders.giveBack(built, count);
+            }
+            show();
+            saveIfDue();
+            this.lastDraw = System.currentTimeMillis();
+            addToPace(built.flight().start(), built.worked() + this.clock.getCurrentThreadCpuTime() - worked, percent);
+        }
+    }
+
+    /** Counts what this thread did for new land, and what the readers did in the meantime. */
+    private void addToPace(long start, long worked, int percent) {
         long byReaders = this.readers.worked();
-        this.pace.add(start, this.clock.getCurrentThreadCpuTime() - worked + byReaders - this.readersWorked, percent);
+        this.pace.add(this.builders.since(start), worked + byReaders - this.readersWorked, percent);
         this.readersWorked = byReaders;
     }
 
-    /** Ends early when the map is stopped. */
+    /** Ends early when the map is stopped, or when a builder is done. */
     private void rest(long millis) throws InterruptedException {
-        this.stop.await(millis, TimeUnit.MILLISECONDS);
+        if (this.alarm.tryAcquire(millis, TimeUnit.MILLISECONDS)) {
+            this.alarm.drainPermits();
+        }
     }
 
     private void openAdded() {

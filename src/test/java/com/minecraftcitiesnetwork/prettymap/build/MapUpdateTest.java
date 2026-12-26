@@ -23,6 +23,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.TreeSet;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -331,6 +333,101 @@ class MapUpdateTest {
             map.save(0);
         }
         Assertions.assertTrue(this.threads.worked() > 0);
+    }
+
+    /** Things are built, and the border moves, while patches are built that were read before and are written later. */
+    @Test
+    void whatChangesWhilePatchesAreBuiltIsNotLost() throws IOException {
+        saveWorld();
+        WorldDrawing map = open("map", new Memory());
+        int late = 0;
+        for (int round = 0; round < ROUNDS / 2 + 1; round++) {
+            map.redraw();
+            List<Flight> flights = new ArrayList<>();
+            WorldDrawing.Task task = map.next(LATER);
+            while (task != null || !flights.isEmpty()) {
+                if (task != null && task.isChange()) {
+                    map.draw(task, this.builder, () -> { }, false);
+                } else if (task != null && !map.canTakeOff(task)) {
+                    map.draw(task, this.builder, () -> { }, false);
+                } else if (task != null && flights.size() < 3) {
+                    flights.add(map.takeOff(task, 3));
+                    map.next(LATER);
+                    Assertions.assertTrue(map.left() > 0, "it is not up to date yet");
+                } else {
+                    // Whichever is finished first
+                    Flight flight = flights.remove(this.random.nextInt(flights.size()));
+                    late += flight.late().size();
+                    map.land(flight, flight.build(this.builder), null, 0, () -> { });
+                }
+                if (this.random.nextInt(4) == 0) {
+                    this.world.change(this.random.nextInt(-300, 300), this.random.nextInt(-300, 300));
+                    this.props.change();
+                    map.notice(0);
+                }
+                if (this.random.nextInt(30) == 0) {
+                    int edge = this.random.nextInt(-200, 200);
+                    this.land = this.random.nextBoolean() ? null : (x, z) -> x < edge;
+                    map.showOnly(this.land);
+                }
+                task = map.next(LATER);
+            }
+            map.show(this.clock += 100_000, change -> { });
+            compareFiles(map, round);
+        }
+        Assertions.assertTrue(late > 0, "something was built just then");
+    }
+
+    /** Otherwise the builders would stand still between patches, with much of their share left. */
+    @Test
+    void workCountsFromTheOldestPatchThatIsBeingBuilt() throws IOException, InterruptedException {
+        saveWorld();
+        WorldDrawing map = open("map", new Memory());
+        map.notice(0);
+        Semaphore finished = new Semaphore(0);
+        try (BuildThreads builders = new BuildThreads(finished::release)) {
+            Flight first = map.takeOff(map.next(LATER), 1);
+            Flight second = map.takeOff(map.next(LATER), 1);
+            Assertions.assertNotNull(first);
+            Assertions.assertNotNull(second);
+            builders.submit(first, new RandomWorld.KnownLooks(), 2);
+            builders.submit(second, new RandomWorld.KnownLooks(), 2);
+            long now = System.nanoTime();
+            Assertions.assertEquals(first.start(), builders.since(now));
+            Assertions.assertTrue(finished.tryAcquire(2, 20, TimeUnit.SECONDS));
+            for (int left = 2; left > 0; left--) {
+                Assertions.assertEquals(left, builders.busy());
+                BuildThreads.Built built = builders.poll();
+                Assertions.assertNotNull(built);
+                Assertions.assertNull(built.failure());
+                Assertions.assertTrue(built.worked() > 0);
+                builders.giveBack(built, 2);
+            }
+            Assertions.assertEquals(now, builders.since(now));
+        }
+    }
+
+    /** One that fails, or that nobody wants any more, does not keep the map from being finished. */
+    @Test
+    void aPatchThatIsThrownAwayIsDrawnAgain() throws IOException {
+        saveWorld();
+        WorldDrawing map = open("map", new Memory());
+        Flight old = map.takeOff(map.next(LATER), 1);
+        Assertions.assertNotNull(old);
+        map.forgetFlights();
+        Assertions.assertEquals(old.place(), map.next(LATER).place());
+        Assertions.assertFalse(map.land(old, old.build(this.builder), null, 0, () -> { }));
+        Flight failed = map.takeOff(map.next(LATER), 1);
+        Assertions.assertNotNull(failed);
+        Assertions.assertFalse(map.land(failed, null, new IllegalStateException("made up by a test"), 0, () -> { }));
+        Assertions.assertNotEquals(failed.place(), map.next(LATER).place(), "it is left out");
+        // Until something in it is another one
+        this.world.fill(failed.place().x() * 256 + 100, 100, failed.place().z() * 256 + 100,
+                failed.place().x() * 256 + 109, 120, failed.place().z() * 256 + 109, 7);
+        map.redraw();
+        drawAll(map);
+        map.show(this.clock += 100_000, change -> { });
+        compareFiles(map, 0);
     }
 
     private void compare(@NotNull WorldDrawing map, int round) throws IOException {

@@ -7,6 +7,11 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   files, `build` is the thread that keeps them up to date, `web` serves it all. The
   page is in `src/main/resources/web`.
 - `MapWorker` is the one thread that draws all worlds; `WorldDrawing` is the state of one of them.
+- Above 100 percent, `BuildThreads` builds several patches of new land at once. Only building happens there: `takeOff` reads
+  the chunks and `land` writes the pieces, both on the thread of `MapWorker`, which alone may touch the ledger and the store.
+  A patch in between is a `Flight`. It counts as shown, so what changes meanwhile is kept in `late` and drawn afterwards.
+  Whatever makes a patch look different as a whole has to remove its flight.
+- A `PatchBuilder` uses the memory of its pieces again, so it gets its next patch only after `land`.
 - `api` is what other plugins use: change it only so that they keep working. `marker` keeps what they add and tells pages
   the difference. On the page `web/marker-book.js` follows that, and loads `web/markers.js` once there are markers.
 - `memory` finds out what is built. `ServerSections` is the only class that knows the insides of the server; without it
