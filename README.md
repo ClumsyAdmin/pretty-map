@@ -67,7 +67,7 @@ One world, a circle of 6 km across with a large city, drawn from nothing on the 
 | Processor time | 1.3 min | 153 min | 1.1 min |
 | Space on disk | 66 MB | 2.2 GB | 16 MB |
 
-- PrettyMap was allowed one whole processor core. Its default is half a core, which takes about twice as long.
+- PrettyMap was allowed one whole processor core (`core-percent: 100`). Its default is half a core, which takes about twice as long. With `core-percent: 200` it took about 1 minute.
 - BlueMap used its default of one thread. Other work ran on the computer at the same time, so its time would be somewhat shorter on a quiet one. Processor time is the fairer figure.
 - squaremap used several cores, which is its default.
 - Pl3xMap ran out of memory with 3 GB, and we did not try it with more. We did not measure dynmap.
@@ -99,11 +99,11 @@ The other columns come from each project's own documentation and files. Tell us 
 - One thread for all worlds looks at the loaded chunks in the server's memory, five times a second. So it finds every change, whoever made it: players, commands, water, fire or other plugins. It draws only what the change can be seen in, and open pages get only the difference. A new block shows up in less than a second.
 - The same thread looks every 5 seconds which chunks the server has saved again. That finds what was built while the map was off.
 - On a server that keeps its chunks in another way than Paper 26.3, the map uses Bukkit's events and copies of chunks instead. Changes by commands and by some plugins then take longer to show up.
+- With `core-percent` above 100, two more threads read the saved chunks of new land before they are drawn. Their work counts towards the limit too.
 - The main thread only looks up where players are, once a second and only while somebody has the map open.
 - It stops drawing while a tick takes more than 45 ms.
 
 ## Limits
 
 - Heights from -64 to 319.
-- Chunks saved with LZ4 cannot be read. Keep `region-file-compression` on `deflate`.
 - Not drawn yet: custom furniture, banners, text on signs, night.
