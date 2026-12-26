@@ -13,7 +13,6 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.Chunk;
 import org.bukkit.ChunkSnapshot;
 import org.bukkit.World;
@@ -64,9 +63,7 @@ final class EventWatch implements LiveChunks, Listener, Runnable {
     private final Deque<ChunkPlace> round = new ArrayDeque<>();
     private int tick;
 
-    private final Map<ChunkPlace, ChunkSnapshot> copied = new ConcurrentHashMap<>();
-    /** What the copies showed, for as long as the chunk is loaded and newer than its file. */
-    private final Map<ChunkPlace, List<ChunkSection>> newest = new ConcurrentHashMap<>();
+    private final ChunkCopies<ChunkSnapshot> copies = new ChunkCopies<>(this::sections);
     private final Map<BlockData, String> nameOf = new HashMap<>();
     private final SectionPacker packer = new SectionPacker();
 
@@ -115,31 +112,23 @@ final class EventWatch implements LiveChunks, Listener, Runnable {
 
     private void copy(@NotNull ChunkPlace place) {
         if (this.world.isChunkLoaded(place.x(), place.z())) {
-            this.copied.put(place, this.world.getChunkAt(place.x(), place.z()).getChunkSnapshot(false, false, false));
+            this.copies.add(place, this.world.getChunkAt(place.x(), place.z()).getChunkSnapshot(false, false, false));
         }
     }
 
     @Override
     public @NotNull Collection<ChunkPlace> changed() {
-        List<ChunkPlace> changed = new ArrayList<>();
-        for (ChunkPlace place : this.copied.keySet()) {
-            ChunkSnapshot copy = this.copied.remove(place);
-            if (copy != null) {
-                this.newest.put(place, sections(copy));
-                changed.add(place);
-            }
-        }
-        return changed;
+        return this.copies.read();
     }
 
     @Override
     public @Nullable List<ChunkSection> blocks(@NotNull ChunkPlace chunk) {
-        return this.newest.get(chunk);
+        return this.copies.blocks(chunk);
     }
 
     @Override
     public boolean holds(@NotNull ChunkPlace chunk) {
-        return this.newest.containsKey(chunk);
+        return this.copies.blocks(chunk) != null;
     }
 
     private @NotNull List<ChunkSection> sections(@NotNull ChunkSnapshot copy) {
@@ -166,8 +155,7 @@ final class EventWatch implements LiveChunks, Listener, Runnable {
         if (event.getWorld().equals(this.world)) {
             ChunkPlace place = new ChunkPlace(event.getChunk().getX(), event.getChunk().getZ());
             this.marked.remove(place);
-            this.copied.remove(place);
-            this.newest.remove(place);
+            this.copies.forget(place);
         }
     }
 
