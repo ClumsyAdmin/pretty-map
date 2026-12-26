@@ -141,7 +141,7 @@ public final class LiveMapPlugin extends JavaPlugin implements Listener {
                 getLogger().warning(wanted.world() + " stands in settings.yml more than once. Only the first counts.");
                 continue;
             }
-            LiveChunks live = WorldWatch.start(this, world, shown.area());
+            LiveChunks live = WorldWatch.start(this, world, shown);
             getServer().getScheduler().runTaskAsynchronously(this, () -> add(running, world, shown, place, live));
         }
     }

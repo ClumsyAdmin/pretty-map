@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.livemap.memory;
 
 import com.minecraftcitiesnetwork.livemap.anvil.ChunkPlace;
 import com.minecraftcitiesnetwork.livemap.anvil.ChunkSection;
+import com.minecraftcitiesnetwork.livemap.anvil.FreshSaves;
 import com.minecraftcitiesnetwork.livemap.build.LiveChunks;
 import com.minecraftcitiesnetwork.livemap.build.MapArea;
 import java.io.IOException;
@@ -58,15 +59,18 @@ final class MemoryWatch implements LiveChunks, Listener {
     private final MapArea area;
     private final ServerSections server;
     private final BlockNames names;
+    private final FreshSaves saves;
     private final Map<ChunkPlace, Loaded> chunks = new ConcurrentHashMap<>();
     private final Map<Object, String> nameOf = new IdentityHashMap<>();
     private int round;
 
-    MemoryWatch(@NotNull World world, @NotNull MapArea area, @NotNull ServerSections server, @NotNull BlockNames names) {
+    MemoryWatch(@NotNull World world, @NotNull MapArea area, @NotNull ServerSections server, @NotNull BlockNames names,
+                @NotNull FreshSaves saves) {
         this.world = world;
         this.area = area;
         this.server = server;
         this.names = names;
+        this.saves = saves;
     }
 
     /** Takes over the chunks that are there already. Main thread only. */
@@ -102,6 +106,7 @@ final class MemoryWatch implements LiveChunks, Listener {
         long now = System.currentTimeMillis();
         List<ChunkPlace> changed = new ArrayList<>();
         this.round++;
+        this.saves.startRound(now);
         this.chunks.forEach((place, loaded) -> {
             if (loaded.unloadedAt != 0 && now - loaded.unloadedAt > KEEP_AFTER_UNLOAD) {
                 this.chunks.remove(place, loaded);
@@ -110,13 +115,15 @@ final class MemoryWatch implements LiveChunks, Listener {
             if (loaded.packed != null && now - loaded.lastAsked > KEEP_PACKED) {
                 loaded.packed = null;
             }
-            if (now - loaded.lastChange >= QUIET && (place.x() + 2 * place.z() + this.round) % ROUNDS != 0) {
+            // Built and saved since it was last looked at, it would otherwise look as if nothing had happened
+            boolean isFresh = this.saves.isFresh(place);
+            if (!isFresh && now - loaded.lastChange >= QUIET && (place.x() + 2 * place.z() + this.round) % ROUNDS != 0) {
                 return;
             }
             // Once more after it was saved, as something may have been built just before that. From then on, it is as in
             // the file
             boolean isUnsaved = this.server.isUnsaved(loaded.chunk);
-            if ((isUnsaved || loaded.wasUnsaved) && isOther(loaded)) {
+            if ((isUnsaved || loaded.wasUnsaved || isFresh) && isOther(loaded)) {
                 loaded.lastChange = now;
                 changed.add(place);
             }
