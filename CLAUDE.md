@@ -43,8 +43,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   to a place; whatever moves the camera otherwise has to stop it.
 - `marker-shapes.js` makes areas only once their layer is shown, as a layer can hold thousands.
 - `ReadAhead` reads the chunks of the next patches on `ReadThreads`, only for land that is new and only above 100 percent.
-  Never read through the server's own region file objects, and never interrupt a thread that reads: both can shut a file
-  the server still writes to.
+  Never read through the server's own region file objects: when a thread that does so is interrupted, Java shuts the file,
+  and the server loses what it still had to save there.
 - `RegionFolder` and `ChunkNbt` use their buffers again for the next chunk, so nothing may keep a part of them.
 - `DrawingSpeed` times each step of drawing. It runs only when `PRETTYMAP_SPEED` is set as well.
 - Never commit textures, models or worlds.
