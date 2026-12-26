@@ -28,6 +28,9 @@ final class CoarseCells {
     private static final float SIDE = .35f;
     private static final float SHADE = .75f;
 
+    /** What has nothing above it is seen most, and counts so many times in the colour of its cell. */
+    private static final float ON_TOP = 10;
+
     private static final int OPEN = 1;
     private static final int FULL = 2;
     private static final int EDGE = 4;
@@ -53,6 +56,8 @@ final class CoarseCells {
     private float[] green = new float[0];
     private float[] blue = new float[0];
     private float[] fill = new float[0];
+    /** How much each block counts in the colour of its cell. */
+    private float[] weight = new float[0];
     private boolean[] hidden = new boolean[0];
     /** The colour of the last top, with what can be seen of its sides. */
     private float topRed;
@@ -196,10 +201,10 @@ final class CoarseCells {
                 this.sums[at + 4]++;
                 this.sums[at + 5]++;
             } else if (share > 0) {
-                this.sums[at] += this.red[y] * this.red[y] * share;
-                this.sums[at + 1] += this.green[y] * this.green[y] * share;
-                this.sums[at + 2] += this.blue[y] * this.blue[y] * share;
-                this.sums[at + 3] += share;
+                this.sums[at] += this.red[y] * this.red[y] * this.weight[y];
+                this.sums[at + 1] += this.green[y] * this.green[y] * this.weight[y];
+                this.sums[at + 2] += this.blue[y] * this.blue[y] * this.weight[y];
+                this.sums[at + 3] += this.weight[y];
                 this.sums[at + 4] += share;
             }
         }
@@ -221,7 +226,7 @@ final class CoarseCells {
             float r = 0;
             float g = 0;
             float b = 0;
-            int shown = 0;
+            float shown = 0;
             int taken = 0;
             int unseen = 0;
             for (int part = 0; part < 8; part++) {
@@ -240,10 +245,10 @@ final class CoarseCells {
                 if (isOn) {
                     taken++;
                     if (share > 0) {
-                        shown++;
-                        r += mr * mr;
-                        g += mg * mg;
-                        b += mb * mb;
+                        shown += share;
+                        r += this.sums[at];
+                        g += this.sums[at + 1];
+                        b += this.sums[at + 2];
                     }
                 }
             }
@@ -280,20 +285,27 @@ final class CoarseCells {
         int state = start < end ? visible(blocks[from + start]) : 0;
         int lowest = start == 0 ? state : 0;
         int ground = state;
+        // Each block is looked up once, as what lies above the one before
+        float share = state == 0 ? 0 : this.looks.fill(state);
+        boolean wet = state != 0 && this.looks.isWater(state);
         for (int y = start; y < end; y++) {
             int above = y + 1 < end ? visible(blocks[from + y + 1]) : 0;
+            boolean isSame = above == state;
+            float shareAbove = isSame ? share : above == 0 ? 0 : this.looks.fill(above);
+            boolean wetAbove = isSame ? wet : above != 0 && this.looks.isWater(above);
             this.hidden[y] = blocks[from + y] == Looks.HIDDEN;
             if (state == 0) {
                 this.fill[y] = 0;
                 state = above;
+                share = shareAbove;
+                wet = wetAbove;
                 continue;
             }
             int colour = this.looks.colour(state);
-            float share = this.looks.fill(state);
             float r = colour >> 16 & 255;
             float g = colour >> 8 & 255;
             float b = colour & 255;
-            if (share > 0 && above != 0 && this.looks.fill(above) == 0 && this.looks.colour(above) != 0) {
+            if (share > 0 && above != 0 && shareAbove == 0 && this.looks.colour(above) != 0) {
                 // A plant colours the ground it stands on
                 int plant = this.looks.colour(above);
                 float cover = this.looks.cover(above);
@@ -301,11 +313,10 @@ final class CoarseCells {
                 g = (1 - cover) * g + cover * (plant >> 8 & 255);
                 b = (1 - cover) * b + cover * (plant & 255);
             }
-            boolean wet = this.looks.isWater(state);
             if (!wet && share > 0) {
                 floor = y;
                 ground = state;
-            } else if (wet && !this.looks.isWater(above) && y + 1 < layers) {
+            } else if (wet && !wetAbove && y + 1 < layers) {
                 // Water takes the colour of its depth, as the page draws it from near by
                 float depth = Math.min(7, (y - floor) / 3) / 7f;
                 float cover = .7f + .27f * (float) Math.sqrt(depth);
@@ -318,11 +329,22 @@ final class CoarseCells {
             this.red[y] = r;
             this.green[y] = g;
             this.blue[y] = b;
+            if (wet && !wetAbove) {
+                // The water below it in the same cell would make it darker
+                for (int under = y - 1; under > floor && under >= Math.max(start, y / 4 * 4); under--) {
+                    this.red[under] = r;
+                    this.green[under] = g;
+                    this.blue[under] = b;
+                }
+            }
             this.fill[y] = share;
+            this.weight[y] = shareAbove == 0 ? ON_TOP * share : share;
             if (share > 0) {
                 top = y;
             }
             state = above;
+            share = shareAbove;
+            wet = wetAbove;
         }
         return top;
     }
@@ -403,6 +425,7 @@ final class CoarseCells {
             this.green = new float[layers];
             this.blue = new float[layers];
             this.fill = new float[layers];
+            this.weight = new float[layers];
             this.hidden = new boolean[layers];
             this.sums = new float[layers / 2 * QUARTERS * SUMS];
         }

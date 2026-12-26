@@ -111,7 +111,7 @@ in vec2 uv;
 in float open;
 flat in uint kind;
 
-const vec3 PANE = vec3(.47, .60, .70), DEEP = vec3(.145, .408, .447);
+const vec3 PANE = vec3(.47, .60, .70), DEEP = vec3(.145, .408, .447), SKY = vec3(.663, .804, .918);
 
 void main() {
 	if (clear == 0. && grain() >= amount) discard;
@@ -137,7 +137,11 @@ void main() {
 		shown = mix(shown, DEEP, min(1., depth * 1.15));
 		colour.a = mix(colour.a, .97, sqrt(depth));
 	}
-	if (clear == 1.) colour.a *= amount;
+	if (clear == 1.) {
+		// The clearer glass and water are, the more of the sky they reflect. CoarseCells has the same colours for afar
+		shown += SKY * (1. - colour.a);
+		colour.a *= amount;
+	}
 	result = vec4(fog(shown), colour.a);
 }`,
 };

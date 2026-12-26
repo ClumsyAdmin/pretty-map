@@ -89,6 +89,21 @@ class PatchBuilderTest {
     }
 
     @Test
+    void whatLiesOnTopGivesTheColour() {
+        long[] data = new long[256];
+        Arrays.fill(data, 0, 16, 0x1111111111111111L);
+        Arrays.fill(data, 16, 32, 0x2222222222222222L);
+        List<ChunkSection> ground = List.of(new ChunkSection(-4, new String[] {"stone"}, null),
+                new ChunkSection(-3, new String[] {"air", "stone", "red"}, data));
+        Patch patch = new PatchBuilder(new TwoKinds()).build(new PatchView(0, 0, WorldKind.LAND), (x, z) -> ground);
+        PieceReader piece = new PieceReader(PieceReader.bytes(patch.pieces().stream().filter(one -> one.level() == 1).findFirst()
+                .orElseThrow().content()));
+        int colour = piece.cell(8, 8, 8) - 1;
+        Assertions.assertTrue((colour >> 10) > 25, "red");
+        Assertions.assertTrue((colour & 31) < 8, "hardly any grey");
+    }
+
+    @Test
     void aRopeIsNotTheBottomOfABalloon() {
         long balloon = Floating.of(120, 100, 0xff0000);
         long rope = Floating.of(120, 40, 0xff0000);
@@ -159,7 +174,7 @@ class PatchBuilderTest {
 
         @Override
         public int colour(int state) {
-            return state > 0 ? 0x646464 : 0;
+            return state == 0 ? 0 : this.names.get(state).equals("red") ? 0xff0000 : 0x646464;
         }
 
         @Override
