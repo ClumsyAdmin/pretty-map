@@ -26,6 +26,10 @@ public final class MarkerFile {
     private static final String OWNER = ":";
     private static final String FILE = "markers.yml";
 
+    private record Layer(@NotNull String id, @NotNull String name, int order, boolean isShown,
+                         @NotNull Map<Key, Map<String, Marker>> markers) {
+    }
+
     private final Path file;
     private final MarkerBook book;
 
@@ -35,12 +39,11 @@ public final class MarkerFile {
     }
 
     /**
-     * Puts what stands in the file on the map, and removes what no longer does.
+     * Reads what should be on the map. Showing it also removes what no longer stands in the file.
      *
      * @param worlds finds a world by its name
-     * @return what is wrong with markers that had to be left out
      */
-    public @NotNull List<String> read(@NotNull Function<String, Key> worlds) throws IOException {
+    public @NotNull Reading read(@NotNull Function<String, Key> worlds) throws IOException {
         if (Files.notExists(this.file)) {
             try (InputStream bundled = MarkerFile.class.getResourceAsStream("/" + FILE)) {
                 if (bundled == null) {
@@ -51,21 +54,29 @@ public final class MarkerFile {
         }
         ConfigurationNode layers = YamlConfigurationLoader.builder().path(this.file).build().load().node("layers");
         List<String> problems = new ArrayList<>();
-        Set<String> there = new HashSet<>();
+        List<Layer> found = new ArrayList<>();
         for (ConfigurationNode layer : layers.childrenMap().values()) {
-            String id = OWNER + layer.key();
-            there.add(id);
-            readLayer(this.book.noted(id, layer.node("name").getString(String.valueOf(layer.key()))), layer, worlds,
-                    problems);
+            found.add(new Layer(OWNER + layer.key(), layer.node("name").getString(String.valueOf(layer.key())),
+                    layer.node("order").getInt(), layer.node("shown").getBoolean(true),
+                    readMarkers(layer, worlds, problems)));
         }
-        this.book.deleteLayers(id -> id.startsWith(OWNER) && !there.contains(id));
-        return problems;
+        return new Reading(problems, () -> show(found));
     }
 
-    private static void readLayer(@NotNull NotedLayer layer, @NotNull ConfigurationNode from,
-                                  @NotNull Function<String, Key> worlds, @NotNull List<String> problems) {
-        layer.setOrder(from.node("order").getInt());
-        layer.setShownAtFirst(from.node("shown").getBoolean(true));
+    private void show(@NotNull List<Layer> found) {
+        Set<String> there = new HashSet<>();
+        for (Layer one : found) {
+            there.add(one.id);
+            NotedLayer layer = this.book.noted(one.id, one.name);
+            layer.setOrder(one.order);
+            layer.setShownAtFirst(one.isShown);
+            layer.replaceEverywhere(one.markers);
+        }
+        this.book.deleteLayers(id -> id.startsWith(OWNER) && !there.contains(id));
+    }
+
+    private static @NotNull Map<Key, Map<String, Marker>> readMarkers(@NotNull ConfigurationNode from,
+            @NotNull Function<String, Key> worlds, @NotNull List<String> problems) {
         Map<Key, Map<String, Marker>> all = new HashMap<>();
         for (ConfigurationNode one : from.node("markers").childrenMap().values()) {
             try {
@@ -74,12 +85,13 @@ public final class MarkerFile {
                 if (world == null) {
                     throw new IllegalArgumentException("there is no world named \"" + name + "\"");
                 }
-                all.computeIfAbsent(world, key -> new HashMap<>()).put(String.valueOf(one.key()), marker(one));
+                all.computeIfAbsent(world, key -> new HashMap<>()).put(
+                        NotedLayer.checkId(String.valueOf(one.key())), marker(one));
             } catch (IllegalArgumentException | SerializationException ex) {
                 problems.add(from.key() + ", " + one.key() + ": " + ex.getMessage());
             }
         }
-        layer.replaceEverywhere(all);
+        return all;
     }
 
     private static @NotNull Marker marker(@NotNull ConfigurationNode from) throws SerializationException {

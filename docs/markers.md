@@ -7,7 +7,7 @@ shows the next one there.
 ## Without a plugin
 
 Edit `plugins/LiveMap/markers.yml` and run `/livemap reload`. The file has an example of every kind of marker. Open
-pages change at once. A mistake leaves out only that marker, and the server log says which one.
+pages change at once. A mistake leaves out only that marker, and the answer to the command says which one.
 
 Your own icons are PNG files in `plugins/LiveMap/icons/`. `icons/house.png` is the icon `house`. The page draws them 24
 pixels high, so 48 stays sharp on every screen.

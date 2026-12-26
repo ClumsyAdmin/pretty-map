@@ -6,6 +6,7 @@ import com.minecraftcitiesnetwork.livemap.player.HiddenPlayers;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
@@ -19,11 +20,11 @@ public final class LiveMapCommand {
     public static final String HIDE_PERMISSION = "livemap.hide";
 
     private final Supplier<LiveMap> map;
-    private final Supplier<String> reload;
+    private final Consumer<Consumer<String>> reload;
     private final HiddenPlayers hidden;
 
-    /** @param reload reads the settings again and says how that went */
-    public LiveMapCommand(@NotNull Supplier<LiveMap> map, @NotNull Supplier<String> reload,
+    /** @param reload reads the settings and markers again, and says how that went, maybe in several messages */
+    public LiveMapCommand(@NotNull Supplier<LiveMap> map, @NotNull Consumer<Consumer<String>> reload,
                           @NotNull HiddenPlayers hidden) {
         this.map = map;
         this.reload = reload;
@@ -38,7 +39,10 @@ public final class LiveMapCommand {
                 .then(Commands.literal("redraw").requires(LiveMapCommand::isAdmin)
                         .executes(context -> say(context.getSource(), redraw())))
                 .then(Commands.literal("reload").requires(LiveMapCommand::isAdmin)
-                        .executes(context -> say(context.getSource(), this.reload.get())))
+                        .executes(context -> {
+                            this.reload.accept(text -> say(context.getSource(), text));
+                            return 1;
+                        }))
                 .then(Commands.literal("hide").requires(LiveMapCommand::mayHide)
                         .executes(context -> say(context.getSource(), hide((Player) context.getSource().getSender()))))
                 .then(Commands.literal("show").requires(LiveMapCommand::mayHide)
