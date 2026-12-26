@@ -31,6 +31,14 @@ final class CoarseCells {
     /** What has nothing above it is seen most, and counts so many times in the colour of its cell. */
     private static final float ON_TOP = 10;
 
+    /** Only these tiles are ever written down, with one cell around the patch. The others only say where something stands. */
+    private static final int FIRST_SEEN = PatchBuilder.MARGIN / 4 - 1;
+    private static final int LAST_SEEN = (PatchBuilder.MARGIN + Patch.SIZE) / 4;
+
+    /** Outside of these, nothing can make a difference to those. */
+    private static final int FIRST_NEEDED = FIRST_SEEN - Math.ceilDiv(INTO_ROOMS + 1, 2);
+    private static final int LAST_NEEDED = LAST_SEEN + Math.ceilDiv(INTO_ROOMS + 1, 2);
+
     private static final int OPEN = 1;
     private static final int FULL = 2;
     private static final int EDGE = 4;
@@ -50,6 +58,9 @@ final class CoarseCells {
     private float[] sums = new float[0];
     /** Where the four columns of a tile start. */
     private final int[] quarters = new int[QUARTERS];
+    /** Where something other than hidden blocks begins in each column of a tile, and where only air is left. */
+    private final int[] lows = new int[16];
+    private final int[] highs = new int[16];
 
     // One column of blocks, from the bottom up
     private float[] red = new float[0];
@@ -58,7 +69,6 @@ final class CoarseCells {
     private float[] fill = new float[0];
     /** How much each block counts in the colour of its cell. */
     private float[] weight = new float[0];
-    private boolean[] hidden = new boolean[0];
     /** The colour of the last top, with what can be seen of its sides. */
     private float topRed;
     private float topGreen;
@@ -102,44 +112,61 @@ final class CoarseCells {
     /** Fills in the cells above 4 x 4 blocks of ground. */
     private void tile(char @NotNull [] blocks, int height, int tileX, int tileZ, int bottom, int layers,
                       @NotNull GroundSums ground) {
+        int seenX = tileX + this.box.x() / 4;
+        int seenZ = tileZ + this.box.z() / 4;
+        if (seenX < FIRST_NEEDED || seenX > LAST_NEEDED || seenZ < FIRST_NEEDED || seenZ > LAST_NEEDED) {
+            mix(tileX, tileZ, layers, layers, layers);
+            return;
+        }
         int reach = Math.min(layers, height - bottom);
         int low = reach;
         int high = 0;
         for (int i = 0; i < 16; i++) {
             int from = ((tileZ * 4 + (i >> 2)) * this.wide + tileX * 4 + (i & 3)) * height + bottom;
-            int y = 0;
-            while (y < low && blocks[from + y] == Looks.HIDDEN) {
-                y++;
-            }
-            low = y;
-            y = reach;
-            while (y > high && blocks[from + y - 1] == Looks.AIR) {
+            this.lows[i] = RunCutter.hidden(blocks, from, from + reach);
+            int y = reach;
+            while (y > this.lows[i] && blocks[from + y - 1] == Looks.AIR) {
                 y--;
             }
-            high = y;
+            this.highs[i] = y;
+            low = Math.min(low, this.lows[i]);
+            high = Math.max(high, y);
         }
         // Below there is nothing but hidden blocks, and above nothing but air
         low = low / 4 * 4;
         high = Math.min(layers, (high + 3) / 4 * 4);
         Arrays.fill(this.sums, low / 2 * QUARTERS * SUMS, high / 2 * QUARTERS * SUMS, 0);
+        boolean isSeen = seenX >= FIRST_SEEN && seenX <= LAST_SEEN && seenZ >= FIRST_SEEN && seenZ <= LAST_SEEN;
         for (int i = 0; i < 16; i++) {
             int x = tileX * 4 + (i & 3);
             int z = tileZ * 4 + (i >> 2);
-            int top = column(blocks, (z * this.wide + x) * height + bottom, low, Math.min(high, reach), layers);
+            int column = (z * this.wide + x) * height + bottom;
+            int start = this.lows[i];
+            int end = this.highs[i];
+            int quarter = (i >> 3) * 2 + (i >> 1 & 1);
+            for (int y = low; y < start; y++) {
+                int at = ((y >> 1) * QUARTERS + quarter) * SUMS;
+                this.sums[at + 4]++;
+                this.sums[at + 5]++;
+            }
+            if (!isSeen) {
+                addPlaces(blocks, column, quarter, start, end);
+                continue;
+            }
+            int top = column(blocks, column, start, end, layers);
             if (top >= 0) {
-                int column = (z * this.wide + x) * height + bottom;
-                showSides(blocks, column, top, low);
-                int land = below(blocks, column, low, top);
+                showSides(blocks, column, top, start);
+                int land = below(blocks, column, start, top);
                 if (land >= 0) {
                     ground.addFloating(x + this.box.x() - PatchBuilder.MARGIN, z + this.box.z() - PatchBuilder.MARGIN,
                             bottom + top + 1, bottom + this.under, this.topRed, this.topGreen, this.topBlue);
                     top = land;
-                    showSides(blocks, column, top, low);
+                    showSides(blocks, column, top, start);
                 }
                 ground.add(x + this.box.x() - PatchBuilder.MARGIN, z + this.box.z() - PatchBuilder.MARGIN,
                         bottom + top + 1, this.topRed, this.topGreen, this.topBlue);
             }
-            addUp((i >> 3) * 2 + (i >> 1 & 1), low, Math.min(high, reach));
+            addUp(blocks, column, quarter, start, end);
         }
         mix(tileX, tileZ, low, high, layers);
     }
@@ -193,11 +220,11 @@ final class CoarseCells {
     }
 
     /** Adds the column to the sums of the quarter of the tile it stands in. */
-    private void addUp(int quarter, int low, int high) {
-        for (int y = low; y < high; y++) {
+    private void addUp(char @NotNull [] blocks, int from, int quarter, int start, int end) {
+        for (int y = start; y < end; y++) {
             int at = ((y >> 1) * QUARTERS + quarter) * SUMS;
             float share = this.fill[y];
-            if (this.hidden[y]) {
+            if (blocks[from + y] == Looks.HIDDEN) {
                 this.sums[at + 4]++;
                 this.sums[at + 5]++;
             } else if (share > 0) {
@@ -205,6 +232,27 @@ final class CoarseCells {
                 this.sums[at + 1] += this.green[y] * this.green[y] * this.weight[y];
                 this.sums[at + 2] += this.blue[y] * this.blue[y] * this.weight[y];
                 this.sums[at + 3] += this.weight[y];
+                this.sums[at + 4] += share;
+            }
+        }
+    }
+
+    /** The same for land that nobody sees the colour of. */
+    private void addPlaces(char @NotNull [] blocks, int from, int quarter, int start, int end) {
+        int last = Looks.AIR;
+        float share = 0;
+        for (int y = start; y < end; y++) {
+            int block = blocks[from + y];
+            if (block != last) {
+                last = block;
+                share = visible(block) == 0 ? 0 : this.looks.fill(block);
+            }
+            int at = ((y >> 1) * QUARTERS + quarter) * SUMS;
+            if (block == Looks.HIDDEN) {
+                this.sums[at + 4]++;
+                this.sums[at + 5]++;
+            } else if (share > 0) {
+                this.sums[at + 3] += share;
                 this.sums[at + 4] += share;
             }
         }
@@ -288,30 +336,30 @@ final class CoarseCells {
         // Each block is looked up once, as what lies above the one before
         float share = state == 0 ? 0 : this.looks.fill(state);
         boolean wet = state != 0 && this.looks.isWater(state);
+        int colour = state == 0 ? 0 : this.looks.colour(state);
         for (int y = start; y < end; y++) {
             int above = y + 1 < end ? visible(blocks[from + y + 1]) : 0;
             boolean isSame = above == state;
             float shareAbove = isSame ? share : above == 0 ? 0 : this.looks.fill(above);
             boolean wetAbove = isSame ? wet : above != 0 && this.looks.isWater(above);
-            this.hidden[y] = blocks[from + y] == Looks.HIDDEN;
+            int colourAbove = isSame ? colour : above == 0 ? 0 : this.looks.colour(above);
             if (state == 0) {
                 this.fill[y] = 0;
                 state = above;
                 share = shareAbove;
                 wet = wetAbove;
+                colour = colourAbove;
                 continue;
             }
-            int colour = this.looks.colour(state);
             float r = colour >> 16 & 255;
             float g = colour >> 8 & 255;
             float b = colour & 255;
-            if (share > 0 && above != 0 && shareAbove == 0 && this.looks.colour(above) != 0) {
+            if (share > 0 && above != 0 && shareAbove == 0 && colourAbove != 0) {
                 // A plant colours the ground it stands on
-                int plant = this.looks.colour(above);
                 float cover = this.looks.cover(above);
-                r = (1 - cover) * r + cover * (plant >> 16 & 255);
-                g = (1 - cover) * g + cover * (plant >> 8 & 255);
-                b = (1 - cover) * b + cover * (plant & 255);
+                r = (1 - cover) * r + cover * (colourAbove >> 16 & 255);
+                g = (1 - cover) * g + cover * (colourAbove >> 8 & 255);
+                b = (1 - cover) * b + cover * (colourAbove & 255);
             }
             if (!wet && share > 0) {
                 floor = y;
@@ -345,6 +393,7 @@ final class CoarseCells {
             state = above;
             share = shareAbove;
             wet = wetAbove;
+            colour = colourAbove;
         }
         return top;
     }
@@ -426,7 +475,6 @@ final class CoarseCells {
             this.blue = new float[layers];
             this.fill = new float[layers];
             this.weight = new float[layers];
-            this.hidden = new boolean[layers];
             this.sums = new float[layers / 2 * QUARTERS * SUMS];
         }
         if (this.cells2.length < length2) {

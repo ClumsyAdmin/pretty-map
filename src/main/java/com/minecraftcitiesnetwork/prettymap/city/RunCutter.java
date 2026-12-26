@@ -6,6 +6,12 @@ import org.jetbrains.annotations.NotNull;
 /** Turns the columns of one tile after the other into runs of equal cells. Keeps its memory, so use one per thread. */
 final class RunCutter {
 
+    private static final char[] ALL_HIDDEN = new char[PatchBuilder.TALLEST];
+
+    static {
+        Arrays.fill(ALL_HIDDEN, (char) Looks.HIDDEN);
+    }
+
     private final int[] starts = new int[Columns.TILE_COLUMNS + 1];
     private char[] runs = new char[1 << 12];
     private int used;
@@ -21,6 +27,15 @@ final class RunCutter {
         this.starts[++this.column] = this.used;
     }
 
+    /**
+     * How many cells from there on are hidden. Most of a column is, from its bottom up, and this looks at many cells at once.
+     */
+    static int hidden(char @NotNull [] cells, int from, int end) {
+        int length = Math.min(end - from, ALL_HIDDEN.length);
+        int other = Arrays.mismatch(cells, from, from + length, ALL_HIDDEN, 0, length);
+        return other < 0 ? length : other;
+    }
+
     /** Writes the runs of a column down. */
     void cut(char @NotNull [] cells, int from, int height, int bottom) {
         int end = from + height;
@@ -31,7 +46,10 @@ final class RunCutter {
             // Nobody asks what lies below, but runs have to start at the bottom
             add(Looks.HIDDEN, bottom);
         }
-        int at = from;
+        int at = from + hidden(cells, from, end);
+        if (at > from) {
+            add(Looks.HIDDEN, bottom + at - from);
+        }
         while (at < end) {
             char kind = cells[at++];
             while (at < end && cells[at] == kind) {

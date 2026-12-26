@@ -22,6 +22,7 @@ final class ChunkReader {
 
     private final RegionFolder regions;
     private final ReadAhead ahead;
+    private final SharedChunks shared;
     private final LiveChunks live;
     private final ChunkLedger ledger;
     /** When the chunks of each region were saved, as of the start of this drawing. */
@@ -29,11 +30,15 @@ final class ChunkReader {
     private final Set<ChunkPlace> changed = new HashSet<>();
     private IOException failure;
 
-    /** @param ahead has some chunks already. Null: there is nothing like that */
-    ChunkReader(@NotNull RegionFolder regions, @Nullable ReadAhead ahead, @NotNull LiveChunks live,
-                @NotNull ChunkLedger ledger) {
+    /**
+     * @param ahead  has some chunks already. Null: there is nothing like that
+     * @param shared keeps chunks for the next drawing. Null: there is no use in that
+     */
+    ChunkReader(@NotNull RegionFolder regions, @Nullable ReadAhead ahead, @Nullable SharedChunks shared,
+                @NotNull LiveChunks live, @NotNull ChunkLedger ledger) {
         this.regions = regions;
         this.ahead = ahead;
+        this.shared = shared;
         this.live = live;
         this.ledger = ledger;
     }
@@ -43,13 +48,21 @@ final class ChunkReader {
         try {
             ChunkPlace chunk = new ChunkPlace(x, z);
             List<ChunkSection> sections = this.live.blocks(chunk);
-            int savedAt = -(int) (System.currentTimeMillis() / SECOND);
+            int now = (int) (System.currentTimeMillis() / SECOND);
+            int savedAt = -now;
+            SharedChunks.Shared known = null;
             if (sections == null) {
                 ReadAhead.Saved saved = this.ahead == null ? null : this.ahead.take(chunk);
                 savedAt = saved == null ? savedAt(x, z) : saved.savedAt();
-                sections = saved != null ? saved.sections() : savedAt == 0 ? null : this.regions.chunk(x, z);
+                known = this.shared == null ? null : this.shared.at(chunk, savedAt);
+                sections = saved != null ? saved.sections() : known != null ? known.sections()
+                        : savedAt == 0 ? null : this.regions.chunk(x, z);
             }
-            if (this.ledger.look(x, z, savedAt, fingerprint(sections))) {
+            int fingerprint = known != null ? known.fingerprint() : fingerprint(sections);
+            if (this.shared != null && known == null && savedAt > 0 && sections != null) {
+                this.shared.add(chunk, new SharedChunks.Shared(savedAt, sections, fingerprint), now);
+            }
+            if (this.ledger.look(x, z, savedAt, fingerprint)) {
                 this.changed.add(chunk);
             }
             return sections == null ? List.of() : sections;

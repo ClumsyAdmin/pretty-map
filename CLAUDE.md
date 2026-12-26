@@ -88,7 +88,12 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   Never read through the server's own region file objects: when a thread that does so is interrupted, Java shuts the file,
   and the server loses what it still had to save there.
 - `RegionFolder` and `ChunkNbt` use their buffers again for the next chunk, so nothing may keep a part of them.
+- `SharedChunks` keeps the chunks at the edge of a patch for its neighbours while new land is drawn without `ReadAhead`. A
+  `RegionFolder` leaves its last file open, so whoever reads calls `close()` when done; it can be used again afterwards.
+- `PatchBuilder.placeWhatLightReaches` never unpacks what lies too deep for daylight. Whoever changes how far light goes has to
+  keep `REACH` right, or blocks are missing. `CoarseCells` works out colours only for the tiles that are written.
 - `DrawingSpeed` times each step of drawing. It runs only when `PRETTYMAP_SPEED` is set as well.
+  Its last line stands for all that was drawn: it only changes when something looks different.
 - `docs/tried-and-left-out.md` says what was measured and did not go in, and why. Look there before trying it again.
 - Release: set the version in `gradle.properties` without `-SNAPSHOT`, commit, push, and wait for `Build` on GitHub. Then publish a
   GitHub release with the bare version as its tag, and the plugin and all modules attached. `Deploy Maven` publishes the API.

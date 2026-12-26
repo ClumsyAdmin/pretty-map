@@ -22,10 +22,10 @@ public record ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nulla
         }
     }
 
-    /** Writes the number of each block's kind, in the order x, z, y. */
-    public void unpack(int @NotNull [] into) {
+    /** Writes what stands for each block's kind, in the order x, z, y. */
+    public void unpack(int @NotNull [] into, int @NotNull [] forKinds) {
         if (this.data == null) {
-            Arrays.fill(into, 0, BLOCKS, 0);
+            Arrays.fill(into, 0, BLOCKS, forKinds[0]);
             return;
         }
         int bits = Math.max(4, 32 - Integer.numberOfLeadingZeros(this.kinds.length - 1));
@@ -34,7 +34,7 @@ public record ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nulla
         int at = 0;
         for (long packed : this.data) {
             for (int i = 0; i < perLong && at < BLOCKS; i++, at++) {
-                into[at] = (int) (packed >>> i * bits) & mask;
+                into[at] = forKinds[(int) (packed >>> i * bits) & mask];
             }
         }
     }
@@ -63,10 +63,11 @@ public record ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nulla
     /** The same kind can be in the list twice, once for each way it is without being seen. So the numbers say nothing here. */
     private int fingerprintOfBlocks() {
         int[] blocks = new int[BLOCKS];
-        unpack(blocks);
+        int[] codes = Arrays.stream(this.kinds).mapToInt(String::hashCode).toArray();
+        unpack(blocks, codes);
         long sum = this.y;
         for (int block : blocks) {
-            sum = (sum ^ this.kinds[block].hashCode()) * MIX;
+            sum = (sum ^ block) * MIX;
             sum ^= sum >>> 32;
         }
         return (int) (sum * MIX >>> 32);

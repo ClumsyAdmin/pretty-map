@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,7 @@ class RegionFolderTest {
         Assertions.assertArrayEquals(new String[] {"minecraft:stone[a=1,b=2]", "minecraft:oak_log[a=1,b=2]"},
                 section.kinds());
         int[] kinds = new int[4096];
-        section.unpack(kinds);
+        section.unpack(kinds, IntStream.range(0, section.kinds().length).toArray());
         Assertions.assertEquals(1, kinds[0]);
         Assertions.assertEquals(0, kinds[1]);
     }
@@ -37,7 +38,7 @@ class RegionFolderTest {
             List<ChunkSection> sections = new RegionFolder(this.folder).chunk(3, 3);
             Assertions.assertNotNull(sections);
             int[] kinds = new int[4096];
-            sections.getFirst().unpack(kinds);
+            sections.getFirst().unpack(kinds, IntStream.range(0, sections.getFirst().kinds().length).toArray());
             Assertions.assertEquals(1, kinds[0], "packing " + packing);
             Assertions.assertEquals("minecraft:stone[a=1,b=2]", sections.getFirst().kinds()[0]);
         }

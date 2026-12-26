@@ -66,6 +66,7 @@ final class WorldDrawing {
     private final LiveChunks live;
     private final RegionFolder regions;
     private final ReadAhead readAhead;
+    private final SharedChunks shared = new SharedChunks();
     private final Path folder;
     private final PieceStore store;
     private final GroundMap ground;
@@ -310,6 +311,9 @@ final class WorldDrawing {
             return null;
         }
         List<ChunkLedger.Place> open = this.patches.stream().filter(this::isOpen).toList();
+        if (open.isEmpty()) {
+            this.shared.clear();
+        }
         this.left = open.size() + this.flights.size();
         ChunkLedger.Place built = this.waiting.first();
         if (built != null && this.waiting.dueAt(built) <= now) {
@@ -384,8 +388,9 @@ final class WorldDrawing {
         if (patchesAround(chunk.x(), chunk.z()).stream().noneMatch(this::isShown)) {
             return false;
         }
-        ChunkReader reader = new ChunkReader(this.regions, null, this.live, this.ledger);
+        ChunkReader reader = new ChunkReader(this.regions, null, null, this.live, this.ledger);
         reader.read(chunk.x(), chunk.z());
+        letGoOfFiles();
         if (reader.failure() != null) {
             this.logger.log(Level.FINE, "Will look at " + chunk + " again later", reader.failure());
         }
@@ -431,6 +436,8 @@ final class WorldDrawing {
                 }
             } catch (IOException ex) {
                 this.logger.log(Level.FINE, "Will look at region " + region + " again later", ex);
+            } finally {
+                letGoOfFiles();
             }
         }
     }
@@ -512,6 +519,11 @@ final class WorldDrawing {
         } catch (RuntimeException ex) {
             leaveOut(place, ex);
             return false;
+        } finally {
+            letGoOfFiles();
+        }
+        if (!task.isChange) {
+            this.shared.tidy(chunksOf(place), chunk -> patchesAround(chunk.x(), chunk.z()).stream().anyMatch(this::isOpen));
         }
         long now = System.currentTimeMillis();
         // Not the time that has passed: while the server saves, a drawing mostly waits for the disk
@@ -520,6 +532,15 @@ final class WorldDrawing {
             built.forEach(chunk -> this.waiting.add(place, chunk, now, TRY_AGAIN));
         }
         return isDrawn;
+    }
+
+    /** Nobody should wait for the map when they move or delete a world. */
+    private void letGoOfFiles() {
+        try {
+            this.regions.close();
+        } catch (IOException ex) {
+            this.logger.log(Level.FINE, "Could not close a file of the world", ex);
+        }
     }
 
     private void leaveOut(@NotNull ChunkLedger.Place place, @NotNull RuntimeException ex) {
@@ -546,7 +567,7 @@ final class WorldDrawing {
     @Nullable Flight takeOff(@NotNull Task task, int more) {
         ChunkLedger.Place place = task.place;
         ReadAhead ahead = startReading(place, more) ? this.readAhead : null;
-        ChunkReader reader = new ChunkReader(this.regions, ahead, this.live, this.ledger);
+        ChunkReader reader = new ChunkReader(this.regions, ahead, null, this.live, this.ledger);
         Map<ChunkPlace, List<ChunkSection>> chunks = new HashMap<>();
         Set<ChunkPlace> built = this.waiting.take(place);
         try {
@@ -560,6 +581,7 @@ final class WorldDrawing {
             leaveOut(place, ex);
             return null;
         } finally {
+            letGoOfFiles();
             // The ledger knows these as they are now, so others that show them otherwise have to be drawn again
             long now = System.currentTimeMillis();
             reader.changed().forEach(chunk -> wait(chunk, place, now));
@@ -610,7 +632,9 @@ final class WorldDrawing {
 
     private boolean drawPatch(@NotNull ChunkLedger.Place place, @NotNull Set<ChunkPlace> built, boolean isChange,
                               @Nullable ReadAhead ahead, @NotNull PatchBuilder builder, @NotNull Shapes shapes) {
-        ChunkReader chunks = new ChunkReader(this.regions, ahead, this.live, this.ledger);
+        // Threads that read ahead keep what the next patches need themselves
+        ChunkReader chunks = new ChunkReader(this.regions, ahead, isChange || ahead != null ? null : this.shared, this.live,
+                this.ledger);
         // Taken away, so that a view that is only half up to date is never used again
         PatchView known = isChange ? this.views.take(place) : null;
         int cut = this.ledger.cut(place);

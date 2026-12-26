@@ -50,6 +50,7 @@ public final class EntityFolder {
                 search(Integer.parseInt(file.group(1)), Integer.parseInt(file.group(2)), wanted, found, trouble);
             }
         }
+        this.regions.close();
     }
 
     private void search(int regionX, int regionZ, byte @NotNull [] wanted,

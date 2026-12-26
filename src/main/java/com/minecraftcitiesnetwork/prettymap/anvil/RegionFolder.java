@@ -1,6 +1,7 @@
 package com.minecraftcitiesnetwork.prettymap.anvil;
 
 import java.io.ByteArrayInputStream;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -22,19 +23,26 @@ import org.jetbrains.annotations.Nullable;
 /**
  * The saved chunks of a world, read straight from its region files. The server may write to them at the same time, so
  * a chunk counts only when its entry in the file's index was the same before and after reading it. For one thread at a
- * time: a world has many thousand chunks, so the room for reading them is used again and again.
+ * time: a world has many thousand chunks, so the room for reading them is used again and again, and the last file stays
+ * open for the next chunk. Close it whenever there is nothing more to read for now. It can still be used afterwards.
  */
-public final class RegionFolder {
+public final class RegionFolder implements Closeable {
 
     public static final int CHUNKS = 1024;
     private static final int SECTOR = 4096;
     private static final int TRIES = 4;
     private static final int OUTSIDE = 128;
+    /** Before each chunk come its length and how it is packed. */
+    private static final int HEAD = 5;
 
     private final Path folder;
     private final ChunkNbt reader = new ChunkNbt();
     private byte[] packed = new byte[1 << 16];
     private byte[] unpacked = new byte[1 << 19];
+    private final ByteBuffer entry = ByteBuffer.allocateDirect(4);
+    private Inflater inflater;
+    private Path openPath;
+    private FileChannel open;
 
     public RegionFolder(@NotNull Path folder) {
         this.folder = folder;
@@ -72,11 +80,30 @@ public final class RegionFolder {
      */
     <T> @Nullable T read(int chunkX, int chunkZ, @NotNull Function<ByteBuffer, T> reader) throws IOException {
         Path path = file(chunkX >> 5, chunkZ >> 5);
-        if (Files.notExists(path)) {
-            return null;
+        // A thread that is interrupted while it reads shuts the file
+        if (this.open == null || !this.open.isOpen() || !path.equals(this.openPath)) {
+            close();
+            try {
+                this.open = FileChannel.open(path, StandardOpenOption.READ);
+                this.openPath = path;
+            } catch (NoSuchFileException ex) {
+                return null;
+            }
         }
-        try (FileChannel file = FileChannel.open(path, StandardOpenOption.READ)) {
-            return read(file, chunkX, chunkZ, reader);
+        return read(this.open, chunkX, chunkZ, reader);
+    }
+
+    /** Lets go of the file that was read last, and of memory outside of Java's. */
+    @Override
+    public void close() throws IOException {
+        if (this.inflater != null) {
+            this.inflater.end();
+            this.inflater = null;
+        }
+        FileChannel last = this.open;
+        this.open = null;
+        if (last != null) {
+            last.close();
         }
     }
 
@@ -85,15 +112,13 @@ public final class RegionFolder {
         long place = ((chunkX & 31) + (chunkZ & 31) * 32) * 4L;
         IOException last = null;
         for (int i = 0; i < TRIES; i++) {
-            ByteBuffer before = read(file, place, 4);
-            if (before == null || before.getInt(0) == 0) {
+            int entry = entry(file, place);
+            if (entry == 0) {
                 return null;
             }
-            int entry = before.getInt(0);
             try {
-                ByteBuffer nbt = content(file, (entry >>> 8) * (long) SECTOR, chunkX, chunkZ);
-                ByteBuffer after = read(file, place, 4);
-                if (after != null && after.getInt(0) == entry) {
+                ByteBuffer nbt = content(file, (entry >>> 8) * (long) SECTOR, (entry & 255) * SECTOR, chunkX, chunkZ);
+                if (entry(file, place) == entry) {
                     return nbt == null ? null : reader.apply(nbt);
                 }
             } catch (IOException | RuntimeException ex) {
@@ -105,14 +130,27 @@ public final class RegionFolder {
         throw last != null ? last : new IOException("Chunk " + chunkX + ", " + chunkZ + " keeps changing");
     }
 
-    private @Nullable ByteBuffer content(@NotNull FileChannel file, long from, int chunkX, int chunkZ)
+    /** Where the file says that a chunk is. 0: nowhere. */
+    private int entry(@NotNull FileChannel file, long place) throws IOException {
+        this.entry.clear();
+        return read(file, place, this.entry) == null ? 0 : this.entry.getInt(0);
+    }
+
+    /** @param room how many bytes the file sets aside for the chunk */
+    private @Nullable ByteBuffer content(@NotNull FileChannel file, long from, int room, int chunkX, int chunkZ)
             throws IOException {
-        ByteBuffer head = read(file, from, 5);
-        if (head == null) {
+        if (room > this.packed.length) {
+            this.packed = new byte[room * 2];
+        }
+        // All in one go. The last chunk of a file may end before its room does
+        ByteBuffer all = ByteBuffer.wrap(this.packed, 0, room);
+        read(file, from, all);
+        int there = all.position();
+        if (there < HEAD) {
             throw new IOException("The file ends too early");
         }
-        int length = head.getInt(0) - 1;
-        int packing = head.get(4) & 0xff;
+        int length = all.getInt(0) - 1;
+        int packing = all.get(4) & 0xff;
         if (length < 0) {
             return null;
         }
@@ -120,24 +158,26 @@ public final class RegionFolder {
         if ((packing & OUTSIDE) != 0) {
             body = ByteBuffer.wrap(Files.readAllBytes(this.folder.resolve("c." + chunkX + "." + chunkZ + ".mcc")));
         } else {
-            checkPlace(file, from + 5, length);
-            if (length > this.packed.length) {
-                this.packed = new byte[length * 2];
+            if (length > there - HEAD) {
+                throw new IOException("The chunk is longer than its place in the file");
             }
-            body = length == 0 ? null : read(file, from + 5, ByteBuffer.wrap(this.packed, 0, length));
+            body = length == 0 ? null : ByteBuffer.wrap(this.packed, HEAD, length);
         }
         if (body == null) {
             return null;
         }
         return switch (packing & ~OUTSIDE) {
-            case 1 -> unpack(new GZIPInputStream(new ByteArrayInputStream(body.array(), 0, body.limit()), SECTOR * 4));
+            case 1 -> unpack(new GZIPInputStream(streamOf(body), SECTOR * 4));
             case 2 -> inflate(body);
-            case 3 -> body.rewind();
-            case 4 -> unpack(LZ4BlockInputStream.newBuilder()
-                    .build(new ByteArrayInputStream(body.array(), 0, body.limit())));
+            case 3 -> body;
+            case 4 -> unpack(LZ4BlockInputStream.newBuilder().build(streamOf(body)));
             default -> throw new IOException("Chunks packed in way " + packing + " cannot be read. Set"
                     + " region-file-compression in server.properties to deflate");
         };
+    }
+
+    private static @NotNull InputStream streamOf(@NotNull ByteBuffer body) {
+        return new ByteArrayInputStream(body.array(), body.position(), body.remaining());
     }
 
     private @NotNull ByteBuffer unpack(@NotNull InputStream in) throws IOException {
@@ -155,8 +195,13 @@ public final class RegionFolder {
 
     private @NotNull ByteBuffer inflate(@NotNull ByteBuffer body) throws IOException {
         int length = 0;
-        try (Inflater inflater = new Inflater()) {
-            inflater.setInput(body.array(), 0, body.limit());
+        if (this.inflater == null) {
+            this.inflater = new Inflater();
+        }
+        Inflater inflater = this.inflater;
+        inflater.reset();
+        try {
+            inflater.setInput(body.array(), body.position(), body.remaining());
             while (!inflater.finished()) {
                 if (length == this.unpacked.length) {
                     this.unpacked = Arrays.copyOf(this.unpacked, length * 2);

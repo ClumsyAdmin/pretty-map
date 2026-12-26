@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.prettymap.memory;
 
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
 import java.util.Map;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -31,7 +32,7 @@ class BlockNamesTest {
             }
             ChunkSection section = packer.take(3);
             int[] numbers = new int[4096];
-            section.unpack(numbers);
+            section.unpack(numbers, IntStream.range(0, section.kinds().length).toArray());
             String[] back = new String[4096];
             String[] wanted = new String[4096];
             for (int i = 0; i < 4096; i++) {

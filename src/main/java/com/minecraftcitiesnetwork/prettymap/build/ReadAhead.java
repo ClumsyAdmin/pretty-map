@@ -110,6 +110,12 @@ final class ReadAhead {
     void clear() {
         this.coming.values().forEach(one -> one.sections.cancel(false));
         this.coming.clear();
-        this.readers.clear();
+        for (RegionFolder reader = this.readers.poll(); reader != null; reader = this.readers.poll()) {
+            try {
+                reader.close();
+            } catch (IOException ex) {
+                // It was only read, so nothing is lost
+            }
+        }
     }
 }

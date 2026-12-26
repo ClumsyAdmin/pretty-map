@@ -40,6 +40,8 @@ public final class PatchBuilder {
     private static final int THROUGH_DOORS = 14;
     /** So many blocks away a block can make a difference: daylight, and what stands next to it. */
     static final int REACH = DAYLIGHT + 1;
+    /** So many chunks away daylight can come from. */
+    private static final int CHUNKS_OF_LIGHT = Math.ceilDiv(REACH, 16);
     /** Closes the way into caves, where daylight ends. */
     static final String WALL = "minecraft:black_concrete";
     /** Beyond this share of a patch it is quicker to work it out as a whole. */
@@ -66,6 +68,8 @@ public final class PatchBuilder {
     private final RunCutter cutter = new RunCutter();
     private final CoarseCells coarse;
     private final int[] kinds = new int[4096];
+    /** The marks of all blocks above in each column of a chunk. */
+    private final int[] shut = new int[256];
     private Box box = ALL;
     // Column by column, each from the bottom up
     private char[] blocks = new char[0];
@@ -246,37 +250,108 @@ public final class PatchBuilder {
         reserve(length);
         Arrays.fill(this.blocks, 0, length, (char) 0);
         Arrays.fill(this.marks, 0, length, (byte) 0);
-        all.forEach((chunk, sections) -> sections.forEach(section -> place(section, chunk)));
+        if (view.kind == WorldKind.LAND) {
+            placeWhatLightReaches(all);
+        } else {
+            all.forEach((chunk, sections) -> sections.forEach(section -> place(section, chunk)));
+        }
     }
 
-    private void place(@NotNull ChunkSection section, @NotNull Box chunk) {
+    /**
+     * Leaves out what lies so deep that no light can reach it, which is about half of all there is. All of that will be
+     * hidden anyway.
+     */
+    private void placeWhatLightReaches(@NotNull Map<Box, List<ChunkSection>> all) {
+        int wide = ALL.wide() / 16;
+        int[] ground = new int[wide * wide];
+        Arrays.fill(ground, this.height);
+        all.forEach((chunk, sections) -> ground[chunk.z() / 16 * wide + chunk.x() / 16] = placeDownToGround(sections, chunk));
+        all.forEach((chunk, sections) -> {
+            int lowest = this.height;
+            for (int z = chunk.z() / 16 - CHUNKS_OF_LIGHT; z <= chunk.z() / 16 + CHUNKS_OF_LIGHT; z++) {
+                for (int x = chunk.x() / 16 - CHUNKS_OF_LIGHT; x <= chunk.x() / 16 + CHUNKS_OF_LIGHT; x++) {
+                    if (x >= 0 && z >= 0 && x < wide && z < wide) {
+                        lowest = Math.min(lowest, ground[z * wide + x]);
+                    }
+                }
+            }
+            int done = ground[chunk.z() / 16 * wide + chunk.x() / 16] / 16 * 16;
+            for (ChunkSection section : sections) {
+                int from = section.y() * 16 - BOTTOM;
+                if (from < done && from + 16 > lowest - REACH) {
+                    place(section, chunk);
+                }
+            }
+        });
+    }
+
+    /**
+     * Places the sections of a chunk from the top down, until the sky is shut out everywhere.
+     *
+     * @return the layer where it is shut out from the last column. The section it is in has been placed, and all above that
+     */
+    private int placeDownToGround(@NotNull List<ChunkSection> sections, @NotNull Box chunk) {
+        Arrays.fill(this.shut, 0);
+        for (int from = (this.height - 1) / 16 * 16; from >= 0; from -= 16) {
+            for (ChunkSection section : sections) {
+                if (section.y() * 16 - BOTTOM == from && place(section, chunk)) {
+                    int ground = shutOut();
+                    if (ground >= 0) {
+                        return from + ground;
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+
+    /** Notes which columns the section that was just unpacked shuts out the sky from. Returns the layer that does so for the last. */
+    private int shutOut() {
+        for (int y = 15; y >= 0; y--) {
+            int all = SOLID << 16;
+            for (int column = 0; column < 256; column++) {
+                this.shut[column] |= this.kinds[y << 8 | column];
+                all &= this.shut[column];
+            }
+            if (all != 0) {
+                return y;
+            }
+        }
+        return -1;
+    }
+
+    /** Returns false when there is nothing in it. */
+    private boolean place(@NotNull ChunkSection section, @NotNull Box chunk) {
         int from = section.y() * 16 - BOTTOM;
         if (from < 0 || from + 16 > this.height) {
-            return;
+            return false;
         }
-        char[] numbers = new char[section.kinds().length];
-        byte[] marks = new byte[numbers.length];
+        // The number of each kind, and its marks above that
+        int[] numbers = new int[section.kinds().length];
         for (int i = 0; i < numbers.length; i++) {
             int number = this.looks.numberOf(section.kinds()[i]);
-            numbers[i] = (char) number;
-            marks[i] = (byte) (this.looks.isSolid(number) ? SOLID | SHUT : this.looks.isGlass(number) ? SHUT : 0);
+            numbers[i] = number | (this.looks.isSolid(number) ? SOLID | SHUT : this.looks.isGlass(number) ? SHUT : 0) << 16;
         }
         if (numbers.length == 1 && numbers[0] == Looks.AIR) {
-            return;
+            return false;
         }
-        section.unpack(this.kinds);
+        section.unpack(this.kinds, numbers);
+        int[] kinds = this.kinds;
+        char[] blocks = this.blocks;
+        byte[] marks = this.marks;
         Box part = chunk.in(this.box);
         for (int z = part.z(); z < part.endZ(); z++) {
             for (int x = part.x(); x < part.endX(); x++) {
                 int column = (z & 15) << 4 | x & 15;
                 int at = ((z - this.box.z()) * this.box.wide() + x - this.box.x()) * this.height + from;
                 for (int y = 0; y < 16; y++) {
-                    int kind = this.kinds[y << 8 | column];
-                    this.blocks[at + y] = numbers[kind];
-                    this.marks[at + y] = marks[kind];
+                    int kind = kinds[y << 8 | column];
+                    blocks[at + y] = (char) kind;
+                    marks[at + y] = (byte) (kind >> 16);
                 }
             }
         }
+        return true;
     }
 
     /** Takes away what hangs from the roof, down to the hall below it. Where there is no hall, the rock is cut flat. */

@@ -9,6 +9,7 @@ import com.minecraftcitiesnetwork.prettymap.anvil.RegionFolder;
 import com.minecraftcitiesnetwork.prettymap.city.Patch;
 import com.minecraftcitiesnetwork.prettymap.city.PatchBuilder;
 import com.minecraftcitiesnetwork.prettymap.city.PatchView;
+import com.minecraftcitiesnetwork.prettymap.city.Piece;
 import com.minecraftcitiesnetwork.prettymap.city.WorldKind;
 import com.minecraftcitiesnetwork.prettymap.shape.Assets;
 import com.minecraftcitiesnetwork.prettymap.shape.BlockShapes;
@@ -16,11 +17,14 @@ import com.minecraftcitiesnetwork.prettymap.store.PieceStore;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
+import java.util.zip.CRC32;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -34,6 +38,9 @@ class DrawingSpeed {
     private static final int[] PATCHES = {11, 16, 12, 16, 10, 15, 13, 14, 7, 7, 8, 7, 5, 12, 16, 9, 4, 18, 18, 18, 12, 4,
             14, 20};
 
+    /** The first ones are slower, until Java has translated the busiest parts. */
+    private static final int ROUNDS = 6;
+
     @TempDir
     private Path folder;
 
@@ -46,8 +53,19 @@ class DrawingSpeed {
                 Logger.getLogger("test"))) {
             BlockShapes shapes = new BlockShapes(assets, name -> defaults(report, name), List.of());
             PatchBuilder builder = new PatchBuilder(shapes);
+            // Blocks are numbered as they are met, and pieces must not depend on the order in which chunks are looked at
+            for (int i = 0; i < PATCHES.length; i += 2) {
+                for (int chunk = 0; chunk < 400; chunk++) {
+                    List<ChunkSection> sections = regions.chunk(PATCHES[i] * 16 - 2 + chunk % 20,
+                            PATCHES[i + 1] * 16 - 2 + chunk / 20);
+                    if (sections != null) {
+                        sections.forEach(section -> List.of(section.kinds()).forEach(shapes::numberOf));
+                    }
+                }
+            }
             StringBuilder out = new StringBuilder();
-            for (int round = 0; round < 3; round++) {
+            CRC32 content = new CRC32();
+            for (int round = 0; round < ROUNDS; round++) {
                 PieceStore store = new PieceStore(this.folder.resolve("round" + round));
                 long[] spent = new long[5];
                 for (int i = 0; i < PATCHES.length; i += 2) {
@@ -64,6 +82,9 @@ class DrawingSpeed {
                     Patch patch = builder.build(view, (x, z) -> chunks.get((long) x << 32 | z));
                     long built = System.nanoTime();
                     store.put(patch.pieces());
+                    patch.pieces().stream().map(Piece::content).filter(Objects::nonNull)
+                            .forEach(bytes -> content.update(bytes.duplicate()));
+                    patch.ground().forEach(ground -> content.update(Arrays.toString(ground.colours()).getBytes()));
                     spent[0] += read - start;
                     spent[1] += built - read;
                     long stored = System.nanoTime();
@@ -82,10 +103,12 @@ class DrawingSpeed {
                     spent[3] += updated - stored;
                     spent[4] += System.nanoTime() - updated;
                 }
-                out.append(String.format("round %d, ms per patch: read %d, build %d, pack and write %d; for one block: build %.1f,"
-                                + " pack and write %.1f%n", round, spent[0] / 12_000_000, spent[1] / 12_000_000,
-                        spent[2] / 12_000_000, spent[3] / 12e6, spent[4] / 12e6));
+                out.append(String.format("round %d, ms per patch: read %.1f, build %.1f, pack and write %.1f; for one block: build %.1f,"
+                                + " pack and write %.1f%n", round, spent[0] / 12e6, spent[1] / 12e6,
+                        spent[2] / 12e6, spent[3] / 12e6, spent[4] / 12e6));
             }
+            // The same as before, unless something is drawn in another way
+            out.append(String.format("content %08x%n", content.getValue()));
             Files.writeString(Path.of("build/speed.txt"), out);
         }
     }
