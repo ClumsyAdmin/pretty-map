@@ -6,6 +6,12 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.zip.DeflaterOutputStream;
 import org.jetbrains.annotations.NotNull;
 
@@ -29,6 +35,68 @@ public final class TestWorld {
         }
         Files.createDirectories(folder);
         Files.write(folder.resolve("r.0.0.mca"), file.array());
+    }
+
+    /** Writes the region files of some chunks, as they are now. */
+    public static void write(@NotNull Path folder, int savedAt, @NotNull Collection<ChunkPlace> chunks,
+                             @NotNull Function<ChunkPlace, List<ChunkSection>> blocks) throws IOException {
+        Files.createDirectories(folder);
+        Map<ChunkPlace, List<ChunkPlace>> regions = chunks.stream().collect(Collectors.groupingBy(
+                chunk -> new ChunkPlace(chunk.x() >> 5, chunk.z() >> 5)));
+        for (Map.Entry<ChunkPlace, List<ChunkPlace>> region : regions.entrySet()) {
+            ByteBuffer index = ByteBuffer.allocate(SECTOR * 2);
+            ByteArrayOutputStream all = new ByteArrayOutputStream();
+            for (ChunkPlace chunk : region.getValue()) {
+                byte[] content = chunk(blocks.apply(chunk));
+                int sectors = Math.ceilDiv(content.length + 5, SECTOR);
+                int place = (chunk.x() & 31) + (chunk.z() & 31) * 32;
+                index.putInt(place * 4, 2 + all.size() / SECTOR << 8 | sectors);
+                index.putInt(SECTOR + place * 4, savedAt);
+                all.writeBytes(ByteBuffer.allocate(sectors * SECTOR).putInt(content.length + 1).put((byte) 2).put(content)
+                        .array());
+            }
+            Path file = folder.resolve("r." + region.getKey().x() + "." + region.getKey().z() + ".mca");
+            Files.write(file, index.array());
+            Files.write(file, all.toByteArray(), StandardOpenOption.APPEND);
+        }
+    }
+
+    private static byte @NotNull [] chunk(@NotNull List<ChunkSection> sections) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(new DeflaterOutputStream(bytes))) {
+            out.writeByte(10);
+            out.writeUTF("");
+            out.writeByte(9);
+            out.writeUTF("sections");
+            out.writeByte(10);
+            out.writeInt(sections.size());
+            for (ChunkSection section : sections) {
+                out.writeByte(1);
+                out.writeUTF("Y");
+                out.writeByte(section.y());
+                out.writeByte(10);
+                out.writeUTF("block_states");
+                out.writeByte(9);
+                out.writeUTF("palette");
+                out.writeByte(8);
+                out.writeInt(section.kinds().length);
+                for (String kind : section.kinds()) {
+                    out.writeUTF(kind);
+                }
+                if (section.data() != null) {
+                    out.writeByte(12);
+                    out.writeUTF("data");
+                    out.writeInt(section.data().length);
+                    for (long packed : section.data()) {
+                        out.writeLong(packed);
+                    }
+                }
+                out.writeByte(0);
+                out.writeByte(0);
+            }
+            out.writeByte(0);
+        }
+        return bytes.toByteArray();
     }
 
     private static byte @NotNull [] chunk(@NotNull String block, @NotNull String first) throws IOException {

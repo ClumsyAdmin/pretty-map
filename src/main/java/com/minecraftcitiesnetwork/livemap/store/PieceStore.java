@@ -1,30 +1,38 @@
 package com.minecraftcitiesnetwork.livemap.store;
 
 import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.minecraftcitiesnetwork.livemap.city.Patch;
 import com.minecraftcitiesnetwork.livemap.city.Piece;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/** The files the page loads. Each holds four neighbouring pieces, as the page always needs those together. */
+/**
+ * The files the page loads. Each holds four neighbouring pieces, as the page always needs those together. One thread
+ * writes, and any may read.
+ */
 public final class PieceStore {
 
     private static final int NUMBERS = 4;
+    /** In the list, the highest version so far. */
+    private static final String VERSION = "version";
+    private static final int HEAD = 16;
+    /** After the server was killed, versions go on this much higher, in case some were given out that nobody noted. */
+    private static final int LEAP = 1000;
 
     /** Which file: its level and place. Four pieces lie in it, at twice that place and one further. */
     public record Key(int level, int x, int z) {
@@ -34,125 +42,195 @@ public final class PieceStore {
     public record State(@NotNull Key key, int pieces, int version) {
     }
 
-    /** @param pieces which of the four there are, one bit each */
-    private record Entry(int pieces, int version) {
+    /**
+     * @param pieces    which of the four there are, one bit each
+     * @param isWritten false while the file is being replaced, when nobody knows which version is on disk
+     */
+    private record Entry(int pieces, int version, boolean isWritten) {
+    }
+
+    private static final ByteBuffer NOTHING = ByteBuffer.allocate(0);
+
+    /** A piece of a file, or nothing when it has no length. */
+    private record Part(byte @NotNull [] from, int start, int length) {
+
+        private static final Part NONE = new Part(new byte[0], 0, 0);
+
+        private static @NotNull Part of(@Nullable ByteBuffer content) {
+            return content == null ? NONE : new Part(content.array(), content.arrayOffset(), content.limit());
+        }
     }
 
     private final Path folder;
-    private final Map<Key, Entry> entries = new HashMap<>();
-    private int version;
+    private final Map<Key, Entry> entries = new ConcurrentHashMap<>();
+    private final Steps<Key> steps = new Steps<>();
+    /** Files that changed since the list was last written. */
+    private final Journal journal;
+    private volatile int version;
+    /** The same, but only once the file is really there: what the list may promise. */
+    private volatile int settled;
+    private final Packer packer = new Packer();
+    /** The last file as it was, and as it is now. Kept, as such large arrays are work for the garbage collector. */
+    private ByteBuffer old = NOTHING;
+    private ByteBuffer fresh = NOTHING;
+    private final Object listLock = new Object();
+    /** Counts changes of the list. Guarded by the lock, as is the list. */
+    private int listChanges;
+    /** The list as it is now, once somebody has asked for it. */
+    private byte[] list;
 
     public PieceStore(@NotNull Path folder) throws IOException {
         this.folder = folder;
-        Path list = list();
-        if (Files.exists(list)) {
-            read(new String(Pack.unzip(Files.readAllBytes(list)), StandardCharsets.UTF_8));
+        this.journal = new Journal(folder.resolve("list.log"), 5);
+        if (Files.exists(listFile())) {
+            read(new String(Pack.unzip(Files.readAllBytes(listFile())), StandardCharsets.UTF_8));
+        }
+        List<int[]> notes = this.journal.read();
+        for (int[] note : notes) {
+            Key key = new Key(note[0], note[1], note[2]);
+            this.version = Math.max(this.version, note[4]);
+            if (note[3] == 0) {
+                this.entries.remove(key);
+            } else {
+                this.entries.put(key, new Entry(note[3], note[4], true));
+            }
+        }
+        if (!notes.isEmpty()) {
+            this.version += LEAP;
+        }
+        this.settled = this.version;
+        if (!notes.isEmpty()) {
+            save();
         }
     }
 
     /** Throws all files away. */
-    public synchronized void clear() throws IOException {
-        Files.deleteIfExists(list());
+    public void clear() throws IOException {
+        Files.deleteIfExists(listFile());
         for (Key key : this.entries.keySet()) {
             Files.deleteIfExists(file(key));
         }
         this.entries.clear();
+        forgetList();
+        this.journal.clear();
     }
 
-    private @NotNull Path list() {
+    private @NotNull Path listFile() {
         return this.folder.resolve("list.gz");
     }
 
     private void read(@NotNull String text) {
-        JsonObject json = JsonParser.parseString(text).getAsJsonObject();
-        for (Map.Entry<String, JsonElement> level : json.entrySet()) {
+        for (Map.Entry<String, JsonElement> level : JsonParser.parseString(text).getAsJsonObject().entrySet()) {
+            if (level.getKey().equals(VERSION)) {
+                this.version = Math.max(this.version, level.getValue().getAsInt());
+                continue;
+            }
             int[] numbers = level.getValue().getAsJsonArray().asList().stream().mapToInt(JsonElement::getAsInt)
                     .toArray();
             for (int i = 0; i + NUMBERS <= numbers.length; i += NUMBERS) {
                 this.entries.put(new Key(Integer.parseInt(level.getKey()), numbers[i], numbers[i + 1]),
-                        new Entry(numbers[i + 2], numbers[i + 3]));
+                        new Entry(numbers[i + 2], numbers[i + 3], true));
                 this.version = Math.max(this.version, numbers[i + 3]);
             }
         }
     }
 
-    /** Puts a freshly drawn patch in place of the old one. Returns what is different now. */
-    public synchronized @NotNull List<Key> put(int patchX, int patchZ, @NotNull Patch patch) throws IOException {
-        Map<Key, byte[][]> files = new HashMap<>();
-        for (int z = 0; z < 2; z++) {
-            for (int x = 0; x < 2; x++) {
-                files.put(new Key(0, patchX * 2 + x, patchZ * 2 + z), new byte[4][]);
-            }
+    /** The highest version that any file has. */
+    public int version() {
+        return this.version;
+    }
+
+    /** Puts freshly drawn pieces in place of the old ones. Returns which files are different now. */
+    public @NotNull List<Key> put(@NotNull Collection<Piece> pieces) throws IOException {
+        Map<Key, List<Piece>> files = new LinkedHashMap<>();
+        for (Piece piece : pieces) {
+            files.computeIfAbsent(new Key(piece.level(), piece.x() >> 1, piece.z() >> 1), key -> new ArrayList<>())
+                    .add(piece);
         }
-        files.put(new Key(1, patchX, patchZ), new byte[4][]);
-        for (Piece piece : patch.pieces()) {
-            if (piece.level() < 2) {
-                files.get(new Key(piece.level(), piece.x() >> 1, piece.z() >> 1))[quarter(piece.x(), piece.z())] =
-                        piece.content();
-            }
-        }
-        // At the third level four patches share a file
-        Key shared = new Key(2, patchX >> 1, patchZ >> 1);
-        byte[][] parts = parts(shared);
-        parts[quarter(patchX, patchZ)] = patch.pieces().stream().filter(piece -> piece.level() == 2)
-                .map(Piece::content).findFirst().orElse(null);
-        files.put(shared, parts);
         List<Key> changed = new ArrayList<>();
-        for (Map.Entry<Key, byte[][]> file : files.entrySet()) {
-            if (put(file.getKey(), file.getValue())) {
+        for (Map.Entry<Key, List<Piece>> file : files.entrySet()) {
+            boolean isThere = load(file.getKey());
+            Part[] parts = split(isThere);
+            for (Piece piece : file.getValue()) {
+                parts[piece.x() & 1 | (piece.z() & 1) << 1] = Part.of(piece.content());
+            }
+            if (put(file.getKey(), isThere, parts)) {
                 changed.add(file.getKey());
             }
         }
         return changed;
     }
 
-    private static int quarter(int x, int z) {
-        return x & 1 | (z & 1) << 1;
+    /** Returns whether anything is different now. */
+    public boolean put(@NotNull Key key, @Nullable ByteBuffer @NotNull [] parts) throws IOException {
+        return put(key, load(key), Arrays.stream(parts).map(Part::of).toArray(Part[]::new));
     }
 
-    /** Returns whether anything is different now. */
-    public synchronized boolean put(@NotNull Key key, byte @Nullable [] @NotNull [] parts) throws IOException {
+    /** @param isThere whether there is a file already, which was loaded just before */
+    private boolean put(@NotNull Key key, boolean isThere, @NotNull Part @NotNull [] parts) throws IOException {
         int pieces = 0;
-        int size = 16;
+        int size = HEAD;
         for (int i = 0; i < 4; i++) {
-            pieces |= parts[i] == null ? 0 : 1 << i;
-            size += parts[i] == null ? 0 : parts[i].length;
+            pieces |= parts[i].length == 0 ? 0 : 1 << i;
+            size += parts[i].length;
         }
-        Path file = file(key);
+        Entry was = this.entries.get(key);
         if (pieces == 0) {
-            Files.deleteIfExists(file);
-            return this.entries.remove(key) != null;
-        }
-        ByteBuffer content = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);
-        for (byte[] part : parts) {
-            content.putInt(part == null ? 0 : part.length);
-        }
-        for (byte[] part : parts) {
-            if (part != null) {
-                content.put(part);
+            if (was == null) {
+                return false;
             }
+            this.journal.add(key.level, key.x, key.z, 0, ++this.version);
+            this.entries.remove(key);
+            this.settled = this.version;
+            forgetList();
+            Files.deleteIfExists(file(key));
+            return true;
         }
-        byte[] zipped = Pack.zip(content.array());
-        if (this.entries.containsKey(key) && Files.exists(file) && Arrays.equals(Files.readAllBytes(file), zipped)) {
+        ByteBuffer content = Packer.room(this.fresh, size);
+        this.fresh = content;
+        for (Part part : parts) {
+            content.putInt(part.length);
+        }
+        for (Part part : parts) {
+            content.put(part.from, part.start, part.length);
+        }
+        content.rewind();
+        if (was != null && isThere && this.old.equals(content)) {
             return false;
         }
-        Pack.write(file, zipped);
-        this.entries.put(key, new Entry(pieces, ++this.version));
+        Entry now = new Entry(pieces, this.version + 1, true);
+        byte[] zipped = this.packer.zip(content);
+        if (was != null && isThere) {
+            this.steps.add(key, was.version, now.version, this.old, content);
+            this.entries.put(key, new Entry(was.pieces, was.version, false));
+        }
+        // Noted first: a version that was given out once must never stand for other content
+        this.journal.add(key.level, key.x, key.z, pieces, now.version);
+        this.version = now.version;
+        Pack.write(file(key), zipped);
+        this.entries.put(key, now);
+        this.settled = now.version;
+        forgetList();
         return true;
     }
 
-    private byte @Nullable [] @NotNull [] parts(@NotNull Key key) throws IOException {
-        byte[][] parts = new byte[4][];
+    /** Gets what is in a file now. Returns false when there is none. */
+    private boolean load(@NotNull Key key) throws IOException {
         if (!this.entries.containsKey(key) || Files.notExists(file(key))) {
-            return parts;
+            return false;
         }
-        ByteBuffer content = ByteBuffer.wrap(Pack.unzip(Files.readAllBytes(file(key)))).order(ByteOrder.LITTLE_ENDIAN);
-        int[] lengths = {content.getInt(), content.getInt(), content.getInt(), content.getInt()};
+        this.old = this.packer.unzip(Files.readAllBytes(file(key)), this.old);
+        return true;
+    }
+
+    /** The four pieces of the file that was loaded last. */
+    private @NotNull Part @NotNull [] split(boolean isThere) {
+        Part[] parts = new Part[4];
+        int from = HEAD;
         for (int i = 0; i < 4; i++) {
-            if (lengths[i] > 0) {
-                parts[i] = new byte[lengths[i]];
-                content.get(parts[i]);
-            }
+            int length = isThere ? this.old.getInt(i * 4) : 0;
+            parts[i] = length == 0 ? Part.NONE : new Part(this.old.array(), from, length);
+            from += length;
         }
         return parts;
     }
@@ -161,24 +239,80 @@ public final class PieceStore {
         return this.folder.resolve(key.level + "/" + key.x + "_" + key.z + ".gz");
     }
 
-    public synchronized @NotNull State stateOf(@NotNull Key key) {
+    public @NotNull State stateOf(@NotNull Key key) {
         Entry entry = this.entries.get(key);
         return entry == null ? new State(key, 0, 0) : new State(key, entry.pieces, entry.version);
     }
 
-    /** Writes the list of all files, which the page loads first. */
-    public synchronized void save() throws IOException {
-        JsonObject json = new JsonObject();
-        Map<Integer, StringBuilder> levels = new TreeMap<>();
-        this.entries.entrySet().stream()
-                .sorted(Comparator.comparing((Map.Entry<Key, Entry> e) -> e.getKey().x)
-                        .thenComparing(e -> e.getKey().z))
-                .forEach(e -> {
-                    StringBuilder level = levels.computeIfAbsent(e.getKey().level, key -> new StringBuilder("["));
-                    level.append(level.length() > 1 ? "," : "").append(e.getKey().x).append(',').append(e.getKey().z)
-                            .append(',').append(e.getValue().pieces).append(',').append(e.getValue().version);
-                });
-        levels.forEach((level, text) -> json.add(String.valueOf(level), JsonParser.parseString(text + "]")));
-        Pack.write(list(), Pack.zip(json.toString().getBytes(StandardCharsets.UTF_8)));
+    /**
+     * A file for a page, or null when there is none.
+     *
+     * @param wanted the version it asks for, or -1
+     * @param has    the version it has already, or -1. The answer may then be only what is different
+     */
+    public @Nullable MapFile read(@NotNull Key key, long wanted, long has) throws IOException {
+        byte[] steps = has < 0 ? null : this.steps.between(key, has, wanted);
+        if (steps != null) {
+            return new MapFile(steps, true);
+        }
+        Entry before = this.entries.get(key);
+        try {
+            byte[] content = Files.readAllBytes(file(key));
+            return new MapFile(content, before != null && before.isWritten && before.version == wanted
+                    && before == this.entries.get(key));
+        } catch (NoSuchFileException ex) {
+            return null;
+        }
+    }
+
+    /** The list of all files, packed, which the page loads first. */
+    public byte @NotNull [] list() throws IOException {
+        int from;
+        // Asked for first, so that the list never claims to be newer than it is
+        int version = this.settled;
+        synchronized (this.listLock) {
+            if (this.list != null) {
+                return this.list;
+            }
+            from = this.listChanges;
+        }
+        Map<Integer, List<Map.Entry<Key, Entry>>> levels = new TreeMap<>();
+        for (Map.Entry<Key, Entry> entry : this.entries.entrySet()) {
+            levels.computeIfAbsent(entry.getKey().level, level -> new ArrayList<>()).add(entry);
+        }
+        StringBuilder out = new StringBuilder(this.entries.size() * 16 + 64).append('{');
+        levels.forEach((level, files) -> {
+            files.sort(Comparator.comparingInt((Map.Entry<Key, Entry> file) -> file.getKey().x)
+                    .thenComparingInt(file -> file.getKey().z));
+            out.append(out.length() > 1 ? "," : "").append('"').append(level).append("\":[");
+            for (Map.Entry<Key, Entry> file : files) {
+                out.append(out.charAt(out.length() - 1) == '[' ? "" : ",").append(file.getKey().x).append(',')
+                        .append(file.getKey().z).append(',').append(file.getValue().pieces).append(',')
+                        .append(file.getValue().version);
+            }
+            out.append(']');
+        });
+        // Not only for pages: the highest one may have been given to a file that is gone, and must not be used again
+        out.append(out.length() > 1 ? "," : "").append('"').append(VERSION).append("\":").append(version);
+        byte[] now = Pack.zip(out.append('}').toString().getBytes(StandardCharsets.UTF_8));
+        synchronized (this.listLock) {
+            if (from == this.listChanges) {
+                this.list = now;
+            }
+        }
+        return now;
+    }
+
+    private void forgetList() {
+        synchronized (this.listLock) {
+            this.listChanges++;
+            this.list = null;
+        }
+    }
+
+    /** Writes the list down. Until then the journal knows what is different. */
+    public void save() throws IOException {
+        Pack.write(listFile(), list());
+        this.journal.clear();
     }
 }

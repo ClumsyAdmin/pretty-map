@@ -21,6 +21,8 @@ public final class LiveFeed {
     private Supplier<String> players = NOBODY;
     /** Which version of the markers there is. Null while nobody has said so. */
     private String markers;
+    /** The highest version of any file that pages were told about. */
+    private int version;
 
     /** Who is on the map now, for every page. */
     public synchronized void sendPlayers(@NotNull String everybody) {
@@ -48,8 +50,20 @@ public final class LiveFeed {
         send("markers", change);
     }
 
-    public void sendChange(@NotNull String json) {
-        send("change", json);
+    /**
+     * @param json    writes what is different, if any page is open
+     * @param version the highest version that any file of the map has now
+     */
+    public synchronized void sendChange(@NotNull Supplier<String> json, int version) {
+        this.version = version;
+        if (isWatched()) {
+            send("change", json.get());
+        }
+    }
+
+    /** Which version the map had before anything new was drawn. */
+    public synchronized void startAt(int version) {
+        this.version = Math.max(this.version, version);
     }
 
     private void send(@NotNull String kind, @NotNull String json) {
@@ -84,6 +98,8 @@ public final class LiveFeed {
         // Written once, however many pages come at the same time
         this.players = () -> now;
         page.add(message("players", now));
+        // The page may have loaded the list of files just before the last change
+        page.add(message("version", String.valueOf(this.version)));
         if (this.markers != null) {
             page.add(message("markers", this.markers));
         }

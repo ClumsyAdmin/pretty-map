@@ -9,7 +9,12 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.livem
 - `MapWorker` is the one thread that draws all worlds; `WorldDrawing` is the state of one of them.
 - `api` is what other plugins use: change it only so that they keep working. `marker` keeps what they add and tells pages
   the difference. On the page `web/marker-book.js` follows that, and loads `web/markers.js` once there are markers.
-- Only `LiveMapPlugin`, `Worlds`, `player`, `command`, `api` and `marker.bukkit` may use Bukkit. Everything else runs and
+- `memory` finds out what is built. `ServerSections` is the only class that knows the insides of the server; without it
+  `EventWatch` does the same with Bukkit alone. `-Dlivemap.api-only=true` forces that.
+- An update must give the same bytes as a full drawing: `PatchUpdateTest` and `MapUpdateTest` compare them after random
+  changes. `-Dlivemap.changes`, `-Dlivemap.rounds` and `-Dlivemap.seed` make them longer or different.
+- Browsers keep each version of a file for good, so a version must never be used for other content.
+- Only `LiveMapPlugin`, `Worlds`, `player`, `command`, `api`, `memory` and `marker.bukkit` may use Bukkit. Everything else runs and
   tests without a server.
 - `KnownCityTest` and `KnownShapesTest` compare with a map made by other means. They run only when `LIVEMAP_KNOWN` and
   `LIVEMAP_WORLD` name its folders.
@@ -22,6 +27,7 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.livem
 - The page sleeps while nothing changes. Call `touch()` when the picture is another one, `wake()` when it may soon be.
 - Memory: give large arrays back with `free()` when done. Shaders hand as little as possible from corners to pixels,
   since the graphics chip keeps that for millions of corners. Upload a texture in one call.
+- `file.js` fetches files, and only the differences when the browser has an older version.
 - `mesher.js` runs in workers and turns pieces into faces with `mesh-blocks.js`, `mesh-cells.js` and `mesh-ground.js`.
 - `roster.js` holds who is on the map. `players.js` draws the names, `player-list.js` the list, and `follow.js` moves the
   camera with a player. Changes that need no new picture must not call `touch()`.

@@ -1,15 +1,18 @@
 package com.minecraftcitiesnetwork.livemap.build;
 
-import com.minecraftcitiesnetwork.livemap.anvil.ChunkSection;
+import com.minecraftcitiesnetwork.livemap.anvil.ChunkPlace;
 import com.minecraftcitiesnetwork.livemap.anvil.RegionFolder;
 import com.minecraftcitiesnetwork.livemap.city.Patch;
 import com.minecraftcitiesnetwork.livemap.city.PatchBuilder;
+import com.minecraftcitiesnetwork.livemap.city.PatchView;
 import com.minecraftcitiesnetwork.livemap.store.GroundMap;
+import com.minecraftcitiesnetwork.livemap.store.Journal;
 import com.minecraftcitiesnetwork.livemap.store.PieceStore;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -18,88 +21,143 @@ import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.IntStream;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * The map of one world: which chunks were saved again, which patches have to be drawn, and how to draw one. It never
- * asks the server for blocks, but reads them from disk. Only the thread of {@link MapWorker} may use it.
+ * The map of one world: where something was built, which patches have to be drawn, and how to draw one. Only the thread
+ * of {@link MapWorker} may use it.
  */
 final class WorldDrawing {
 
     private static final int CHUNKS = Patch.SIZE / 16;
     private static final int MARGIN = PatchBuilder.MARGIN / 16;
-    private static final long SAVE_EVERY = 20_000;
-    /** Somebody may be watching a place that changed, so it is shown sooner than new land. */
-    private static final long SHOW_CHANGE_WITHIN = 3_000;
+    private static final long SAVE_EVERY = 60_000;
+    /** Somebody may be watching a place that changed, so it is shown at once, but not more often than this. */
+    private static final long SHOW_CHANGE_EVERY = 200;
+    /** From far away a change is so small that it can wait for others. */
+    private static final long SHOW_GROUND_EVERY = 3_000;
+    private static final long SHOW_LAND_EVERY = 10_000;
     private static final int TRIES = 3;
+    private static final long TRY_AGAIN = 1_000;
 
-    /** A patch to draw. The one with the lowest rank comes first. */
-    record Task(@NotNull WorldDrawing world, @NotNull ChunkLedger.Place place, double rank) {
+    /**
+     * A patch to draw. The one with the lowest rank comes first.
+     *
+     * @param isChange whether it was drawn before, and only something in it is different
+     */
+    record Task(@NotNull WorldDrawing world, @NotNull ChunkLedger.Place place, double rank, boolean isChange) {
     }
 
     private final MapWorld world;
     private final MapArea area;
+    private final LiveChunks live;
     private final RegionFolder regions;
     private final Path folder;
     private final PieceStore store;
     private final GroundMap ground;
     private final ChunkLedger ledger;
+    /** The chunks that were drawn since the ledger was written, maybe with blocks that the server has not saved yet. */
+    private final Journal ahead;
+    private final Set<ChunkPlace> noted = new HashSet<>();
     private final Logger logger;
 
-    private final Map<ChunkLedger.Place, Long> lastTouched = new HashMap<>();
+    private final Map<ChunkPlace, Long> lastTouched = new HashMap<>();
+    private final Waiting waiting = new Waiting();
+    private final Restless restless = new Restless();
+    private final Views views = new Views();
     private final Map<ChunkLedger.Place, Integer> failed = new HashMap<>();
     /** Cannot be drawn. Left alone until something in them changes. */
     private final Set<ChunkLedger.Place> broken = new HashSet<>();
-    private final Set<ChunkLedger.Place> changed = new HashSet<>();
     private final Set<PieceStore.Key> unsent = new HashSet<>();
+    /** All that are on the map. */
+    private final List<ChunkLedger.Place> patches;
     private int left;
     private long lastSave = System.currentTimeMillis();
+    private long lastShown;
+    private long lastGround;
+    private boolean isChangeUnsent;
     private boolean isUnsaved;
-    private boolean isChangeUnsaved;
+    private int missed;
 
-    WorldDrawing(@NotNull MapWorld world, @NotNull Path folder, @NotNull Logger logger) throws IOException {
+    WorldDrawing(@NotNull MapWorld world, @NotNull Path folder, @NotNull LiveChunks live, @NotNull Logger logger)
+            throws IOException {
         this.world = world;
         this.area = world.area();
+        this.live = live;
         this.regions = new RegionFolder(world.regions());
         this.folder = folder;
         this.store = new PieceStore(folder);
         this.ground = new GroundMap(folder.resolve("ground.gz"), this.area.west(), this.area.north(),
                 this.area.steps());
         this.ledger = new ChunkLedger(folder.resolve("chunks.gz"));
+        this.ahead = new Journal(folder.resolve("chunks.log"), 2);
         this.logger = logger;
+        this.patches = patches();
         if (!this.ledger.load()) {
             this.store.clear();
         }
+        startAfterKill();
+    }
+
+    /** What was drawn after the last save may show blocks that the server has lost, so it is drawn again. */
+    private void startAfterKill() throws IOException {
+        List<int[]> notes = this.ahead.read();
+        for (int[] chunk : notes) {
+            Set<ChunkLedger.Place> around = patchesAround(chunk[0], chunk[1]);
+            this.ledger.drawn().removeAll(around);
+            around.stream().filter(patch -> this.area.holds(patch.x(), patch.z()))
+                    .forEach(patch -> this.ground.touch(patch.x(), patch.z()));
+        }
+        if (!notes.isEmpty()) {
+            this.ledger.save(Set.of());
+            this.ahead.clear();
+        }
+    }
+
+    @NotNull PieceStore store() {
+        return this.store;
+    }
+
+    @NotNull GroundMap ground() {
+        return this.ground;
     }
 
     /** Draws everything anew, while the old map stays on show. */
     void redraw() {
         this.failed.clear();
         this.broken.clear();
-        this.ledger.forget(null);
+        this.views.clear();
+        this.ledger.drawn().clear();
     }
 
-    /** Patches that still have to be drawn, as of the last {@link #next()}. */
+    /** Patches that still have to be drawn, as of the last {@link #next}. */
     int left() {
         return this.left;
     }
 
-    /** What changed comes first, then what is nearest to the middle. Null when everything is drawn. */
-    @Nullable Task next() {
-        List<ChunkLedger.Place> open = patches().stream()
+    /** What changed comes first, then what is nearest to the middle. Null when there is nothing to do yet. */
+    @Nullable Task next(long now) {
+        List<ChunkLedger.Place> open = this.patches.stream()
                 .filter(patch -> !this.ledger.drawn().contains(patch) && !this.broken.contains(patch)).toList();
         this.left = open.size();
-        if (open.isEmpty()) {
-            this.changed.clear();
+        ChunkLedger.Place built = this.waiting.first();
+        if (built != null && this.waiting.dueAt(built) <= now) {
+            // Below zero, so that it comes before new land, and what waits for longest comes first
+            return new Task(this, built, this.waiting.dueAt(built) - now - 1.0, true);
         }
-        return open.stream().map(patch -> new Task(this, patch, rank(patch)))
+        return open.stream().map(patch -> new Task(this, patch, this.area.distance(patch.x(), patch.z())
+                        + 1000 * this.failed.getOrDefault(patch, 0), false))
                 .min(Comparator.comparingDouble(Task::rank)).orElse(null);
     }
 
-    private double rank(@NotNull ChunkLedger.Place patch) {
-        return (this.changed.contains(patch) ? 0 : 1 + this.area.distance(patch.x(), patch.z()))
-                + 1000 * this.failed.getOrDefault(patch, 0);
+    /** When the next thing here is due, in milliseconds. */
+    long nextDue() {
+        ChunkLedger.Place built = this.waiting.first();
+        long due = built == null ? Long.MAX_VALUE : this.waiting.dueAt(built);
+        return Math.min(due, Math.min(this.unsent.isEmpty() ? Long.MAX_VALUE : showDue(),
+                this.ground.isChanged() ? this.lastGround + SHOW_GROUND_EVERY : Long.MAX_VALUE));
     }
 
     private @NotNull List<ChunkLedger.Place> patches() {
@@ -117,21 +175,58 @@ final class WorldDrawing {
         return all;
     }
 
-    /** Finds the chunks that were saved again with other blocks. */
-    void look() {
-        Set<ChunkLedger.Place> places = new HashSet<>();
-        for (ChunkLedger.Place patch : patches()) {
-            places.add(new ChunkLedger.Place(patch.x() * CHUNKS >> 5, patch.z() * CHUNKS >> 5));
+    /** Asks the server which chunks in its memory are different. */
+    void notice(long now) {
+        Collection<ChunkPlace> chunks = this.live.changed();
+        chunks.forEach(chunk -> check(chunk, now));
+        this.views.tidy(now);
+    }
+
+    /** Looks at a chunk again, and puts the patches around it on the list when its blocks are others. */
+    private boolean check(@NotNull ChunkPlace chunk, long now) {
+        if (patchesAround(chunk.x(), chunk.z()).stream().noneMatch(this.ledger.drawn()::contains)) {
+            return false;
         }
-        for (ChunkLedger.Place region : places) {
+        ChunkReader reader = new ChunkReader(this.regions, this.live, this.ledger);
+        reader.read(chunk.x(), chunk.z());
+        if (reader.failure() != null) {
+            this.logger.log(Level.FINE, "Will look at " + chunk + " again later", reader.failure());
+        }
+        reader.changed().forEach(changed -> wait(changed, null, now));
+        this.isUnsaved = true;
+        return !reader.changed().isEmpty();
+    }
+
+    /** @param drawn a patch that is just being drawn with the new blocks, and need not wait for them */
+    private void wait(@NotNull ChunkPlace chunk, @Nullable ChunkLedger.Place drawn, long now) {
+        Set<ChunkLedger.Place> around = patchesAround(chunk.x(), chunk.z());
+        this.broken.removeAll(around);
+        around.removeIf(patch -> patch.equals(drawn) || !this.ledger.drawn().contains(patch));
+        if (!around.isEmpty()) {
+            long later = this.restless.delay(chunk, this.ledger.fingerprint(chunk.x(), chunk.z()), now);
+            around.forEach(patch -> this.waiting.add(patch, chunk, now, later));
+        }
+    }
+
+    /**
+     * Finds the chunks that were saved again with other blocks: those that changed while the map was off, and whatever
+     * nobody noticed.
+     */
+    void look(long now) {
+        Set<ChunkPlace> places = new HashSet<>();
+        for (ChunkLedger.Place patch : this.patches) {
+            places.add(new ChunkPlace(patch.x() * CHUNKS >> 5, patch.z() * CHUNKS >> 5));
+        }
+        for (ChunkPlace region : places) {
             try {
                 Path file = this.regions.file(region.x(), region.z());
                 long touched = Files.exists(file) ? Files.getLastModifiedTime(file).toMillis() : 0;
-                if (touched == this.lastTouched.getOrDefault(region, -1L)) {
+                Long before = this.lastTouched.get(region);
+                if (before != null && touched == before) {
                     continue;
                 }
                 int[] savedAt = this.regions.savedAt(region.x(), region.z());
-                if (savedAt == null || look(region, savedAt)) {
+                if (savedAt == null || look(region, savedAt, before == null, now)) {
                     this.lastTouched.put(region, touched);
                 }
             } catch (IOException ex) {
@@ -140,23 +235,25 @@ final class WorldDrawing {
         }
     }
 
-    private boolean look(@NotNull ChunkLedger.Place region, int @NotNull [] savedAt) {
+    private boolean look(@NotNull ChunkPlace region, int @NotNull [] savedAt, boolean isFirst, long now) {
         boolean isComplete = true;
         for (int i = 0; i < savedAt.length; i++) {
             int x = region.x() * 32 + i % 32;
             int z = region.z() * 32 + i / 32;
             int was = this.ledger.savedAt(x, z);
-            ChunkLedger.Place patch = patchOf(x, z);
-            if (savedAt[i] == was || !this.ledger.drawn().contains(patch)) {
+            if (savedAt[i] == was || patchesAround(x, z).stream().noneMatch(this.ledger.drawn()::contains)
+                    // Drawn from memory after it was saved, so the file cannot say anything new
+                    || !isFirst && was < 0 && savedAt[i] < -was) {
                 continue;
             }
             try {
-                int fingerprint = fingerprint(this.regions.chunk(x, z));
+                int fingerprint = ChunkReader.fingerprint(this.regions.chunk(x, z));
                 this.isUnsaved = true;
-                if (this.ledger.look(x, z, savedAt[i], fingerprint) || was == 0) {
-                    this.ledger.forget(patchesAround(x, z));
-                    this.changed.addAll(patchesAround(x, z));
-                    this.broken.removeAll(patchesAround(x, z));
+                if (was != 0 && fingerprint == this.ledger.fingerprint(x, z)) {
+                    this.ledger.look(x, z, savedAt[i], fingerprint);
+                } else if (check(new ChunkPlace(x, z), now) && !isFirst) {
+                    this.missed++;
+                    this.logger.fine("Only the saved file showed what was built in chunk " + x + ", " + z);
                 }
             } catch (IOException ex) {
                 isComplete = false;
@@ -164,6 +261,11 @@ final class WorldDrawing {
             }
         }
         return isComplete;
+    }
+
+    /** How often a change was only found after the server had saved it. */
+    int missed() {
+        return this.missed;
     }
 
     private static @NotNull ChunkLedger.Place patchOf(int chunkX, int chunkZ) {
@@ -181,68 +283,60 @@ final class WorldDrawing {
         return around;
     }
 
-    private static int fingerprint(@Nullable List<ChunkSection> sections) {
-        int sum = 1;
-        if (sections != null) {
-            for (ChunkSection section : sections) {
-                sum = sum * 31 + section.fingerprint();
-            }
-        }
-        return sum;
-    }
-
     /** Returns whether the patch is drawn now. */
-    boolean draw(@NotNull ChunkLedger.Place place, @NotNull PatchBuilder builder, @NotNull Shapes shapes) {
-        this.isChangeUnsaved |= this.changed.remove(place);
+    boolean draw(@NotNull Task task, @NotNull PatchBuilder builder, @NotNull Shapes shapes) {
+        ChunkLedger.Place place = task.place;
+        long start = System.currentTimeMillis();
+        Set<ChunkPlace> built = this.waiting.take(place);
+        boolean isDrawn = false;
         try {
-            return drawPatch(place, builder, shapes);
+            isDrawn = drawPatch(place, built, task.isChange, builder, shapes);
         } catch (RuntimeException ex) {
             this.broken.add(place);
+            this.ledger.drawn().remove(place);
             this.logger.log(Level.SEVERE, "Could not draw " + this.world.id() + " at block " + place.x() * Patch.SIZE
                     + ", " + place.z() * Patch.SIZE + ". Drawing the rest without it.", ex);
             return false;
         }
+        long now = System.currentTimeMillis();
+        this.waiting.rest(place, now, now - start);
+        if (!isDrawn && task.isChange) {
+            built.forEach(chunk -> this.waiting.add(place, chunk, now, TRY_AGAIN));
+        }
+        return isDrawn;
     }
 
-    private boolean drawPatch(@NotNull ChunkLedger.Place place, @NotNull PatchBuilder builder,
-                              @NotNull Shapes shapes) {
-        int fromX = place.x() * CHUNKS - MARGIN;
-        int fromZ = place.z() * CHUNKS - MARGIN;
-        int across = CHUNKS + 2 * MARGIN;
-        Map<ChunkLedger.Place, int[]> times = new HashMap<>();
-        Map<ChunkLedger.Place, List<ChunkSection>> chunks = new HashMap<>();
-        Set<ChunkLedger.Place> others = new HashSet<>();
-        try {
-            for (int i = 0; i < across * across; i++) {
-                int x = fromX + i % across;
-                int z = fromZ + i / across;
-                ChunkLedger.Place region = new ChunkLedger.Place(x >> 5, z >> 5);
-                if (!times.containsKey(region)) {
-                    times.put(region, this.regions.savedAt(region.x(), region.z()));
-                }
-                List<ChunkSection> sections = times.get(region) == null ? null : this.regions.chunk(x, z);
-                chunks.put(new ChunkLedger.Place(x, z), sections == null ? List.of() : sections);
-                int savedAt = times.get(region) == null ? 0 : times.get(region)[(x & 31) + (z & 31) * 32];
-                if (this.ledger.look(x, z, savedAt, fingerprint(sections))) {
-                    others.addAll(patchesAround(x, z));
-                }
-            }
-        } catch (IOException ex) {
+    private boolean drawPatch(@NotNull ChunkLedger.Place place, @NotNull Set<ChunkPlace> built, boolean isChange,
+                              @NotNull PatchBuilder builder, @NotNull Shapes shapes) {
+        ChunkReader chunks = new ChunkReader(this.regions, this.live, this.ledger);
+        // Taken away, so that a view that is only half up to date is never used again
+        PatchView known = isChange ? this.views.take(place) : null;
+        PatchView view = known == null ? new PatchView(place.x(), place.z(), this.world.kind()) : known;
+        Patch patch = known == null ? builder.build(view, chunks::read) : builder.update(view, built, chunks::read);
+        long now = System.currentTimeMillis();
+        for (ChunkPlace chunk : chunks.changed()) {
+            // With a view, only what was built is drawn: something else that is different is up next
+            wait(chunk, known == null || built.contains(chunk) ? place : null, now);
+        }
+        if (chunks.failure() != null) {
             if (this.failed.merge(place, 1, Integer::sum) < TRIES) {
                 return false;
             }
-            this.logger.log(Level.WARNING, "Drawing the map without some chunks that cannot be read.", ex);
+            this.logger.log(Level.WARNING, "Drawing the map without some chunks that cannot be read.", chunks.failure());
         }
         try {
-            Patch patch = builder.build(place.x(), place.z(), this.world.kind(), (x, z) -> chunks.getOrDefault(
-                    new ChunkLedger.Place(x, z), List.of()));
-            shapes.saveIfGrown();
-            this.unsent.addAll(this.store.put(place.x(), place.z(), patch));
-            this.ground.put(place.x(), place.z(), patch.ground());
-            this.ledger.forget(others);
+            shapes.noteNames();
+            note(built);
+            Collection<PieceStore.Key> changed = this.store.put(patch.pieces());
+            this.unsent.addAll(changed);
+            this.isChangeUnsent |= isChange && !changed.isEmpty();
+            patch.ground().forEach(ground -> this.ground.put(place.x(), place.z(), ground));
             this.ledger.drawn().add(place);
             this.failed.remove(place);
             this.isUnsaved = true;
+            if (isChange) {
+                this.views.keep(place, view, now);
+            }
             return true;
         } catch (IOException ex) {
             this.failed.merge(place, 1, Integer::sum);
@@ -251,39 +345,69 @@ final class WorldDrawing {
         }
     }
 
+    /** Has to come before pieces are written that show something the server may still lose. */
+    private void note(@NotNull Set<ChunkPlace> chunks) throws IOException {
+        List<ChunkPlace> fresh = chunks.stream().filter(chunk -> !this.noted.contains(chunk)).toList();
+        this.ahead.add(fresh.stream().flatMapToInt(chunk -> IntStream.of(chunk.x(), chunk.z()))
+                .toArray());
+        this.noted.addAll(fresh);
+    }
+
     /** Has to come before pieces with new kinds of block are written. */
     @FunctionalInterface
     interface Shapes {
 
-        void saveIfGrown() throws IOException;
+        void noteNames() throws IOException;
     }
 
-    boolean isSaveDue() {
-        return this.isUnsaved && System.currentTimeMillis() - this.lastSave
-                > (this.isChangeUnsaved ? SHOW_CHANGE_WITHIN : SAVE_EVERY);
+    private long showDue() {
+        return this.lastShown + (this.isChangeUnsent ? SHOW_CHANGE_EVERY : SHOW_LAND_EVERY);
     }
 
-    /** Shows what was drawn since the last time. Returns the files that are different now, or null. */
-    @Nullable MapWorker.Change save() {
-        this.lastSave = System.currentTimeMillis();
-        if (!this.isUnsaved) {
+    /** What pages have to load again, when it is time to tell them. Otherwise null. */
+    @Nullable MapWorker.Change show(long now) {
+        List<int[]> tops = List.of();
+        try {
+            if (this.ground.isChanged() && now >= this.lastGround + SHOW_GROUND_EVERY) {
+                this.lastGround = now;
+                GroundMap.Drawn drawn = this.ground.draw(this.store);
+                this.unsent.addAll(drawn.files());
+                tops = drawn.tops();
+            }
+        } catch (IOException ex) {
+            this.logger.log(Level.WARNING, "Could not write the map from afar. Trying again later.", ex);
+        }
+        if (tops.isEmpty() && (this.unsent.isEmpty() || now < showDue())) {
             return null;
         }
-        MapWorker.Change change = null;
+        MapWorker.Change change = new MapWorker.Change(this.world.id(),
+                this.unsent.stream().map(this.store::stateOf).toList(), tops, this.store.version());
+        this.unsent.clear();
+        this.isChangeUnsent = false;
+        this.lastShown = now;
+        return change;
+    }
+
+    boolean isSaveDue(long now) {
+        return this.isUnsaved && now - this.lastSave > SAVE_EVERY;
+    }
+
+    /** Writes down everything that is only in memory. */
+    void save(long now) {
+        this.lastSave = now;
+        if (!this.isUnsaved) {
+            return;
+        }
         try {
-            if (!this.unsent.isEmpty()) {
-                this.unsent.addAll(this.ground.draw(this.store, this.folder.resolve("tops.gz")));
-                this.store.save();
-                change = new MapWorker.Change(this.world.id(), this.unsent.stream().map(this.store::stateOf).toList());
-                this.unsent.clear();
-            }
-            // Last, so that nothing counts as drawn that the page cannot load yet
-            this.ledger.save();
+            this.ground.save(this.folder.resolve("tops.gz"));
+            this.store.save();
+            // Last, so that nothing counts as drawn that is not on disk yet
+            this.ledger.save(this.waiting.patches());
+            this.ahead.clear();
+            this.noted.clear();
             this.isUnsaved = false;
-            this.isChangeUnsaved = false;
         } catch (IOException ex) {
             this.logger.log(Level.WARNING, "Could not save the map. Trying again later.", ex);
         }
-        return change;
     }
 }

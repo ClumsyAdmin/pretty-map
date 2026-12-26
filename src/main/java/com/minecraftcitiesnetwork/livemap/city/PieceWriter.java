@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.livemap.city;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -22,77 +23,92 @@ final class PieceWriter {
     private int kindCount;
     private int lengthCount;
     private int placeCount;
+    /** The pieces of one patch, one after the other. */
+    private ByteBuffer out = ByteBuffer.allocate(1 << 20);
+
+    /** From now on, the pieces written before are lost. */
+    void startPatch() {
+        this.out.clear();
+    }
 
     /**
-     * Cuts a piece out of a box of cells that lie column by column, each from the bottom up. Null when there is
-     * nothing in it.
+     * Cuts a piece out. Null when there is nothing in it.
      *
-     * @param bottom how high the lowest cell of the box lies
+     * @param fromX  the column it starts at, which is one more than belongs to it
+     * @param bottom the lowest layer there is
      */
-    byte @Nullable [] write(char @NotNull [] cells, int wide, int height, int fromX, int fromZ, int bottom) {
-        int low = height;
+    @Nullable ByteBuffer write(@NotNull Columns columns, int fromX, int fromZ, int bottom) {
+        int low = Columns.NOTHING;
         int high = -1;
         for (int i = 0; i < COLUMNS; i++) {
-            int column = column(i, wide, fromX, fromZ) * height;
-            int y = 0;
-            while (y < low && !isSomething(cells[column + y])) {
-                y++;
+            int x = fromX + i % Piece.WIDE;
+            int z = fromZ + i / Piece.WIDE;
+            Columns.Tile tile = columns.tile(x, z);
+            int column = Columns.Tile.column(x, z);
+            int start = tile.starts()[column];
+            char[] runs = tile.runs();
+            int run = tile.starts()[column + 1] - 2;
+            while (run >= start && !Columns.isSomething(runs[run])) {
+                run -= 2;
             }
-            low = Math.min(low, y);
-            y = height - 1;
-            while (y > high && !isSomething(cells[column + y])) {
-                y--;
+            if (run < start) {
+                continue;
             }
-            high = Math.max(high, y);
+            high = Math.max(high, runs[run + 1] - 1);
+            run = start;
+            while (!Columns.isSomething(runs[run])) {
+                run += 2;
+            }
+            low = Math.min(low, run == start ? 0 : runs[run - 1]);
         }
         if (high < 0) {
             return null;
         }
-        low = Math.max(0, low - 1);
-        int layers = Math.min(height, high + 2) - low;
+        low = Math.max(bottom, low - 1);
+        int layers = Math.min(PatchBuilder.TALLEST, high + 2) - low;
         this.kindCount = 0;
         this.lengthCount = 0;
         this.placeCount = 0;
         for (int i = 0; i < COLUMNS; i++) {
-            int from = column(i, wide, fromX, fromZ) * height + low;
-            this.runs[i] = (char) cut(cells, from, from + layers);
+            int x = fromX + i % Piece.WIDE;
+            int z = fromZ + i / Piece.WIDE;
+            this.runs[i] = (char) cut(columns.tile(x, z), Columns.Tile.column(x, z), low, low + layers);
         }
         for (int i = 0; i < this.kindCount; i++) {
             this.placeOf[this.kinds[i]] = 0;
         }
-        return finish(low + bottom, layers);
+        return finish(low, layers);
     }
 
-    private static int column(int i, int wide, int fromX, int fromZ) {
-        return (fromZ + i / Piece.WIDE) * wide + fromX + i % Piece.WIDE;
-    }
-
-    private static boolean isSomething(int cell) {
-        return cell != 0 && cell < Looks.ROOM;
-    }
-
-    /** Notes the runs of one column, and returns how many there are. */
-    private int cut(char @NotNull [] cells, int from, int to) {
-        int count = 0;
+    /** Notes the runs of one column between two layers, and returns how many there are. */
+    private int cut(@NotNull Columns.Tile tile, int column, int from, int to) {
+        char[] runs = tile.runs();
+        int end = tile.starts()[column + 1];
         int start = from;
-        while (start < to) {
-            char kind = cells[start];
-            int end = start + 1;
-            while (end < to && cells[end] == kind) {
-                end++;
+        int count = 0;
+        for (int run = tile.starts()[column]; run < end && start < to; run += 2) {
+            if (runs[run + 1] > start) {
+                count++;
+                add(runs[run], Math.min(to, runs[run + 1]) - start, runs[run + 1] >= to);
+                start = runs[run + 1];
             }
-            if (this.placeCount == this.places.length) {
-                this.places = Arrays.copyOf(this.places, this.placeCount * 2);
-                this.lengths = Arrays.copyOf(this.lengths, this.placeCount * 2);
-            }
-            this.places[this.placeCount++] = (char) placeOf(kind);
-            if (end < to) {
-                this.lengths[this.lengthCount++] = (char) (end - start);
-            }
+        }
+        if (start < to) {
             count++;
-            start = end;
+            add((char) Looks.AIR, 0, true);
         }
         return count;
+    }
+
+    private void add(char kind, int length, boolean isLast) {
+        if (this.placeCount == this.places.length) {
+            this.places = Arrays.copyOf(this.places, this.placeCount * 2);
+            this.lengths = Arrays.copyOf(this.lengths, this.placeCount * 2);
+        }
+        this.places[this.placeCount++] = (char) placeOf(kind);
+        if (!isLast) {
+            this.lengths[this.lengthCount++] = (char) length;
+        }
     }
 
     private int placeOf(char kind) {
@@ -106,18 +122,25 @@ final class PieceWriter {
         return this.placeOf[kind] - 1;
     }
 
-    private byte @NotNull [] finish(int lowest, int layers) {
-        byte[] out = new byte[HEAD + 2 * (COLUMNS + this.kindCount + this.lengthCount + this.placeCount)];
+    private @NotNull ByteBuffer finish(int lowest, int layers) {
+        int size = HEAD + 2 * (COLUMNS + this.kindCount + this.lengthCount + this.placeCount);
+        if (this.out.remaining() < size) {
+            // Those written before keep the old memory for as long as they are needed
+            this.out = ByteBuffer.allocate(Math.max(this.out.capacity() * 2, size));
+        }
+        byte[] out = this.out.array();
+        int start = this.out.position();
         char[] head = {(char) lowest, (char) layers, (char) this.kindCount};
         for (int i = 0; i < head.length; i++) {
-            out[2 * i] = (byte) head[i];
-            out[2 * i + 1] = (byte) (head[i] >> 8);
+            out[start + 2 * i] = (byte) head[i];
+            out[start + 2 * i + 1] = (byte) (head[i] >> 8);
         }
-        int at = add(out, HEAD, this.kinds, this.kindCount);
+        int at = add(out, start + HEAD, this.kinds, this.kindCount);
         at = add(out, at, this.runs, COLUMNS);
         at = add(out, at, this.lengths, this.lengthCount);
         add(out, at, this.places, this.placeCount);
-        return out;
+        this.out.position(start + size);
+        return this.out.slice(start, size);
     }
 
     /** First all low bytes, then all high bytes: that packs better than pairs. */

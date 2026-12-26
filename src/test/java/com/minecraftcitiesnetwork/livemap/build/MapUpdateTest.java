@@ -1,0 +1,226 @@
+package com.minecraftcitiesnetwork.livemap.build;
+
+import com.minecraftcitiesnetwork.livemap.anvil.ChunkPlace;
+import com.minecraftcitiesnetwork.livemap.anvil.ChunkSection;
+import com.minecraftcitiesnetwork.livemap.anvil.TestWorld;
+import com.minecraftcitiesnetwork.livemap.city.PatchBuilder;
+import com.minecraftcitiesnetwork.livemap.city.RandomWorld;
+import com.minecraftcitiesnetwork.livemap.city.WorldKind;
+import com.minecraftcitiesnetwork.livemap.store.MapFile;
+import com.minecraftcitiesnetwork.livemap.store.Pack;
+import com.minecraftcitiesnetwork.livemap.store.PieceStore;
+import com.minecraftcitiesnetwork.livemap.store.StepsReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.TreeSet;
+import java.util.logging.Logger;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * However things are built, saved and lost, in the end all files have to be the same as those of a map that was drawn
+ * only now. The map lies around the place where all levels have their edges.
+ */
+class MapUpdateTest {
+
+    private static final int ROUNDS = Integer.getInteger("livemap.rounds", 24);
+    private static final int EVERY = Integer.getInteger("livemap.every", 6);
+    private static final int EDGE = 21;
+    /** Later than anything that has to rest. */
+    private static final long LATER = 1L << 42;
+
+    @TempDir
+    private Path folder;
+    private final Random random = new Random(Long.getLong("livemap.seed", 5));
+    private final RandomWorld world = new RandomWorld(this.random, new ChunkPlace(-EDGE, -EDGE),
+            new ChunkPlace(EDGE - 1, EDGE - 1));
+    private final PatchBuilder builder = new PatchBuilder(new RandomWorld.KnownLooks());
+    /** What every version of a file that was ever shown held. */
+    private final Map<PieceStore.State, String> given = new HashMap<>();
+    /** What a page has loaded. */
+    private final Map<PieceStore.Key, byte[]> page = new HashMap<>();
+    private final Map<PieceStore.Key, Integer> pageVersions = new HashMap<>();
+    private Map<ChunkPlace, byte[][]> saved = this.world.copy();
+    private int savedAt = 1000;
+    private int steps;
+    private long clock = LATER;
+
+    private final class Memory implements LiveChunks {
+
+        @Override
+        public @NotNull Collection<ChunkPlace> changed() {
+            return MapUpdateTest.this.world.built();
+        }
+
+        @Override
+        public @Nullable List<ChunkSection> blocks(@NotNull ChunkPlace chunk) {
+            return MapUpdateTest.this.world.at(chunk.x(), chunk.z());
+        }
+    }
+
+    private @NotNull WorldDrawing open(@NotNull String name, @NotNull LiveChunks live) throws IOException {
+        return new WorldDrawing(new MapWorld("test", "", this.folder.resolve("region"), new MapArea(0, 0, 250, 63),
+                WorldKind.LAND), this.folder.resolve(name), live, Logger.getLogger("test"));
+    }
+
+    private void drawAll(@NotNull WorldDrawing map) throws IOException {
+        map.look(0);
+        map.notice(0);
+        for (WorldDrawing.Task task = map.next(LATER); task != null; task = map.next(LATER)) {
+            Assertions.assertTrue(map.draw(task, this.builder, () -> { }));
+        }
+    }
+
+    /** Tells the page, which then loads what is different. */
+    private void show(@NotNull WorldDrawing map) throws IOException {
+        MapWorker.Change change = map.show(this.clock += 100_000);
+        for (PieceStore.State state : change == null ? List.<PieceStore.State>of() : change.files()) {
+            if (state.pieces() == 0) {
+                this.page.remove(state.key());
+                this.pageVersions.remove(state.key());
+                continue;
+            }
+            int has = this.pageVersions.getOrDefault(state.key(), -1);
+            MapFile file = map.store().read(state.key(), state.version(), has);
+            Assertions.assertNotNull(file);
+            Assertions.assertTrue(file.isFixed());
+            byte[] old = this.page.getOrDefault(state.key(), new byte[0]);
+            byte[] content = StepsReader.apply(old, file.packed());
+            this.steps += Pack.unzip(file.packed()).length < content.length ? 1 : 0;
+            this.page.put(state.key(), content);
+            this.pageVersions.put(state.key(), state.version());
+            String sum = Arrays.hashCode(content) + " " + content.length;
+            Assertions.assertEquals(sum, this.given.computeIfAbsent(state, key -> sum), "one version, two contents");
+        }
+    }
+
+    private void saveWorld() throws IOException {
+        TestWorld.write(this.folder.resolve("region"), ++this.savedAt, this.world.all(),
+                chunk -> this.world.at(chunk.x(), chunk.z()));
+        this.saved = this.world.copy();
+    }
+
+    @Test
+    void allFilesAreAsIfDrawnNow() throws IOException {
+        saveWorld();
+        WorldDrawing map = open("map", new Memory());
+        drawAll(map);
+        show(map);
+        for (int round = 0; round < ROUNDS; round++) {
+            boolean wasKilled = false;
+            for (int left = this.random.nextInt(1, 5); left > 0; left--) {
+                this.world.change(this.random.nextInt(-300, 300) / (this.random.nextBoolean() ? 1 : 12),
+                        this.random.nextInt(-300, 300) / (this.random.nextBoolean() ? 1 : 12));
+            }
+            switch (this.random.nextInt(8)) {
+                case 0 -> saveWorld();
+                case 1 -> {
+                    // Stopped as it should be, with something built that the map has not seen yet
+                    map.save(0);
+                    saveWorld();
+                    this.world.built();
+                    map = open("map", new Memory());
+                }
+                case 2 -> {
+                    // Killed: what was not saved is lost, but may be on the map
+                    drawAll(map);
+                    show(map);
+                    this.world.restore(this.saved);
+                    this.saved = this.world.copy();
+                    map = open("map", new Memory());
+                    wasKilled = true;
+                }
+                case 3 -> map.save(0);
+                default -> { }
+            }
+            drawAll(map);
+            show(map);
+            if (wasKilled || round % EVERY == EVERY - 1 || round == ROUNDS - 1) {
+                compare(map, round);
+            }
+        }
+        Assertions.assertTrue(this.steps > ROUNDS, "pages mostly load only differences: " + this.steps);
+    }
+
+    @Test
+    void whatTheServerLostIsTakenBack() throws IOException {
+        saveWorld();
+        WorldDrawing map = open("map", new Memory());
+        drawAll(map);
+        for (int round = 0; round < 8; round++) {
+            saveWorld();
+            map.save(0);
+            // One high tower, so that it shows from afar as well
+            int x = this.random.nextInt(-240, 240);
+            int z = this.random.nextInt(-240, 240);
+            this.world.fill(x, 100, z, x + 9, 200, z + 9, 7);
+            drawAll(map);
+            show(map);
+            this.world.restore(this.saved);
+            this.saved = this.world.copy();
+            map = open("map", new Memory());
+            drawAll(map);
+            show(map);
+            compare(map, round);
+        }
+    }
+
+    private void compare(@NotNull WorldDrawing map, int round) throws IOException {
+        String name = "fresh" + round;
+        WorldDrawing fresh = open(name, new LiveChunks() {
+
+            @Override
+            public @NotNull Collection<ChunkPlace> changed() {
+                return List.of();
+            }
+
+            @Override
+            public @NotNull List<ChunkSection> blocks(@NotNull ChunkPlace chunk) {
+                return MapUpdateTest.this.world.at(chunk.x(), chunk.z());
+            }
+        });
+        drawAll(fresh);
+        fresh.show(LATER);
+        List<String> files = files(name);
+        Assertions.assertEquals(files, files("map"), "round " + round);
+        for (String file : files) {
+            Assertions.assertArrayEquals(Pack.unzip(Files.readAllBytes(this.folder.resolve(name).resolve(file))),
+                    Pack.unzip(Files.readAllBytes(this.folder.resolve("map").resolve(file))), file + " in round " + round);
+        }
+        Assertions.assertArrayEquals(Pack.unzip(fresh.ground().tops()), Pack.unzip(map.ground().tops()));
+        Assertions.assertEquals(withoutVersions(fresh), withoutVersions(map));
+        Assertions.assertEquals(files, this.page.keySet().stream()
+                .map(key -> key.level() + "/" + key.x() + "_" + key.z() + ".gz").sorted().toList());
+        for (Map.Entry<PieceStore.Key, byte[]> file : this.page.entrySet()) {
+            PieceStore.Key key = file.getKey();
+            Assertions.assertArrayEquals(Pack.unzip(Files.readAllBytes(this.folder.resolve("map/" + key.level() + "/"
+                    + key.x() + "_" + key.z() + ".gz"))), file.getValue(), "the page's " + key);
+        }
+    }
+
+    private static @NotNull String withoutVersions(@NotNull WorldDrawing map) throws IOException {
+        return new String(Pack.unzip(map.store().list()), StandardCharsets.UTF_8)
+                .replaceAll("(-?\\d+,-?\\d+,\\d+),\\d+", "$1").replaceAll("\"version\":\\d+", "");
+    }
+
+    private @NotNull List<String> files(@NotNull String map) throws IOException {
+        Path from = this.folder.resolve(map);
+        try (Stream<Path> all = Files.walk(from)) {
+            return List.copyOf(all.filter(Files::isRegularFile).map(file -> from.relativize(file).toString())
+                    .filter(file -> file.matches("\\d/.*")).collect(Collectors.toCollection(TreeSet::new)));
+        }
+    }
+}

@@ -1,5 +1,6 @@
 // Runs beside the page: fetches one file of the map and turns its four pieces into faces for the graphics chip.
 import { BlockShapes, ShapeTables } from './block-shapes.js';
+import { load, loadChange } from './file.js';
 import { free } from './free.js';
 import { meshBlocks } from './mesh-blocks.js';
 import { meshCells } from './mesh-cells.js';
@@ -13,14 +14,15 @@ expectShapes();
 
 /**
  * Takes { expectShapes }: other shapes will come, and real blocks have to wait for them.
- * Takes { shapes }: reads the packed shapes for all workers, and answers with the tables for them and the graphics chip.
+ * Takes { shapes }: reads the shapes for all workers, and answers with the tables for them and the graphics chip.
  * Takes { tables }: those tables, worked out by another worker.
- * And takes { ids, kind, url }: the names of the four pieces of a file, null for those nobody needs.
+ * And takes { ids, kind, url, base }: the names of the four pieces of a file, null for those nobody needs, where the file
+ * is, and where it was when it was loaded before, if it was.
  */
 onmessage = async ({ data: message }) => {
 	if (message.expectShapes) return expectShapes();
 	if (message.shapes) {
-		const about = await new Response(unzip(message.shapes)).json();
+		const about = JSON.parse(new TextDecoder().decode(message.shapes));
 		const tables = new ShapeTables(about), table = tableOf(about.quads);
 		postMessage({ tables: { ...tables }, table, tints: about.tints }, [table.buffer]);
 		learn(tables);
@@ -30,7 +32,7 @@ onmessage = async ({ data: message }) => {
 	const left = new Set(message.ids.filter(Boolean));
 	let size = 0, times = [0, 0];
 	try {
-		const file = await load(message.url);
+		const file = await (message.base ? loadChange(message.url, message.base) : load(message.url));
 		({ size, times } = file);
 		const lengths = new Uint32Array(file.bytes.slice(0, HEAD).buffer);
 		let from = HEAD;
@@ -42,13 +44,14 @@ onmessage = async ({ data: message }) => {
 			left.delete(id);
 			postMessage({ id, ms: performance.now() - start, ...mesh }, [mesh.solid.buffer, mesh.clear.buffer]);
 		}
-		free(file.bytes);
+		// One that changed is remembered: it is likely to change again
+		if (!message.base) free(file.bytes);
 	} catch (error) {
 		console.warn(error);
 	}
 	// Every piece that was asked for gets an answer
 	for (const id of left) postMessage({ id, error: 'nothing there' });
-	postMessage({ done: true, size, times });
+	postMessage({ done: true, size, times, url: message.url });
 };
 
 function expectShapes() {
@@ -69,15 +72,3 @@ function build(kind, bytes, shapes) {
 	if (kind === 'far') return meshGround(bytes);
 	return kind === 'cells' ? meshCells(bytes) : meshBlocks(bytes, shapes);
 }
-
-async function load(url) {
-	const start = performance.now(), answer = await fetch(url);
-	if (!answer.ok) throw new Error(url);
-	const packed = await answer.arrayBuffer(), fetched = performance.now();
-	const bytes = new Uint8Array(await new Response(unzip(packed)).arrayBuffer());
-	const size = packed.byteLength;
-	free(packed);
-	return { size, bytes, times: [fetched - start, performance.now() - fetched] };
-}
-
-const unzip = packed => new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));

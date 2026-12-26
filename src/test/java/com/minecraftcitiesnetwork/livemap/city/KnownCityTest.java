@@ -38,10 +38,14 @@ class KnownCityTest {
         IntStream.range(0, 4).parallel().forEach(thread -> {
             PatchBuilder builder = new PatchBuilder(looks);
             for (int i = thread * 2; i < patches.length; i += 8) {
-                Patch patch = builder.build(patches[i], patches[i + 1], WorldKind.LAND, KnownCityTest::chunk);
+                Patch patch = builder.build(new PatchView(patches[i], patches[i + 1], WorldKind.LAND),
+                        KnownCityTest::chunk);
                 for (Piece piece : patch.pieces()) {
+                    if (piece.content() == null) {
+                        continue;
+                    }
                     String file = (piece.level() == 0 ? "t" : "v/" + piece.level()) + "/" + piece.x() + "_" + piece.z();
-                    String result = compare(file, piece.content());
+                    String result = compare(file, PieceReader.bytes(piece.content()));
                     if (result == null) {
                         same.incrementAndGet();
                     } else {

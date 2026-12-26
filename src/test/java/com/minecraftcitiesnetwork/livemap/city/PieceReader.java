@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.livemap.city;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import org.jetbrains.annotations.NotNull;
 
@@ -11,6 +12,13 @@ final class PieceReader {
     private final int layers;
     private final char[] cells;
     private int at = 6;
+
+    /** A copy of what the builder wrote, which it may write over later. */
+    static byte @NotNull [] bytes(@NotNull ByteBuffer content) {
+        byte[] bytes = new byte[content.limit()];
+        content.get(0, bytes);
+        return bytes;
+    }
 
     PieceReader(byte @NotNull [] content) {
         this.content = content;

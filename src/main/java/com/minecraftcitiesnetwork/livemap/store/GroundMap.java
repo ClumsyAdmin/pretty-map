@@ -1,20 +1,27 @@
 package com.minecraftcitiesnetwork.livemap.store;
 
+import com.minecraftcitiesnetwork.livemap.city.Bounds;
+import com.minecraftcitiesnetwork.livemap.city.Box;
 import com.minecraftcitiesnetwork.livemap.city.Patch;
 import com.minecraftcitiesnetwork.livemap.city.Piece;
+import java.io.BufferedInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.zip.GZIPInputStream;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * The whole land from far away: one height and one colour per 8 x 8 blocks, and coarser and coarser from there. It is
- * so small that it is kept in memory and drawn anew as a whole.
+ * so small that it is kept in memory. Only the files around a change are written again.
  */
 public final class GroundMap {
 
@@ -31,8 +38,27 @@ public final class GroundMap {
     private final int spotX;
     private final int spotZ;
     private final int size;
-    private final short[] heights;
-    private final int[] colours;
+    /** The first of them has one spot per 8 x 8 blocks. */
+    private final GroundLevel[] levels = new GroundLevel[LAST - FIRST + 1];
+    private final GroundTops tops;
+    /** Where the first level is different since the files were drawn. */
+    private final List<Box> changed = new ArrayList<>();
+    private boolean isSaved;
+    /** Counts how often the heights became others. */
+    private volatile int topsVersion;
+    private volatile Packed packedTops;
+
+    private record Packed(int version, byte @NotNull [] content) {
+    }
+
+    /**
+     * What is different now.
+     *
+     * @param files the files to load again
+     * @param tops  the place in tops.gz and the new number for each height that is another one now
+     */
+    public record Drawn(@NotNull List<PieceStore.Key> files, @NotNull List<int[]> tops) {
+    }
 
     /** The square from west and north, both multiples of {@link #STEP}, {@code steps} steps wide and long. */
     public GroundMap(@NotNull Path file, int west, int north, int steps) throws IOException {
@@ -40,15 +66,30 @@ public final class GroundMap {
         this.spotX = west / Patch.Ground.SPOT;
         this.spotZ = north / Patch.Ground.SPOT;
         this.size = steps * STEP / Patch.Ground.SPOT;
-        this.heights = new short[this.size * this.size];
-        this.colours = new int[this.size * this.size];
+        for (int i = 0; i < this.levels.length; i++) {
+            this.levels[i] = new GroundLevel(this.size >> i);
+        }
+        this.tops = new GroundTops(this.size);
         if (Files.exists(file)) {
-            ByteBuffer saved = ByteBuffer.wrap(Pack.unzip(Files.readAllBytes(file)));
-            if (saved.remaining() == this.heights.length * 6) {
-                saved.asShortBuffer().get(this.heights);
-                saved.position(this.heights.length * 2).slice().asIntBuffer().get(this.colours);
+            read();
+        }
+    }
+
+    private void read() throws IOException {
+        try (InputStream in = new BufferedInputStream(new GZIPInputStream(Files.newInputStream(this.file), 8192))) {
+            if (!this.levels[0].readFrom(in)) {
+                this.levels[0] = new GroundLevel(this.size);
+                return;
             }
         }
+        Box all = new Box(0, 0, this.size, this.size);
+        Box place = all;
+        for (int i = 1; i < this.levels.length; i++) {
+            place = place.dividedBy(2);
+            halve(i, place);
+        }
+        findTops(all, null);
+        this.isSaved = true;
     }
 
     public int size() {
@@ -56,61 +97,91 @@ public final class GroundMap {
     }
 
     public void put(int patchX, int patchZ, @NotNull Patch.Ground ground) {
-        int spots = Patch.Ground.SPOTS;
-        for (int z = 0; z < spots; z++) {
-            int to = (patchZ * spots - this.spotZ + z) * this.size + patchX * spots - this.spotX;
-            System.arraycopy(ground.heights(), z * spots, this.heights, to, spots);
-            System.arraycopy(ground.colours(), z * spots, this.colours, to, spots);
+        int wide = ground.wide();
+        int west = patchX * Patch.Ground.SPOTS + ground.x() - this.spotX;
+        int north = patchZ * Patch.Ground.SPOTS + ground.z() - this.spotZ;
+        Bounds different = new Bounds();
+        for (int i = 0; i < ground.heights().length; i++) {
+            int x = west + i % wide;
+            int z = north + i / wide;
+            if (this.levels[0].set(x, z, ground.heights()[i], ground.colours()[i])) {
+                different.add(x, z);
+            }
+        }
+        if (!different.isEmpty()) {
+            this.changed.add(different.box());
+            this.isSaved = false;
         }
     }
 
-    /** Draws everything anew, and returns the files that are different now. */
-    public @NotNull List<PieceStore.Key> draw(@NotNull PieceStore store, @NotNull Path tops) throws IOException {
-        List<PieceStore.Key> changed = new ArrayList<>();
-        short[] height = this.heights;
-        int[] colour = this.colours;
-        int wide = this.size;
-        for (int level = FIRST; level <= LAST; level++) {
-            int across = wide / Piece.CELLS / 2;
-            int fromX = this.spotX >> level - FIRST;
-            int fromZ = this.spotZ >> level - FIRST;
-            for (int i = 0; i < across * across; i++) {
-                byte[][] parts = new byte[4][];
-                for (int k = 0; k < 4; k++) {
-                    parts[k] = piece(height, colour, wide, (i % across * 2 + (k & 1)) * Piece.CELLS,
-                            (i / across * 2 + (k >> 1)) * Piece.CELLS);
-                }
-                PieceStore.Key key = new PieceStore.Key(level, fromX / Piece.CELLS / 2 + i % across,
-                        fromZ / Piece.CELLS / 2 + i / across);
-                if (store.put(key, parts)) {
-                    changed.add(key);
+    /** Draws a patch again even if it did not change, as nobody knows what is in the files. */
+    public void touch(int patchX, int patchZ) {
+        this.changed.add(new Box(patchX * Patch.Ground.SPOTS - this.spotX, patchZ * Patch.Ground.SPOTS - this.spotZ,
+                Patch.Ground.SPOTS, Patch.Ground.SPOTS));
+    }
+
+    public boolean isChanged() {
+        return !this.changed.isEmpty();
+    }
+
+    /** Draws the files again that show something new. */
+    public @NotNull Drawn draw(@NotNull PieceStore store) throws IOException {
+        Drawn drawn = new Drawn(new ArrayList<>(), new ArrayList<>());
+        List<Box> places = List.copyOf(this.changed);
+        for (Box place : places) {
+            findTops(place, drawn.tops);
+        }
+        for (int i = 0; i < this.levels.length; i++) {
+            if (i > 0) {
+                places = places.stream().map(place -> place.onMultiplesOf(2).dividedBy(2)).toList();
+                for (Box place : places) {
+                    halve(i, place);
                 }
             }
-            int[] smaller = halfColours(height, colour, wide);
-            height = halfHeights(height, wide);
-            colour = smaller;
-            wide /= 2;
+            for (PieceStore.Key key : filesAround(i, places)) {
+                ByteBuffer[] parts = new ByteBuffer[4];
+                for (int k = 0; k < 4; k++) {
+                    parts[k] = piece(i, (key.x() * 2 + (k & 1)) * Piece.CELLS - (this.spotX >> i),
+                            (key.z() * 2 + (k >> 1)) * Piece.CELLS - (this.spotZ >> i));
+                }
+                if (store.put(key, parts)) {
+                    drawn.files.add(key);
+                }
+            }
         }
-        Pack.write(tops, Pack.zip(tops()));
-        ByteBuffer all = ByteBuffer.allocate(this.heights.length * 6);
-        all.asShortBuffer().put(this.heights);
-        all.position(this.heights.length * 2).slice().asIntBuffer().put(this.colours);
-        Pack.write(this.file, Pack.zip(all.array()));
-        return changed;
+        this.changed.clear();
+        return drawn;
     }
 
-    private static byte @Nullable [] piece(short @NotNull [] heights, int @NotNull [] colours, int wide, int fromX, int fromZ) {
+    /** All files of a level that hold any of the places. Pieces have one more cell around them. */
+    private @NotNull Set<PieceStore.Key> filesAround(int level, @NotNull List<Box> places) {
+        Set<PieceStore.Key> keys = new LinkedHashSet<>();
+        Box all = new Box(0, 0, this.size >> level, this.size >> level);
+        for (Box place : places) {
+            Box files = place.grow(1).in(all).onMultiplesOf(Piece.CELLS * 2).dividedBy(Piece.CELLS * 2);
+            for (int i = 0; i < files.columns(); i++) {
+                keys.add(new PieceStore.Key(FIRST + level,
+                        (this.spotX >> level) / Piece.CELLS / 2 + files.x() + i % files.wide(),
+                        (this.spotZ >> level) / Piece.CELLS / 2 + files.z() + i / files.wide()));
+            }
+        }
+        return keys;
+    }
+
+    private @Nullable ByteBuffer piece(int level, int fromX, int fromZ) {
+        GroundLevel spots = this.levels[level];
+        int wide = spots.size();
         int cells = WIDE * WIDE;
         byte[] out = new byte[cells * 5];
         boolean any = false;
         for (int i = 0; i < cells; i++) {
             int x = fromX + i % WIDE - 1;
             int z = fromZ + i / WIDE - 1;
-            if (x < 0 || z < 0 || x >= wide || z >= wide || heights[z * wide + x] == 0) {
+            if (x < 0 || z < 0 || x >= wide || z >= wide || spots.height(x, z) == 0) {
                 continue;
             }
-            int height = heights[z * wide + x];
-            int colour = colours[z * wide + x];
+            int height = spots.height(x, z);
+            int colour = spots.colour(x, z);
             out[i] = (byte) height;
             out[i + cells] = (byte) (height >> 8);
             out[i + 2 * cells] = (byte) (colour >> 16);
@@ -118,77 +189,102 @@ public final class GroundMap {
             out[i + 4 * cells] = (byte) colour;
             any |= i % WIDE > 0 && i % WIDE <= Piece.CELLS && i / WIDE > 0 && i / WIDE <= Piece.CELLS;
         }
-        return any ? out : null;
+        return any ? ByteBuffer.wrap(out) : null;
     }
 
-    private static short @NotNull [] halfHeights(short @NotNull [] heights, int wide) {
-        int half = wide / 2;
-        short[] out = new short[half * half];
-        short[] four = new short[4];
-        for (int i = 0; i < out.length; i++) {
-            int at = i / half * 2 * wide + i % half * 2;
-            four[0] = heights[at];
-            four[1] = heights[at + 1];
-            four[2] = heights[at + wide];
-            four[3] = heights[at + wide + 1];
-            Arrays.sort(four);
-            out[i] = four[2];
-        }
-        return out;
-    }
-
-    private static int @NotNull [] halfColours(short @NotNull [] heights, int @NotNull [] colours, int wide) {
-        int half = wide / 2;
-        int[] out = new int[half * half];
-        for (int i = 0; i < out.length; i++) {
-            int at = i / half * 2 * wide + i % half * 2;
+    /** Works out a place of a level from the one before, which has twice as many spots to a side. */
+    private void halve(int level, @NotNull Box place) {
+        GroundLevel from = this.levels[level - 1];
+        int[] four = new int[4];
+        for (int i = 0; i < place.columns(); i++) {
+            int x = place.x() + i % place.wide();
+            int z = place.z() + i / place.wide();
             int count = 0;
             int red = 0;
             int green = 0;
             int blue = 0;
             for (int k = 0; k < 4; k++) {
-                int from = at + (k & 1) + (k >> 1) * wide;
-                if (heights[from] != 0) {
+                four[k] = from.height(x * 2 + (k & 1), z * 2 + (k >> 1));
+                if (four[k] != 0) {
+                    int colour = from.colour(x * 2 + (k & 1), z * 2 + (k >> 1));
                     count++;
-                    red += colours[from] >> 16 & 255;
-                    green += colours[from] >> 8 & 255;
-                    blue += colours[from] & 255;
+                    red += colour >> 16 & 255;
+                    green += colour >> 8 & 255;
+                    blue += colour & 255;
                 }
             }
-            out[i] = count == 0 ? 0 : red / count << 16 | green / count << 8 | blue / count;
+            Arrays.sort(four);
+            this.levels[level].set(x, z, four[2],
+                    count == 0 ? 0 : red / count << 16 | green / count << 8 | blue / count);
         }
-        return out;
     }
 
-    /** How high everything reaches, and then how high the ground around it is. Both halved to fit into a byte. */
-    private byte @NotNull [] tops() {
+    /** Looks at the heights around a place again, and notes where they are others, if somebody wants to know. */
+    private void findTops(@NotNull Box changed, @Nullable List<int[]> different) {
+        Box place = changed.grow(NEAR).in(new Box(0, 0, this.size, this.size));
         int cells = this.size * this.size;
-        byte[] out = new byte[cells * 2];
         int[] near = new int[TALLEST];
-        for (int z = 0; z < this.size; z++) {
+        boolean isOther = false;
+        for (int z = place.z(); z < place.endZ(); z++) {
             Arrays.fill(near, 0);
             for (int x = -NEAR; x <= NEAR; x++) {
-                count(near, x, z, 1);
+                count(near, place.x() + x, z, 1);
             }
-            for (int x = 0; x < this.size; x++) {
+            for (int x = place.x(); x < place.endX(); x++) {
                 int left = LOW;
                 int height = 0;
                 while (left - near[height] >= 0) {
                     left -= near[height++];
                 }
-                out[z * this.size + x] = (byte) (this.heights[z * this.size + x] / 2);
-                out[cells + z * this.size + x] = (byte) (height / 2);
+                int highest = this.levels[0].height(x, z);
+                if (this.tops.setHighest(x, z, highest)) {
+                    isOther = true;
+                    note(different, z * this.size + x, highest / 2);
+                }
+                if (this.tops.setGround(x, z, height)) {
+                    isOther = true;
+                    note(different, cells + z * this.size + x, height / 2);
+                }
                 count(near, x - NEAR, z, -1);
                 count(near, x + NEAR + 1, z, 1);
             }
         }
-        return out;
+        if (isOther) {
+            this.topsVersion++;
+        }
+    }
+
+    private static void note(@Nullable List<int[]> different, int at, int height) {
+        if (different != null) {
+            different.add(new int[] {at, height & 255});
+        }
     }
 
     private void count(int @NotNull [] near, int x, int z, int by) {
         int column = Math.min(this.size - 1, Math.max(0, x));
         for (int k = z - NEAR; k <= z + NEAR; k++) {
-            near[this.heights[Math.min(this.size - 1, Math.max(0, k)) * this.size + column]] += by;
+            near[this.levels[0].height(column, Math.min(this.size - 1, Math.max(0, k)))] += by;
         }
+    }
+
+    /** The file tops.gz as it is now. Any thread may ask. */
+    public byte @NotNull [] tops() throws IOException {
+        int version = this.topsVersion;
+        Packed packed = this.packedTops;
+        if (packed == null || packed.version != version) {
+            packed = new Packed(version, Pack.zip(this.tops::writeTo));
+            this.packedTops = packed;
+        }
+        return packed.content;
+    }
+
+    /** Writes everything down for the next start. */
+    public void save(@NotNull Path topsFile) throws IOException {
+        if (this.isSaved) {
+            return;
+        }
+        Pack.write(topsFile, tops());
+        Pack.write(this.file, Pack.zip(this.levels[0]::writeTo));
+        this.isSaved = true;
     }
 }

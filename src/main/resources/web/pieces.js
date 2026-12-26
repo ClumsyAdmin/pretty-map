@@ -16,7 +16,10 @@ const KEPT = matchMedia('(pointer: coarse)').matches ? 64e6 : 256e6;
 const FORGET_AFTER = 60, FORGET_AT_ONCE = 8;
 /** Things that stand on roofs. */
 const ABOVE_ROOFS = 16;
+/** A file that did not come is asked for again after so many milliseconds. */
+const TRY_AGAIN = 5000;
 
+const pathOf = url => url.split('?')[0];
 const fileLevel = level => Math.max(0, level);
 const kindOf = level => level === BLOCKS ? 'near' : level <= LAST_CELLS ? 'cells' : 'far';
 
@@ -35,6 +38,8 @@ export class Pieces {
 	#bytes = 0;
 	/** Counts the worlds: what comes for an earlier one is thrown away. */
 	#world = 0;
+	/** Files that are being fetched because something in them is new. */
+	#renewing = new Set();
 	#measured = { bytes: 0, files: 0, fetchMs: 0, unpackMs: 0, meshMs: 0, meshes: 0 };
 	/** Pieces that are on their way. */
 	coming = 0;
@@ -64,7 +69,7 @@ export class Pieces {
 		};
 	}
 
-	#finishFile(worker, { size, times }) {
+	#finishFile(worker, { size, times, url }) {
 		worker.files--;
 		this.#files--;
 		this.#measured.files++;
@@ -72,8 +77,8 @@ export class Pieces {
 		this.#measured.fetchMs += times[0];
 		this.#measured.unpackMs += times[1];
 		this.ask();
-		// Something high may have come that nobody knew to be in the picture
-		if (!this.#files) touch();
+		// What was fetched may have changed again. And something high may have come that nobody knew to be in the picture
+		if (this.#renewing.delete(pathOf(url)) || !this.#files) touch();
 	}
 
 	get count() {
@@ -102,9 +107,9 @@ export class Pieces {
 		return this.#tops.get(name);
 	}
 
-	#noteTop({ level, x, z, lowest, height }) {
+	#noteTop(level, x, z, top) {
 		if (level > LAST_CELLS) return;
-		const top = (lowest + height) * widthOf(level) / 64, name = nameOf(level, x, z);
+		const name = nameOf(level, x, z);
 		for (const above of [name, ...namesAbove(level, x, z)]) {
 			if (this.#tops.has(above)) this.#tops.set(above, Math.max(this.#tops.get(above), top));
 		}
@@ -174,11 +179,13 @@ export class Pieces {
 
 	#send(level, fileX, fileZ, names) {
 		const ids = names.map(name => name && `${this.#world} ${name}`);
-		const worker = workers.reduce((a, b) => a.files <= b.files ? a : b);
+		const url = this.#city.address(fileLevel(level), fileX, fileZ), base = this.#city.firstAddress(url);
+		// One that changes again and again always goes to the same worker, which remembers it
+		const worker = base ? workers[(fileX + fileZ & 0xffff) % workers.length] : workers.reduce((a, b) => a.files <= b.files ? a : b);
 		worker.files++;
 		this.#files++;
 		this.coming += ids.filter(Boolean).length;
-		worker.postMessage({ ids, kind: kindOf(level), url: this.#city.address(fileLevel(level), fileX, fileZ) });
+		worker.postMessage({ ids, kind: kindOf(level), url, base });
 	}
 
 	/** Hands finished pieces to the graphics chip. */
@@ -197,7 +204,8 @@ export class Pieces {
 		const [world, name] = mesh.id.split(' '), piece = this.#pieces.get(name);
 		if (!piece || +world !== this.#world) return;
 		if (mesh.error) {
-			piece.state = 'none';
+			if (piece.state === 'here') setTimeout(() => this.#spoil(piece), TRY_AGAIN);
+			else piece.state = 'none';
 			touch();
 			return;
 		}
@@ -212,7 +220,7 @@ export class Pieces {
 		piece.lowest = mesh.lo;
 		piece.height = mesh.h;
 		piece.state = 'here';
-		this.#noteTop(piece);
+		this.#noteTop(piece.level, piece.x, piece.z, (piece.lowest + piece.height) * widthOf(piece.level) / 64);
 		if (!piece.isAhead) touch();
 	}
 
@@ -242,28 +250,62 @@ export class Pieces {
 		this.#world++;
 	}
 
-	/** Hands the packed shapes to one worker, who reads them for all. Until then, those who have to mesh real blocks wait. */
-	showShapes(packed) {
+	/** Hands the shapes to one worker, who reads them for all. Until then, those who have to mesh real blocks wait. */
+	showShapes(shapes) {
 		for (const worker of workers) worker.postMessage({ expectShapes: true });
-		workers[0].postMessage({ shapes: packed });
+		workers[0].postMessage({ shapes }, [shapes.buffer]);
 	}
 
-	/** Somebody built something: fetches the changed files again. The old pieces stay until the new ones are here. */
+	#spoil(piece) {
+		piece.isOld = true;
+		touch();
+	}
+
+	/** Somebody built something. What is in the picture is fetched by `refresh`, and all else when it gets there. */
 	renew(files) {
 		for (const file of files) {
 			this.#city.note(file);
 			const [fileLevel, fileX, fileZ] = file, level = fileLevel || BLOCKS;
-			const ids = [0, 1, 2, 3].map(i => {
-				const x = fileX * 2 + (i & 1), z = fileZ * 2 + (i >> 1), piece = this.#pieces.get(nameOf(level, x, z));
-				if (!piece) return null;
-				if (!this.has(level, x, z)) {
+			this.#noteRoofs(level, fileX, fileZ);
+			for (const piece of this.#inFile(level, fileX, fileZ)) {
+				if (piece && !this.has(level, piece.x, piece.z)) {
 					this.#drop(piece);
 					this.#pieces.delete(piece.id);
-					return null;
+				} else if (piece && piece.state !== 'wanted') {
+					// One that was empty may have something now
+					if (piece.state === 'none') piece.state = 'wanted';
+					else this.#spoil(piece);
 				}
-				return piece.state === 'wanted' ? null : piece.id;
-			});
-			if (ids.some(Boolean)) this.#send(level, fileX, fileZ, ids);
+			}
+		}
+	}
+
+	/** What was built may be so high that it is in the picture, while the ground below is not. */
+	#noteRoofs(level, fileX, fileZ) {
+		const width = widthOf(level);
+		for (let i = 0; i < 4; i++) {
+			const x = fileX * 2 + (i & 1), z = fileZ * 2 + (i >> 1);
+			this.#noteTop(level, x, z, this.#city.highestIn(x * width, z * width, width) + ABOVE_ROOFS);
+		}
+	}
+
+	#inFile(level, fileX, fileZ) {
+		return [0, 1, 2, 3].map(i => this.find(level, fileX * 2 + (i & 1), fileZ * 2 + (i >> 1)));
+	}
+
+	/** Fetches what is new in the pieces that are drawn. The old ones stay until the new ones are here. */
+	refresh(items) {
+		for (const { piece: { isOld, state, level, x, z } } of items) {
+			if (!isOld || state !== 'here') continue;
+			const fileX = x >> 1, fileZ = z >> 1, path = pathOf(this.#city.address(fileLevel(level), fileX, fileZ));
+			// Otherwise an older answer could come last
+			if (this.#renewing.has(path)) continue;
+			this.#renewing.add(path);
+			this.#send(level, fileX, fileZ, this.#inFile(level, fileX, fileZ).map(piece => {
+				if (!piece?.isOld || piece.state !== 'here') return null;
+				piece.isOld = false;
+				return piece.id;
+			}));
 		}
 	}
 

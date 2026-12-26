@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.livemap.build;
 
 import com.minecraftcitiesnetwork.livemap.city.PatchBuilder;
 import com.minecraftcitiesnetwork.livemap.shape.BlockShapes;
+import com.minecraftcitiesnetwork.livemap.store.GroundMap;
 import com.minecraftcitiesnetwork.livemap.store.PieceStore;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
@@ -24,12 +26,24 @@ import org.jetbrains.annotations.NotNull;
  */
 public final class MapWorker implements Runnable {
 
+    /** How often to ask the server what is different in its memory. */
+    private static final long NOTICE_EVERY = 200;
+    /** How often to look for chunks that were saved again. */
     private static final long LOOK_EVERY = 5_000;
-    private static final long REST = 1_000;
-    private static final long WAIT_WHILE_BUSY = 2_000;
+    /** While the server is busy, changes may take this share of the time in percent, and new land none. */
+    private static final int SHARE_WHILE_BUSY = 5;
+    /** The builder's large working memory goes when there was nothing to draw for so long. */
+    private static final long KEEP_BUILDER = 60_000;
 
-    /** What open pages have to hear: which files of a world are different now. */
-    public record Change(@NotNull String world, @NotNull List<PieceStore.State> files) {
+    /**
+     * What open pages have to hear.
+     *
+     * @param files   those that are different now
+     * @param tops    the place in tops.gz and the new number for each height that is another one now
+     * @param version the highest version that any file has now
+     */
+    public record Change(@NotNull String world, @NotNull List<PieceStore.State> files, @NotNull List<int[]> tops,
+                         int version) {
     }
 
     private final BlockShapes shapes;
@@ -40,7 +54,8 @@ public final class MapWorker implements Runnable {
     private final Logger logger;
 
     /** @param folder where its map lies */
-    private record Added(@NotNull MapWorld world, @NotNull Path folder) {
+    private record Added(@NotNull MapWorld world, @NotNull Path folder, @NotNull LiveChunks live,
+                         @NotNull BiConsumer<PieceStore, GroundMap> whenOpen) {
     }
 
     private final Queue<Added> added = new ConcurrentLinkedQueue<>();
@@ -49,7 +64,10 @@ public final class MapWorker implements Runnable {
     private volatile boolean isRedrawWanted;
     private volatile int left;
     private volatile int done;
+    private volatile int missed;
     private long lastLook;
+    private long lastNotice;
+    private long lastDraw;
     private PatchBuilder builder;
 
     public MapWorker(@NotNull BlockShapes shapes, @NotNull ShapeFiles shapeFiles,
@@ -63,9 +81,15 @@ public final class MapWorker implements Runnable {
         this.logger = logger;
     }
 
-    /** Takes one more world on, whose map lies in the folder. Any thread may call this. */
-    public void add(@NotNull MapWorld world, @NotNull Path folder) {
-        this.added.add(new Added(world, folder));
+    /**
+     * Takes one more world on. Any thread may call this.
+     *
+     * @param folder   where its map lies
+     * @param whenOpen gets the files of the map, before anything is drawn
+     */
+    public void add(@NotNull MapWorld world, @NotNull Path folder, @NotNull LiveChunks live,
+             @NotNull BiConsumer<PieceStore, GroundMap> whenOpen) {
+        this.added.add(new Added(world, folder, live, whenOpen));
     }
 
     /** Draws everything anew, while the old map stays on show. */
@@ -76,6 +100,11 @@ public final class MapWorker implements Runnable {
     /** Patches of all worlds that still have to be drawn. */
     public int left() {
         return this.left;
+    }
+
+    /** Changes that were only found after the server had saved them. */
+    public int missed() {
+        return this.missed;
     }
 
     /** Patches drawn since the start. */
@@ -97,7 +126,7 @@ public final class MapWorker implements Runnable {
         } finally {
             // Whatever is not written down now is only drawn once more after the next start
             boolean wasInterrupted = Thread.interrupted();
-            this.worlds.forEach(this::save);
+            saveAll();
             if (wasInterrupted) {
                 Thread.currentThread().interrupt();
             }
@@ -110,45 +139,60 @@ public final class MapWorker implements Runnable {
             this.isRedrawWanted = false;
             this.worlds.forEach(WorldDrawing::redraw);
         }
-        if (System.currentTimeMillis() - this.lastLook > LOOK_EVERY) {
-            this.worlds.forEach(WorldDrawing::look);
-            this.lastLook = System.currentTimeMillis();
+        long now = System.currentTimeMillis();
+        if (now - this.lastNotice >= NOTICE_EVERY) {
+            this.lastNotice = now;
+            this.worlds.forEach(world -> world.notice(now));
+        }
+        if (now - this.lastLook >= LOOK_EVERY) {
+            this.lastLook = now;
+            this.worlds.forEach(world -> world.look(now));
         }
         // Every world grows from its middle outwards, so that none has to wait for another to be finished
-        WorldDrawing.Task next = this.worlds.stream().map(WorldDrawing::next).filter(Objects::nonNull)
+        WorldDrawing.Task next = this.worlds.stream().map(world -> world.next(now)).filter(Objects::nonNull)
                 .min(Comparator.comparingDouble(WorldDrawing.Task::rank)).orElse(null);
         this.left = this.worlds.stream().mapToInt(WorldDrawing::left).sum();
-        if (next == null) {
-            // Its large working memory is not needed while there is nothing to draw
-            this.builder = null;
-            this.worlds.forEach(this::save);
-            Thread.sleep(REST);
+        this.missed = this.worlds.stream().mapToInt(WorldDrawing::missed).sum();
+        boolean isBusy = this.isServerBusy.getAsBoolean();
+        if (next == null || isBusy && !next.isChange()) {
+            show();
+            if (this.worlds.stream().anyMatch(world -> world.isSaveDue(now))) {
+                saveAll();
+            }
+            if (now - this.lastDraw > KEEP_BUILDER) {
+                this.builder = null;
+            }
+            long due = this.worlds.stream().mapToLong(WorldDrawing::nextDue).min().orElse(Long.MAX_VALUE);
+            Thread.sleep(Math.clamp(Math.min(due, this.lastNotice + NOTICE_EVERY) - System.currentTimeMillis(), 1,
+                    NOTICE_EVERY));
             return;
-        }
-        while (this.isServerBusy.getAsBoolean()) {
-            Thread.sleep(WAIT_WHILE_BUSY);
         }
         long start = System.nanoTime();
         if (this.builder == null) {
             this.builder = new PatchBuilder(this.shapes);
         }
-        if (next.world().draw(next.place(), this.builder, () -> this.shapeFiles.saveIfGrown(this.shapes))) {
+        if (next.world().draw(next, this.builder, () -> this.shapeFiles.noteNames(this.shapes))) {
             this.done++;
         }
+        show();
+        if (this.worlds.stream().anyMatch(world -> world.isSaveDue(now))) {
+            saveAll();
+        }
+        this.lastDraw = System.currentTimeMillis();
         long took = (System.nanoTime() - start) / 1_000_000;
-        this.worlds.stream().filter(WorldDrawing::isSaveDue).forEach(this::save);
-        int percent = Math.min(100, Math.max(1, this.share.getAsInt()));
+        int percent = Math.clamp(this.share.getAsInt(), 1, isBusy ? SHARE_WHILE_BUSY : 100);
         Thread.sleep(took * (100 - percent) / percent);
     }
 
     private void openAdded() {
         for (Added next = this.added.poll(); next != null; next = this.added.poll()) {
             try {
-                WorldDrawing drawing = new WorldDrawing(next.world, next.folder, this.logger);
+                WorldDrawing drawing = new WorldDrawing(next.world, next.folder, next.live, this.logger);
                 if (this.isRedrawnAll) {
                     drawing.redraw();
                 }
                 this.worlds.add(drawing);
+                next.whenOpen.accept(drawing.store(), drawing.ground());
                 this.lastLook = 0;
             } catch (IOException | RuntimeException ex) {
                 this.logger.log(Level.SEVERE, "The map of " + next.world.id() + " cannot be read and stays as it is.", ex);
@@ -156,10 +200,19 @@ public final class MapWorker implements Runnable {
         }
     }
 
-    private void save(@NotNull WorldDrawing world) {
-        Change change = world.save();
-        if (change != null) {
-            this.listener.accept(change);
+    /** Tells pages what is new. */
+    private void show() {
+        long now = System.currentTimeMillis();
+        this.worlds.stream().map(world -> world.show(now)).filter(Objects::nonNull).forEach(this.listener);
+    }
+
+    private void saveAll() {
+        try {
+            this.shapeFiles.save(this.shapes);
+        } catch (IOException ex) {
+            this.logger.log(Level.WARNING, "Could not save the shapes of blocks. Trying again later.", ex);
         }
+        long now = System.currentTimeMillis();
+        this.worlds.forEach(world -> world.save(now));
     }
 }

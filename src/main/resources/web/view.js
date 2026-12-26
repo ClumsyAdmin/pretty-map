@@ -123,13 +123,23 @@ async function showTable({ table, tints }) {
 	touch();
 }
 
-async function renew({ shapes, files }) {
+let lastNews = Promise.resolve();
+
+/** One after the other, or an older change could undo a newer one. */
+function renew(change) {
 	const { id } = city.about;
+	lastNews = lastNews.then(() => take(change, id)).catch(error => console.warn(error));
+}
+
+async function take({ shapes, files, version, tops }, id) {
 	await takeShapes(shapes);
 	if (city.about.id !== id) return;
+	if (tops) city.changeTops(tops);
+	else await city.refreshTops();
+	if (city.about.id !== id) return;
 	pieces.renew(files);
+	city.version = version;
 	chooser.findRoots(city);
-	await city.refreshTops();
 	touch();
 }
 
@@ -161,6 +171,7 @@ function draw(dt, now) {
 	pieces.startPicture();
 	const chosen = chooser.choose(sharpness.detail);
 	const items = fader.blend(chosen, dt, pieces.frame);
+	pieces.refresh(items);
 	pieces.ask();
 	hasLookedAhead = false;
 	if (pieces.frame % LOOK_AHEAD_EVERY === 0) lookAhead();

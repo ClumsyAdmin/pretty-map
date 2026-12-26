@@ -60,6 +60,10 @@ tasks {
 
     test {
         maxHeapSize = "3g"
+        // More changes than a normal build tries: -Dlivemap.changes=500 -Dlivemap.rounds=200 -Dlivemap.seed=1
+        listOf("changes", "rounds", "every", "seed").forEach { name ->
+            providers.systemProperty("livemap.$name").orNull?.let { systemProperty("livemap.$name", it) }
+        }
         providers.environmentVariable("LIVEMAP_PROFILE").orNull?.let { jvmArgs("-XX:StartFlightRecording=filename=$it,settings=profile") }
     }
 

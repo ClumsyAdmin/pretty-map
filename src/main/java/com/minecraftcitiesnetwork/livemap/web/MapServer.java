@@ -1,6 +1,7 @@
 package com.minecraftcitiesnetwork.livemap.web;
 
 import com.minecraftcitiesnetwork.livemap.skin.FaceStore;
+import com.minecraftcitiesnetwork.livemap.store.MapFile;
 import com.minecraftcitiesnetwork.livemap.store.Pack;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -9,8 +10,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
@@ -36,19 +35,21 @@ public final class MapServer implements AutoCloseable {
                     + "(list\\.gz|tops\\.gz|[0-6]/-?\\d{1,7}_-?\\d{1,7}\\.gz))");
     private static final Pattern FACE = Pattern.compile("/faces/([0-9a-f]+)\\.png");
     private static final Pattern ICON = Pattern.compile("/icons/([a-z0-9_.-]{1,130})\\.png");
+    private static final Pattern VERSION = Pattern.compile("v=(\\d{1,18})(?:&from=(\\d{1,18}))?");
     private static final Pattern WORLD = Pattern.compile("world=([a-z0-9_.-]*)");
     private static final Map<String, String> TYPES = Map.of("js", "text/javascript", "css", "text/css", "html",
             "text/html; charset=utf-8", "woff2", "font/woff2", "png", "image/png", "webp", "image/webp", "svg",
             "image/svg+xml", "json", "application/json", "gz", "application/octet-stream");
     private static final String KEEP = "public, max-age=31536000, immutable";
     private static final String ASK = "no-cache";
+    private static final String NEVER = "no-store";
     /** Long enough that the workers of one page share its files, too short to outlive an update. */
     private static final String SHARE = "max-age=10";
     private static final int BEAT_SECONDS = 20;
 
     private final HttpServer server;
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
-    private final Path folder;
+    private final MapFiles files;
     private final Supplier<String> about;
     private final Function<String, LiveFeed> feeds;
     private final FaceStore faces;
@@ -68,14 +69,14 @@ public final class MapServer implements AutoCloseable {
     }
 
     /**
-     * @param folder  where the drawn map lies
+     * @param files   the drawn map
      * @param about   what the page has to know before anything else, as JSON
      * @param feeds   finds the news of a world by its name, which is empty when the page did not name one
      */
-    public MapServer(@NotNull InetSocketAddress address, @NotNull Path folder, @NotNull Supplier<String> about,
+    public MapServer(@NotNull InetSocketAddress address, @NotNull MapFiles files, @NotNull Supplier<String> about,
                      @NotNull Function<String, LiveFeed> feeds, @NotNull FaceStore faces, @NotNull Extras extras,
                      @NotNull Logger logger) throws IOException {
-        this.folder = folder;
+        this.files = files;
         this.about = about;
         this.feeds = feeds;
         this.faces = faces;
@@ -106,7 +107,7 @@ public final class MapServer implements AutoCloseable {
             } else if (ICON.matcher(path).matches()) {
                 icon(exchange, path.substring("/icons/".length(), path.length() - ".png".length()));
             } else if (DATA.matcher(path).matches()) {
-                data(exchange, this.folder.resolve(path.substring("/data/".length())));
+                data(exchange, path.substring("/data/".length()));
             } else if (path.startsWith("/faces/")) {
                 face(exchange, FACE.matcher(path));
             } else {
@@ -165,18 +166,20 @@ public final class MapServer implements AutoCloseable {
         return named.matches() ? named.group(1) : "";
     }
 
-    private void data(@NotNull HttpExchange exchange, @NotNull Path file) throws IOException {
-        if (Files.notExists(file)) {
+    private void data(@NotNull HttpExchange exchange, @NotNull String path) throws IOException {
+        String query = exchange.getRequestURI().getQuery();
+        Matcher version = VERSION.matcher(query == null ? "" : query);
+        boolean isNamed = version.matches();
+        MapFile file = this.files.read(path, isNamed ? Long.parseLong(version.group(1)) : -1,
+                isNamed && version.group(2) != null ? Long.parseLong(version.group(2)) : -1);
+        if (file == null) {
             empty(exchange, 404);
-            return;
+        } else if (isNamed) {
+            // A file asked for by its version never changes. If it just did, nobody may keep it under this address
+            send(exchange, file.packed(), "gz", file.isFixed() ? KEEP : NEVER);
+        } else if (!isKnown(exchange, '"' + Integer.toHexString(Arrays.hashCode(file.packed())) + '"')) {
+            send(exchange, file.packed(), "gz", ASK);
         }
-        // A file asked for by its version never changes. Without one the browser has to ask each time
-        boolean isNamed = exchange.getRequestURI().getQuery() != null;
-        String tag = '"' + Long.toHexString(Files.getLastModifiedTime(file).toMillis()) + '-' + Files.size(file) + '"';
-        if (isKnown(exchange, tag)) {
-            return;
-        }
-        send(exchange, Files.readAllBytes(file), "gz", isNamed ? KEEP : ASK);
     }
 
     private void face(@NotNull HttpExchange exchange, @NotNull Matcher path) throws IOException {

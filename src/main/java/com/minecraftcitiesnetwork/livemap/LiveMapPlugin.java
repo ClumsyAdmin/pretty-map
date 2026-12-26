@@ -1,8 +1,10 @@
 package com.minecraftcitiesnetwork.livemap;
 
+import com.minecraftcitiesnetwork.livemap.build.LiveChunks;
 import com.minecraftcitiesnetwork.livemap.build.MapWorld;
 import com.minecraftcitiesnetwork.livemap.command.LiveMapCommand;
 import com.minecraftcitiesnetwork.livemap.marker.bukkit.MarkerService;
+import com.minecraftcitiesnetwork.livemap.memory.WorldWatch;
 import com.minecraftcitiesnetwork.livemap.player.HiddenPlayers;
 import com.minecraftcitiesnetwork.livemap.player.PlayerFaces;
 import com.minecraftcitiesnetwork.livemap.player.PlayerWatch;
@@ -139,13 +141,15 @@ public final class LiveMapPlugin extends JavaPlugin implements Listener {
                 getLogger().warning(wanted.world() + " stands in settings.yml more than once. Only the first counts.");
                 continue;
             }
-            getServer().getScheduler().runTaskAsynchronously(this, () -> add(running, world, shown, place));
+            LiveChunks live = WorldWatch.start(this, world, shown.area());
+            getServer().getScheduler().runTaskAsynchronously(this, () -> add(running, world, shown, place, live));
         }
     }
 
-    private void add(@NotNull LiveMap running, @NotNull World world, @NotNull MapWorld shown, int place) {
+    private void add(@NotNull LiveMap running, @NotNull World world, @NotNull MapWorld shown, int place,
+                     @NotNull LiveChunks live) {
         try {
-            LiveFeed feed = running.add(shown, place);
+            LiveFeed feed = running.add(shown, place, live);
             this.markers.open(shown.id(), feed);
             if (this.settings.get().showPlayers() && isEnabled()) {
                 PlayerFaces faces = this.settings.get().playerFaces() ? new PlayerFaces(running.faces()) : null;

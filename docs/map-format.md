@@ -1,7 +1,9 @@
 # The files of the map
 
-Everything the page loads lies in `plugins/LiveMap/map/` as plain files packed with gzip. A web server or a CDN can
-serve the folder as it is. All numbers are little endian.
+Everything the page loads lies in `plugins/LiveMap/map/` as plain files packed with gzip. The files of the levels are
+always up to date there. `list.gz`, `tops.gz`, `shapes.json.gz` and `textures.gz` are up to a minute old, as the plugin
+answers for them from memory: a web server in front has to pass those four on, and everything with `from=` in its
+address. All numbers are little endian.
 
 ## Worlds
 
@@ -74,7 +76,46 @@ JSON. Everything is written in columns, which packs to less than half: `solid[7]
 ## list.gz
 
 JSON. For each level a flat list of four numbers per file: x, z, which of its four pieces there are (one bit each), and
-its version. The version goes into the address of the file, so browsers keep every file until it changes.
+its version. The version goes into the address of the file, so browsers keep every file until it changes. `version` is
+the highest version that was ever given out. A version never stands for two contents, so none is used again.
+
+## Changes
+
+`live?world=<name>` tells open pages what happens, as events:
+
+- `version`: comes first, with the highest version so far. A page whose list is older loads the list again.
+- `change`: `files` are five numbers each: level, x, z, which pieces there are, version. `version` is the highest now,
+  and `shapes` the version of the shapes. `tops` holds the changed bytes of `tops.gz`: place, new value, place, new
+  value. When many changed it is left out, and the page loads `tops.gz` again.
+
+A page that has version 7 of a file and wants version 9 asks for `<file>?v=9&from=7`. When the plugin still remembers
+what changed, the answer holds only that, packed with gzip. Otherwise it is the whole file.
+
+| Bytes | What |
+| --- | --- |
+| 8 | the letters `LM-STEPS` |
+| 4 | how many steps follow; each makes one version into the next |
+
+A step is:
+
+| Bytes | What |
+| --- | --- |
+| 4 | the length of the new version |
+| 4 | its CRC-32, as in gzip |
+| 4 | the length of what follows |
+| rest | by turns new bytes and copies, until the new version is complete |
+
+Each turn is a number and so many new bytes, and then a number of bytes to copy from the old version. Unless that is 0,
+one more number says how far to move from the end of the last copy (at first from 0) to the start of this one: twice the
+way forwards, or twice the way backwards minus 1. These numbers have seven bits per byte, the lowest first, and the
+eighth bit says that more follow.
+
+## Files only the plugin reads
+
+- `blocks.txt`: the kinds of block by number. New ones are added at the end, before any piece uses them.
+- `chunks.gz`: how each chunk looked when it was drawn, and which patches are drawn. `ground.gz`: levels 3 and up.
+- `list.log` and `chunks.log`: what changed since `list.gz` and `chunks.gz` were written. After the server was killed,
+  the plugin goes on from there. It draws again what may show blocks that the server has lost.
 
 ## Markers
 
