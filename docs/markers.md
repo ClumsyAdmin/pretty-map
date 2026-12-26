@@ -6,35 +6,35 @@ shows the next one there.
 
 ## Without a plugin
 
-Edit `plugins/LiveMap/markers.yml` and run `/livemap reload`. The file has an example of every kind of marker. Open
+Edit `plugins/PrettyMap/markers.yml` and run `/prettymap reload`. The file has an example of every kind of marker. Open
 pages change at once. A mistake leaves out only that marker, and the answer to the command says which one.
 
-Your own icons are PNG files in `plugins/LiveMap/icons/`. `icons/house.png` is the icon `house`. The page draws them 24
+Your own icons are PNG files in `plugins/PrettyMap/icons/`. `icons/house.png` is the icon `house`. The page draws them 24
 pixels high, so 48 stays sharp on every screen.
 
 ## From a plugin
 
 Build the small jar to compile against with `./gradlew apiJar`, and add it as `compileOnly`. Tell the server that your
-plugin comes after LiveMap. In `paper-plugin.yml`:
+plugin comes after PrettyMap. In `paper-plugin.yml`:
 
 ```yaml
 dependencies:
   server:
-    LiveMap:
+    PrettyMap:
       load: BEFORE
       required: false
       join-classpath: true
 ```
 
-or in `plugin.yml`: `softdepend: [LiveMap]`. Then:
+or in `plugin.yml`: `softdepend: [PrettyMap]`. Then:
 
 ```java
 @Override
 public void onEnable() {
-    if (getServer().getPluginManager().getPlugin("LiveMap") == null) {
+    if (getServer().getPluginManager().getPlugin("PrettyMap") == null) {
         return;
     }
-    LiveMapApi map = getServer().getServicesManager().load(LiveMapApi.class);
+    PrettyMapApi map = getServer().getServicesManager().load(PrettyMapApi.class);
     MarkerLayer plots = map.layer(this, "plots", "Plots");
     plots.put(world, "plot-7", Marker.box(100, 60, 200, 131, 90, 231)
             .label("Plot 7")
@@ -79,7 +79,7 @@ Names are plain text. Details take a few marks:
 
 Put names and texts of players through `Marker.plain`, so that marks in them do nothing.
 
-Other maps, such as BlueMap, dynmap, squaremap and Pl3xMap, let plugins send HTML. LiveMap does not: one plugin that
+Other maps, such as BlueMap, dynmap, squaremap and Pl3xMap, let plugins send HTML. PrettyMap does not: one plugin that
 forgets to clean a player's text would let that player run scripts in the browser of everybody who opens the map. If
 you come from one of them, turn your HTML into the marks above. Pictures and tables inside the details are not
 possible.

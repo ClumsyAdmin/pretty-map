@@ -1,7 +1,7 @@
-rootProject.name = "livemap"
+rootProject.name = "prettymap"
 
-// Small plugins of their own that put things of other plugins on the map. They use LiveMap's api like anybody else.
+// Small plugins of their own that put things of other plugins on the map. They use PrettyMap's api like anybody else.
 for (name in listOf("realty", "directions")) {
-    include("livemap-$name")
-    project(":livemap-$name").projectDir = file("modules/$name")
+    include("prettymap-$name")
+    project(":prettymap-$name").projectDir = file("modules/$name")
 }

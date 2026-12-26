@@ -1,0 +1,267 @@
+package com.minecraftcitiesnetwork.prettymap.memory;
+
+import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
+import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
+import com.minecraftcitiesnetwork.prettymap.build.LiveChunks;
+import com.minecraftcitiesnetwork.prettymap.build.MapArea;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.bukkit.Chunk;
+import org.bukkit.ChunkSnapshot;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockFadeEvent;
+import org.bukkit.event.block.BlockFertilizeEvent;
+import org.bukkit.event.block.BlockFormEvent;
+import org.bukkit.event.block.BlockFromToEvent;
+import org.bukkit.event.block.BlockGrowEvent;
+import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockSpreadEvent;
+import org.bukkit.event.block.LeavesDecayEvent;
+import org.bukkit.event.block.SpongeAbsorbEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.player.PlayerBucketEmptyEvent;
+import org.bukkit.event.player.PlayerBucketFillEvent;
+import org.bukkit.event.world.ChunkUnloadEvent;
+import org.bukkit.event.world.StructureGrowEvent;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Finds out what was built with nothing but Bukkit's events, for servers whose memory cannot be read. No event tells
+ * about commands and most plugins, so it also copies one loaded chunk after the other. Copying is the main thread's
+ * work, and it stops for the tick when its little time is over.
+ */
+final class EventWatch implements LiveChunks, Listener, Runnable {
+
+    private static final int TICKS_BETWEEN = 10;
+    private static final long NANOS_PER_TICK = 150_000;
+
+    private final World world;
+    private final MapArea area;
+    private final BlockNames names;
+    /** Where something happened, and in which tick. Main thread only, like the two below. */
+    private final Map<ChunkPlace, Integer> marked = new LinkedHashMap<>();
+    private final Deque<ChunkPlace> round = new ArrayDeque<>();
+    private int tick;
+
+    private final Map<ChunkPlace, ChunkSnapshot> copied = new ConcurrentHashMap<>();
+    /** What the copies showed, for as long as the chunk is loaded and newer than its file. */
+    private final Map<ChunkPlace, List<ChunkSection>> newest = new ConcurrentHashMap<>();
+    private final Map<BlockData, String> nameOf = new HashMap<>();
+    private final SectionPacker packer = new SectionPacker();
+
+    EventWatch(@NotNull World world, @NotNull MapArea area, @NotNull BlockNames names) {
+        this.world = world;
+        this.area = area;
+        this.names = names;
+    }
+
+    private void mark(@NotNull Block block) {
+        int x = block.getX() >> 4;
+        int z = block.getZ() >> 4;
+        if (block.getWorld().equals(this.world) && this.area.mayShow(x, z)) {
+            this.marked.putIfAbsent(new ChunkPlace(x, z), this.tick);
+        }
+    }
+
+    private void mark(@NotNull Collection<Block> blocks) {
+        blocks.forEach(this::mark);
+    }
+
+    @Override
+    public void run() {
+        this.tick++;
+        long end = System.nanoTime() + NANOS_PER_TICK;
+        Iterator<Map.Entry<ChunkPlace, Integer>> next = this.marked.entrySet().iterator();
+        while (next.hasNext() && System.nanoTime() < end) {
+            Map.Entry<ChunkPlace, Integer> entry = next.next();
+            if (this.tick - entry.getValue() < TICKS_BETWEEN) {
+                break;
+            }
+            next.remove();
+            copy(entry.getKey());
+        }
+        if (this.round.isEmpty() && this.tick % TICKS_BETWEEN == 0) {
+            for (Chunk chunk : this.world.getLoadedChunks()) {
+                if (this.area.mayShow(chunk.getX(), chunk.getZ())) {
+                    this.round.add(new ChunkPlace(chunk.getX(), chunk.getZ()));
+                }
+            }
+        }
+        if (!this.round.isEmpty() && System.nanoTime() < end) {
+            copy(this.round.remove());
+        }
+    }
+
+    private void copy(@NotNull ChunkPlace place) {
+        if (this.world.isChunkLoaded(place.x(), place.z())) {
+            this.copied.put(place, this.world.getChunkAt(place.x(), place.z()).getChunkSnapshot(false, false, false));
+        }
+    }
+
+    @Override
+    public @NotNull Collection<ChunkPlace> changed() {
+        List<ChunkPlace> changed = new ArrayList<>();
+        for (ChunkPlace place : this.copied.keySet()) {
+            ChunkSnapshot copy = this.copied.remove(place);
+            if (copy != null) {
+                this.newest.put(place, sections(copy));
+                changed.add(place);
+            }
+        }
+        return changed;
+    }
+
+    @Override
+    public @Nullable List<ChunkSection> blocks(@NotNull ChunkPlace chunk) {
+        return this.newest.get(chunk);
+    }
+
+    private @NotNull List<ChunkSection> sections(@NotNull ChunkSnapshot copy) {
+        List<ChunkSection> sections = new ArrayList<>();
+        for (int y = this.world.getMinHeight(); y < this.world.getMaxHeight(); y += 16) {
+            for (int i = 0; i < 4096; i++) {
+                BlockData data = copy.getBlockData(i & 15, y + (i >> 8), i >> 4 & 15);
+                this.packer.add(this.nameOf.computeIfAbsent(data, this::name));
+            }
+            sections.add(this.packer.take(y >> 4));
+        }
+        return sections;
+    }
+
+    private @NotNull String name(@NotNull BlockData data) {
+        String text = data.getAsString(false);
+        int from = text.indexOf('[');
+        return from < 0 ? text : this.names.saved(text.substring(0, from), text.substring(from + 1, text.length() - 1));
+    }
+
+    /** From here on the file knows best. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onUnload(@NotNull ChunkUnloadEvent event) {
+        if (event.getWorld().equals(this.world)) {
+            ChunkPlace place = new ChunkPlace(event.getChunk().getX(), event.getChunk().getZ());
+            this.marked.remove(place);
+            this.copied.remove(place);
+            this.newest.remove(place);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlace(@NotNull BlockPlaceEvent event) {
+        mark(event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBreak(@NotNull BlockBreakEvent event) {
+        mark(event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBurn(@NotNull BlockBurnEvent event) {
+        mark(event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onExplode(@NotNull BlockExplodeEvent event) {
+        mark(event.blockList());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onExplode(@NotNull EntityExplodeEvent event) {
+        mark(event.blockList());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onFade(@NotNull BlockFadeEvent event) {
+        mark(event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onGrow(@NotNull BlockGrowEvent event) {
+        mark(event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onForm(@NotNull BlockFormEvent event) {
+        mark(event.getBlock());
+    }
+
+    /** Fire, grass and vines. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onSpread(@NotNull BlockSpreadEvent event) {
+        mark(event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onFlow(@NotNull BlockFromToEvent event) {
+        mark(event.getToBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onFertilize(@NotNull BlockFertilizeEvent event) {
+        event.getBlocks().stream().map(BlockState::getBlock).forEach(this::mark);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onTree(@NotNull StructureGrowEvent event) {
+        event.getBlocks().stream().map(BlockState::getBlock).forEach(this::mark);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPush(@NotNull BlockPistonExtendEvent event) {
+        mark(event.getBlock());
+        event.getBlocks().forEach(block -> mark(block.getRelative(event.getDirection())));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPull(@NotNull BlockPistonRetractEvent event) {
+        mark(event.getBlock());
+        mark(event.getBlocks());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDecay(@NotNull LeavesDecayEvent event) {
+        mark(event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onSponge(@NotNull SpongeAbsorbEvent event) {
+        event.getBlocks().stream().map(BlockState::getBlock).forEach(this::mark);
+    }
+
+    /** Falling sand, sheep that eat grass, endermen. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onEntity(@NotNull EntityChangeBlockEvent event) {
+        mark(event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBucket(@NotNull PlayerBucketEmptyEvent event) {
+        mark(event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBucket(@NotNull PlayerBucketFillEvent event) {
+        mark(event.getBlock());
+    }
+}

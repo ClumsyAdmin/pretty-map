@@ -1,0 +1,77 @@
+package com.minecraftcitiesnetwork.prettymap.store;
+
+import com.minecraftcitiesnetwork.prettymap.city.Piece;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
+import org.jetbrains.annotations.NotNull;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class PieceStoreTest {
+
+    private static final PieceStore.Key NEAR = new PieceStore.Key(0, 0, 0);
+    private static final PieceStore.Key SHARED = new PieceStore.Key(2, 0, 0);
+
+    @TempDir
+    private Path folder;
+
+    private static @NotNull List<Piece> patch(int x, int z, int content) {
+        ByteBuffer bytes = ByteBuffer.wrap(new byte[] {1, 0, (byte) content, 0});
+        return List.of(new Piece(0, x * 4, z * 4, bytes), new Piece(2, x, z, bytes));
+    }
+
+    @Test
+    void onlyFilesWithOtherContentAreReported() throws IOException {
+        PieceStore store = new PieceStore(this.folder);
+        Assertions.assertEquals(Set.of(NEAR, SHARED), Set.copyOf(store.put(patch(0, 0, 1))));
+        Assertions.assertTrue(store.put(patch(0, 0, 1)).isEmpty());
+        int version = store.stateOf(NEAR).version();
+        Assertions.assertEquals(2, store.put(patch(0, 0, 2)).size());
+        Assertions.assertTrue(store.stateOf(NEAR).version() > version);
+    }
+
+    @Test
+    void neighboursInTheSameFileStay() throws IOException {
+        PieceStore store = new PieceStore(this.folder);
+        store.put(patch(0, 0, 1));
+        store.put(patch(1, 1, 2));
+        Assertions.assertEquals(0b1001, store.stateOf(SHARED).pieces());
+    }
+
+    @Test
+    void theListOutlivesARestart() throws IOException {
+        PieceStore store = new PieceStore(this.folder);
+        store.put(patch(0, 0, 1));
+        store.save();
+        PieceStore again = new PieceStore(this.folder);
+        Assertions.assertEquals(store.stateOf(NEAR).version(), again.stateOf(NEAR).version());
+        Assertions.assertTrue(again.put(patch(0, 0, 1)).isEmpty());
+    }
+
+    @Test
+    void aVersionIsNeverUsedAgainWhenItsFileIsGone() throws IOException {
+        PieceStore store = new PieceStore(this.folder);
+        store.put(patch(0, 0, 1));
+        store.put(List.of(new Piece(0, 0, 0, null), new Piece(2, 0, 0, null)));
+        store.save();
+        int highest = store.version();
+        PieceStore again = new PieceStore(this.folder);
+        again.put(patch(0, 0, 3));
+        Assertions.assertTrue(again.stateOf(NEAR).version() > highest);
+        Assertions.assertTrue(again.stateOf(SHARED).version() > highest);
+    }
+
+    @Test
+    void landThatIsGoneLosesItsFile() throws IOException {
+        PieceStore store = new PieceStore(this.folder);
+        store.put(patch(0, 0, 1));
+        store.put(List.of(new Piece(0, 0, 0, null)));
+        Assertions.assertEquals(0, store.stateOf(NEAR).pieces());
+        Assertions.assertTrue(Files.notExists(this.folder.resolve("0/0_0.gz")));
+    }
+}

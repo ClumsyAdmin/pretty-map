@@ -1,8 +1,8 @@
 plugins {
     `java-library`
-    id("livemap-conventions")
+    id("prettymap-conventions")
     id("com.gradleup.shadow")
-    id("livemap-shared-relocation")
+    id("prettymap-shared-relocation")
     alias(libs.plugins.run.paper)
 }
 
@@ -32,15 +32,15 @@ tasks {
 
     shadowJar {
         archiveClassifier = ""
-        // Relocations live in livemap-shared-relocation.
+        // Relocations live in prettymap-shared-relocation.
         mergeServiceFiles()
     }
 
     /** What other plugins compile against. */
     register<Jar>("apiJar") {
-        archiveBaseName = "livemap-api"
+        archiveBaseName = "prettymap-api"
         from(sourceSets.main.get().output)
-        include("com/minecraftcitiesnetwork/livemap/api/")
+        include("com/minecraftcitiesnetwork/prettymap/api/")
         includeEmptyDirs = false
     }
 
@@ -60,11 +60,11 @@ tasks {
 
     test {
         maxHeapSize = "3g"
-        // More changes than a normal build tries: -Dlivemap.changes=500 -Dlivemap.rounds=200 -Dlivemap.seed=1
+        // More changes than a normal build tries: -Dprettymap.changes=500 -Dprettymap.rounds=200 -Dprettymap.seed=1
         listOf("changes", "rounds", "every", "seed").forEach { name ->
-            providers.systemProperty("livemap.$name").orNull?.let { systemProperty("livemap.$name", it) }
+            providers.systemProperty("prettymap.$name").orNull?.let { systemProperty("prettymap.$name", it) }
         }
-        providers.environmentVariable("LIVEMAP_PROFILE").orNull?.let { jvmArgs("-XX:StartFlightRecording=filename=$it,settings=profile") }
+        providers.environmentVariable("PRETTYMAP_PROFILE").orNull?.let { jvmArgs("-XX:StartFlightRecording=filename=$it,settings=profile") }
     }
 
     runServer {

@@ -1,12 +1,12 @@
-name: LiveMapRealty
+name: PrettyMapRealty
 version: "${version}"
-main: com.minecraftcitiesnetwork.livemap.realty.RealtyMap
+main: com.minecraftcitiesnetwork.prettymap.realty.RealtyMap
 api-version: "26.3"
-description: Shows Realty's plots for sale and for rent on LiveMap
+description: Shows Realty's plots for sale and for rent on PrettyMap
 
 dependencies:
   server:
-    LiveMap:
+    PrettyMap:
       load: BEFORE
       join-classpath: true
     Realty:

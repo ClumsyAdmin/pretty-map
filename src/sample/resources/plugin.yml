@@ -2,7 +2,7 @@ name: MarkerSample
 version: "1"
 main: sample.MarkerSample
 api-version: "26.3"
-softdepend: [LiveMap]
+softdepend: [PrettyMap]
 commands:
   markersample:
     description: Tries out the map
