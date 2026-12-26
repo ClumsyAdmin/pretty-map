@@ -1,6 +1,7 @@
 package com.minecraftcitiesnetwork.prettymap;
 
 import com.minecraftcitiesnetwork.prettymap.build.LiveChunks;
+import com.minecraftcitiesnetwork.prettymap.build.Land;
 import com.minecraftcitiesnetwork.prettymap.build.MapWorld;
 import com.minecraftcitiesnetwork.prettymap.command.PrettyMapCommand;
 import com.minecraftcitiesnetwork.prettymap.marker.bukkit.MarkerService;
@@ -20,6 +21,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +63,8 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
     /** The worlds of the settings that are not on the map, by their place in the list. Main thread only. */
     private final Map<Integer, WorldSettings> missing = new TreeMap<>();
     private final Set<String> shown = new HashSet<>();
+    /** What modules want drawn, by the ids of worlds. Main thread only. */
+    private final Map<String, Land> lands = new HashMap<>();
 
     @Override
     public void onEnable() {
@@ -76,7 +80,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         Configurator.setLevel(JETTY, org.apache.logging.log4j.Level.WARN);
         this.markers = new MarkerService(this);
         this.markers.start();
-        PrettyMapCommand command = new PrettyMapCommand(() -> this.map, this::reload);
+        PrettyMapCommand command = new PrettyMapCommand(() -> this.map, () -> this.settings.get().link(), this::reload);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS,
                 event -> register(event.registrar(), command.root()));
         PrettyMapSettings now = this.settings.get();
@@ -111,6 +115,25 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         return this.players;
     }
 
+    /**
+     * Draws only a part of a world from now on, for a module that knows where it should end. What lies beyond goes from
+     * the map, and comes back with null. Main thread only.
+     */
+    public void showLand(@NotNull World world, @Nullable Land land) {
+        if (this.isStopped) {
+            // Modules take back what they did when the server stops, but the map has to stay as it is
+            return;
+        }
+        String id = Worlds.idOf(world);
+        if (land == null ? this.lands.remove(id) == null : land.equals(this.lands.put(id, land))) {
+            return;
+        }
+        PrettyMap running = this.map;
+        if (running != null) {
+            running.worker().showOnly(id, land);
+        }
+    }
+
     private void start(@NotNull String minecraft) {
         try {
             Path folder = getDataFolder().toPath();
@@ -137,6 +160,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
             }
             // The server runs this after all plugins have started, so the worlds they make are there by then
             getServer().getScheduler().runTask(this, () -> {
+                this.lands.forEach(started.worker()::showOnly);
                 addWorlds();
                 this.markers.readFiles(problems -> { });
                 this.missing.forEach((place, wanted) -> getLogger().severe("There is no world named " + wanted.world()
@@ -251,12 +275,14 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
-        if (this.modules != null) {
-            this.modules.stop();
-        }
         PrettyMap running;
         synchronized (this) {
             this.isStopped = true;
+        }
+        if (this.modules != null) {
+            this.modules.stop();
+        }
+        synchronized (this) {
             running = this.map;
             this.map = null;
         }

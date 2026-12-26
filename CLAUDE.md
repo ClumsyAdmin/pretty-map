@@ -44,6 +44,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   jars are read in `onEnable`, and start in the first tick, after commands are registered. PrettyMap knows nothing of them.
   The entry class names no type of another plugin; a second class does. Their jars have to go through
   `prettymap-shared-relocation`, and the `-unshaded` jars are no use to anybody. Markers go through `api`.
+- `Land` says which columns of a world are drawn; a module gives it to `PrettyMapPlugin.showLand`. `LandCut` turns it into a
+  number for each patch, and the ledger keeps those, so only patches with another number are drawn again.
 - `PlayerSlot` is where the module `players` puts players on the map. Without it pages have no button for them.
 - Ask other plugins only for what is shown: Realty's lists look up the names of all owners.
 - `search.js` finds things, and `markers.js` shows what was found, also when its layer is off. `travel.js` glides the camera

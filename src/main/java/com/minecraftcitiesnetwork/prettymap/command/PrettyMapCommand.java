@@ -8,28 +8,38 @@ import io.papermc.paper.command.brigadier.Commands;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/** /prettymap: looking after the map. Modules add more to it. */
+/** /prettymap: a link to the map, and looking after it. Modules add more to it. */
 public final class PrettyMapCommand {
 
     public static final String PERMISSION = "prettymap.admin";
 
     private final Supplier<PrettyMap> map;
+    private final Supplier<String> link;
     private final Consumer<Consumer<String>> reload;
 
-    /** @param reload reads the settings and markers again, and says how that went, maybe in several messages */
-    public PrettyMapCommand(@NotNull Supplier<PrettyMap> map, @NotNull Consumer<Consumer<String>> reload) {
+    /**
+     * @param link   where players can open the map; empty when nobody has said
+     * @param reload reads the settings and markers again, and says how that went, maybe in several messages
+     */
+    public PrettyMapCommand(@NotNull Supplier<PrettyMap> map, @NotNull Supplier<String> link,
+                            @NotNull Consumer<Consumer<String>> reload) {
         this.map = map;
+        this.link = link;
         this.reload = reload;
     }
 
     public @NotNull LiteralArgumentBuilder<CommandSourceStack> root() {
-        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("prettymap");
-        return root
-                // Whoever may use any part of it, also one of a module
-                .requires(source -> root.getArguments().stream().anyMatch(part -> part.canUse(source)))
+        return Commands.literal("prettymap")
+                .executes(context -> {
+                    context.getSource().getSender().sendMessage(open(this.link.get(), isAdmin(context.getSource())));
+                    return 1;
+                })
                 .then(Commands.literal("status").requires(PrettyMapCommand::isAdmin)
                         .executes(context -> say(context.getSource(), status(this.map.get()))))
                 .then(Commands.literal("redraw").requires(PrettyMapCommand::isAdmin)
@@ -39,6 +49,17 @@ public final class PrettyMapCommand {
                             this.reload.accept(text -> say(context.getSource(), text));
                             return 1;
                         }));
+    }
+
+    /** The address itself is what to click on, so that the console and people on a phone can read it as well. */
+    static @NotNull Component open(@NotNull String link, boolean isAdmin) {
+        if (link.isEmpty()) {
+            return Component.text(isAdmin ? "Set link in plugins/PrettyMap/settings.yml to the address of your map, and use"
+                    + " /prettymap reload. Then this command gives players a link to it."
+                    : "This server has not said where its map is.");
+        }
+        return Component.text("Map: ").append(Component.text(link, NamedTextColor.AQUA, TextDecoration.UNDERLINED)
+                .clickEvent(ClickEvent.openUrl(link)));
     }
 
     private static boolean isAdmin(@NotNull CommandSourceStack source) {

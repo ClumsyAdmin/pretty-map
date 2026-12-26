@@ -14,6 +14,7 @@ lz4 = "1.10.1"
 jetty = "12.1.16"
 chunky = "1.5.118"
 chunkyborder = "1.2.89"
+treasury = "2026.12.203.1-g6b7e02aed524"
 plugin-infrastructure = "1.0.0-SNAPSHOT"
 log4j = "2.26.0"
 
@@ -31,6 +32,7 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 plugin-infrastructure = { module = "com.minecraftcitiesnetwork:plugin-infrastructure", version.ref = "plugin-infrastructure" }
 chunky = { module = "org.popcraft:chunky-common", version.ref = "chunky" }
 chunkyborder = { module = "org.popcraft:chunkyborder-common", version.ref = "chunkyborder" }
+treasury = { module = "io.paradaux:treasury-api", version.ref = "treasury" }
 log4j-core = { module = "org.apache.logging.log4j:log4j-core", version.ref = "log4j" }
 jetty-server = { module = "org.eclipse.jetty:jetty-server", version.ref = "jetty" }
 jetty-http2 = { module = "org.eclipse.jetty.http2:jetty-http2-server", version.ref = "jetty" }

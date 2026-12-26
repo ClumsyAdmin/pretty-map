@@ -1,6 +1,8 @@
 package com.minecraftcitiesnetwork.prettymap.city;
 
+import java.util.BitSet;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * What can be seen of a patch and its surroundings, as it was last drawn. With it a change costs only as much as the
@@ -18,8 +20,16 @@ public final class PatchView {
     Columns cells4 = new Columns(PatchBuilder.WIDE / 4);
     /** Cells of 2 and 4 blocks start at this layer. */
     int bottom = Columns.NOTHING;
+    /** Columns that are left out, row by row, as if the world ended there. Null when there are none. */
+    final @Nullable BitSet leftOut;
 
     public PatchView(int patchX, int patchZ, @NotNull WorldKind kind) {
+        this(patchX, patchZ, kind, null);
+    }
+
+    /** @param leftOut the columns of the patch and its surroundings that are not drawn, row by row. Null: none */
+    public PatchView(int patchX, int patchZ, @NotNull WorldKind kind, @Nullable BitSet leftOut) {
+        this.leftOut = leftOut;
         this.patchX = patchX;
         this.patchZ = patchZ;
         this.kind = kind;

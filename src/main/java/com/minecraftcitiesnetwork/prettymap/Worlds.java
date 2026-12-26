@@ -25,8 +25,12 @@ final class Worlds {
 
     static @NotNull MapWorld describe(@NotNull World world, @NotNull WorldSettings settings) {
         MapArea area = new MapArea(settings.middleX(), settings.middleZ(), settings.radius(), world.getSeaLevel());
-        return new MapWorld(MapWorld.idOf(world.getKey().getNamespace(), world.getKey().getKey()), settings.title(),
+        return new MapWorld(idOf(world), settings.title(),
                 world.getWorldPath().resolve("region"), area, kind(world));
+    }
+
+    static @NotNull String idOf(@NotNull World world) {
+        return MapWorld.idOf(world.getKey().getNamespace(), world.getKey().getKey());
     }
 
     private static @NotNull WorldKind kind(@NotNull World world) {

@@ -31,6 +31,8 @@ final class ChunkLedger {
     private final Path file;
     private final Map<Place, Region> regions = new HashMap<>();
     private final Set<Place> drawn = new HashSet<>();
+    /** What was left out of patches when they were drawn, as {@link LandCut#number} has it. Whole ones are not in it. */
+    private final Map<Place, Integer> cuts = new HashMap<>();
 
     ChunkLedger(@NotNull Path file) {
         this.file = file;
@@ -56,6 +58,10 @@ final class ChunkLedger {
                     region.fingerprints[i] = in.readInt();
                 }
             }
+            // Older files end here, and nothing was left out of their patches
+            for (int left = in.available() > 0 ? in.readInt() : 0; left > 0; left--) {
+                this.cuts.put(new Place(in.readInt(), in.readInt()), in.readInt());
+            }
         }
         return true;
     }
@@ -79,6 +85,12 @@ final class ChunkLedger {
                     out.writeInt(region.getValue().savedAt[i]);
                     out.writeInt(region.getValue().fingerprints[i]);
                 }
+            }
+            out.writeInt(this.cuts.size());
+            for (Map.Entry<Place, Integer> cut : this.cuts.entrySet()) {
+                out.writeInt(cut.getKey().x);
+                out.writeInt(cut.getKey().z);
+                out.writeInt(cut.getValue());
             }
         }
         Pack.write(this.file, Pack.zip(bytes.toByteArray()));
@@ -110,6 +122,18 @@ final class ChunkLedger {
 
     private static int index(int chunkX, int chunkZ) {
         return (chunkX & 31) + (chunkZ & 31) * 32;
+    }
+
+    int cut(@NotNull Place patch) {
+        return this.cuts.getOrDefault(patch, LandCut.WHOLE);
+    }
+
+    void setCut(@NotNull Place patch, int number) {
+        if (number == LandCut.WHOLE) {
+            this.cuts.remove(patch);
+        } else {
+            this.cuts.put(patch, number);
+        }
     }
 
     @NotNull Set<Place> drawn() {

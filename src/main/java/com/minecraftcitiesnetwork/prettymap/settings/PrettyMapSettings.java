@@ -18,6 +18,7 @@ public record PrettyMapSettings(
         @Setting("title") @Required @NotNull String title,
         @Setting("address") @Required @NotNull String address,
         @Setting("port") int port,
+        @Setting("link") @Nullable String link,
         @Setting("certificate") @Nullable String certificate,
         @Setting("certificate-key") @Nullable String certificateKey,
         @Setting("core-percent") int corePercent,
@@ -34,10 +35,16 @@ public record PrettyMapSettings(
         // A number that is missing arrives as 0
         port = port <= 0 ? DEFAULT_PORT : port;
         corePercent = corePercent <= 0 ? DEFAULT_PERCENT : Math.min(MOST_PERCENT, corePercent);
+        link = fullAddress(link == null ? "" : link.replaceAll("\\s", ""));
         worlds = List.copyOf(worlds);
         resourcePacks = List.copyOf(resourcePacks);
         aliases = aliases.stream().map(PrettyMapSettings::commandName)
                 .filter(name -> !name.isEmpty()).distinct().toList();
+    }
+
+    /** People write map.example.com, but a link needs to say how to get there. */
+    private static @NotNull String fullAddress(@NotNull String written) {
+        return written.isEmpty() || written.matches("(?i)https?://.*") ? written : "https://" + written;
     }
 
     /** What people type after the slash, which some will write as well. A command cannot have spaces. */

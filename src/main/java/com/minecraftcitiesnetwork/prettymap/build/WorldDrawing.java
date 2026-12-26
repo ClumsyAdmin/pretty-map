@@ -86,6 +86,7 @@ final class WorldDrawing {
     private final List<int[]> unsentTops = new ArrayList<>();
     /** All that are on the map. */
     private final List<ChunkLedger.Place> patches;
+    private LandCut cut = LandCut.NONE;
     private int left;
     private long lastSave = System.currentTimeMillis();
     private long lastShown;
@@ -151,6 +152,39 @@ final class WorldDrawing {
         this.views.clear();
         this.ledger.drawn().clear();
         this.isUnsaved = true;
+    }
+
+    /**
+     * Draws only this land from now on, and patches again where that makes a difference.
+     *
+     * @param land null for all there is
+     */
+    void showOnly(@Nullable Land land) {
+        this.cut = new LandCut(land);
+        boolean isOther = false;
+        for (ChunkLedger.Place patch : this.patches) {
+            int number = this.cut.number(patch.x(), patch.z());
+            if (number != this.ledger.cut(patch)) {
+                this.ledger.setCut(patch, number);
+                this.ledger.drawn().remove(patch);
+                this.failed.remove(patch);
+                this.broken.remove(patch);
+                this.views.take(patch);
+                // After a kill there may be files from afar that its heights know nothing of
+                this.ground.touch(patch.x(), patch.z());
+                isOther = true;
+            }
+        }
+        if (isOther) {
+            // At once, so that no patch counts as drawn that has another edge by now
+            this.isUnsaved = true;
+            save(System.currentTimeMillis());
+        }
+    }
+
+    /** Whether blocks of the patch are on the map now. */
+    private boolean isShown(@NotNull ChunkLedger.Place patch) {
+        return this.ledger.drawn().contains(patch) && this.ledger.cut(patch) != LandCut.NOTHING;
     }
 
     /** Patches that still have to be drawn, as of the last {@link #next}. */
@@ -231,7 +265,7 @@ final class WorldDrawing {
 
     /** Looks at a chunk again, and puts the patches around it on the list when its blocks are others. */
     private boolean check(@NotNull ChunkPlace chunk, long now) {
-        if (patchesAround(chunk.x(), chunk.z()).stream().noneMatch(this.ledger.drawn()::contains)) {
+        if (patchesAround(chunk.x(), chunk.z()).stream().noneMatch(this::isShown)) {
             return false;
         }
         ChunkReader reader = new ChunkReader(this.regions, null, this.live, this.ledger);
@@ -248,7 +282,7 @@ final class WorldDrawing {
     private void wait(@NotNull ChunkPlace chunk, @Nullable ChunkLedger.Place drawn, long now) {
         Set<ChunkLedger.Place> around = patchesAround(chunk.x(), chunk.z());
         this.broken.removeAll(around);
-        around.removeIf(patch -> patch.equals(drawn) || !this.ledger.drawn().contains(patch));
+        around.removeIf(patch -> patch.equals(drawn) || !isShown(patch));
         if (!around.isEmpty()) {
             long later = this.restless.delay(chunk, this.ledger.fingerprint(chunk.x(), chunk.z()), now);
             around.forEach(patch -> this.waiting.add(patch, chunk, now, later));
@@ -291,7 +325,7 @@ final class WorldDrawing {
             int x = region.x() * 32 + i % 32;
             int z = region.z() * 32 + i / 32;
             int was = this.ledger.savedAt(x, z);
-            if (savedAt[i] == was || patchesAround(x, z).stream().noneMatch(this.ledger.drawn()::contains)
+            if (savedAt[i] == was || patchesAround(x, z).stream().noneMatch(this::isShown)
                     // Drawn from memory after it was saved, so the file cannot say anything new
                     || !isFirst && was < 0 && savedAt[i] < -was) {
                 continue;
@@ -374,10 +408,12 @@ final class WorldDrawing {
         ChunkReader chunks = new ChunkReader(this.regions, ahead, this.live, this.ledger);
         // Taken away, so that a view that is only half up to date is never used again
         PatchView known = isChange ? this.views.take(place) : null;
-        PatchView view = known == null ? new PatchView(place.x(), place.z(), this.world.kind()) : known;
+        int cut = this.ledger.cut(place);
+        PatchView view = known == null ? new PatchView(place.x(), place.z(), this.world.kind(),
+                cut == LandCut.WHOLE ? null : this.cut.leftOut(place.x(), place.z())) : known;
         PatchBuilder.Chunks source = (x, z) -> {
             goOn();
-            return chunks.read(x, z);
+            return cut == LandCut.NOTHING ? List.of() : chunks.read(x, z);
         };
         Patch patch;
         try {
@@ -422,8 +458,12 @@ final class WorldDrawing {
 
     /** Has the chunks of this patch read, and then those of the patch after it. Returns whether that worked. */
     private boolean startReading(@NotNull ChunkLedger.Place place) {
+        if (this.ledger.cut(place) == LandCut.NOTHING) {
+            return false;
+        }
         Set<ChunkPlace> chunks = new LinkedHashSet<>(chunksOf(place));
-        this.patches.stream().filter(patch -> !patch.equals(place) && isOpen(patch))
+        this.patches.stream().filter(patch -> !patch.equals(place) && isOpen(patch)
+                        && this.ledger.cut(patch) != LandCut.NOTHING)
                 .min(Comparator.comparingDouble(this::rank)).ifPresent(patch -> chunks.addAll(chunksOf(patch)));
         chunks.removeIf(this.live::holds);
         try {

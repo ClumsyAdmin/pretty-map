@@ -23,6 +23,14 @@ dependencies:
       load: BEFORE
       required: false
       join-classpath: true
+    Treasury:
+      load: BEFORE
+      required: false
+      join-classpath: true
+    ChestShop:
+      load: BEFORE
+      required: false
+      join-classpath: false
     Directions:
       load: BEFORE
       required: false

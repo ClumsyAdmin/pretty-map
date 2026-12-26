@@ -62,6 +62,8 @@ class MapUpdateTest {
     /** After reading so many more chunks, the drawing is told to stop. */
     private int stopAfter = Integer.MAX_VALUE;
     private final ReadThreads threads = new ReadThreads();
+    /** What is drawn of the world. Null: all of it. */
+    private @Nullable Land land;
 
     private final class Memory implements LiveChunks {
 
@@ -88,8 +90,10 @@ class MapUpdateTest {
     }
 
     private @NotNull WorldDrawing open(@NotNull String name, @NotNull LiveChunks live) throws IOException {
-        return new WorldDrawing(new MapWorld("test", "", this.folder.resolve("region"), new MapArea(0, 0, 250, 63),
+        WorldDrawing map = new WorldDrawing(new MapWorld("test", "", this.folder.resolve("region"), new MapArea(0, 0, 250, 63),
                 WorldKind.LAND), this.folder.resolve(name), live, this.threads, () -> this.stopAfter <= 0, Logger.getLogger("test"));
+        map.showOnly(this.land);
+        return map;
     }
 
     private void drawAll(@NotNull WorldDrawing map) throws IOException {
@@ -170,6 +174,68 @@ class MapUpdateTest {
             }
         }
         Assertions.assertTrue(this.steps > ROUNDS, "pages mostly load only differences: " + this.steps);
+    }
+
+    /** The border moves, goes and comes back, while the map runs and while it does not. */
+    @Test
+    void theLandEndsWhereItEndsNow() throws IOException {
+        saveWorld();
+        WorldDrawing map = open("map", new Memory());
+        drawAll(map);
+        show(map);
+        for (int round = 0; round < ROUNDS; round++) {
+            int x = this.random.nextInt(-200, 200);
+            int z = this.random.nextInt(-200, 200);
+            int reach = this.random.nextInt(20, 300);
+            this.land = this.random.nextInt(5) == 0 ? null
+                    : (blockX, blockZ) -> Math.hypot(blockX - x, blockZ - z) < reach;
+            this.world.change(this.random.nextInt(-300, 300), this.random.nextInt(-300, 300));
+            switch (this.random.nextInt(3)) {
+                case 0 -> {
+                    map.save(0);
+                    map = open("map", new Memory());
+                }
+                // Killed right after the border moved, before or after some of it was drawn
+                case 1 -> {
+                    map.showOnly(this.land);
+                    for (int left = this.random.nextInt(4); left > 0 && map.next(LATER) != null; left--) {
+                        map.draw(map.next(LATER), this.builder, () -> { }, false);
+                    }
+                    show(map);
+                    saveWorld();
+                    map = open("map", new Memory());
+                }
+                default -> map.showOnly(this.land);
+            }
+            drawAll(map);
+            show(map);
+            compare(map, round);
+        }
+    }
+
+    /** The first drawing was killed before anything was written down, and then the land became smaller. */
+    @Test
+    void whatIsLeftOfAKilledDrawingGoesAsWell() throws IOException {
+        saveWorld();
+        WorldDrawing map = open("map", new Memory());
+        drawAll(map);
+        map.show(this.clock += 100_000, change -> { });
+        this.land = (x, z) -> x > 40 && z > 40;
+        map = open("map", new Memory());
+        drawAll(map);
+        map.show(this.clock += 100_000, change -> { });
+        compareFiles(map, 0);
+    }
+
+    @Test
+    void nothingIsReadBeyondTheLand() throws IOException {
+        saveWorld();
+        this.land = (x, z) -> false;
+        WorldDrawing map = open("map", new Memory());
+        this.stopAfter = 1;
+        drawAll(map);
+        Assertions.assertEquals(1, this.stopAfter);
+        Assertions.assertEquals(List.of(), files("map"));
     }
 
     @Test

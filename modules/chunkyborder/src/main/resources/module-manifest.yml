@@ -2,4 +2,4 @@ module-name: chunkyborder
 entry-class: com.minecraftcitiesnetwork.prettymap.chunkyborder.ChunkyBorderModule
 author: MCCitiesNetwork
 expected-plugin-class: com.minecraftcitiesnetwork.prettymap.PrettyMapPlugin
-reloadable: false
+reloadable: true

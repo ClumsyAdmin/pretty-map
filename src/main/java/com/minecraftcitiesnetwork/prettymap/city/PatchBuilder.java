@@ -7,6 +7,7 @@ import java.lang.invoke.VarHandle;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -122,6 +123,9 @@ public final class PatchBuilder {
                 liftRoof();
             }
             leaveOutTheUnseen(view.kind);
+            if (view.leftOut != null) {
+                cut(view.leftOut);
+            }
             Box different = view.blocks.take(cells(), place.grow(REACH).in(ALL), this.cutter);
             if (different != null) {
                 changed.add(different);
@@ -153,7 +157,7 @@ public final class PatchBuilder {
             view.cells4 = new Columns(WIDE / 4);
             write(view.cells2, 1, List.of(ALL), view, pieces);
             write(view.cells4, 2, List.of(ALL), view, pieces);
-            ground.add(new GroundSums(INSIDE).finish());
+            ground.add(new GroundSums(INSIDE.movedBy(-MARGIN)).finish());
             return;
         }
         List<Box> changed2 = new ArrayList<>();
@@ -330,6 +334,20 @@ public final class PatchBuilder {
                     Math.min(this.lowestLit[column + north], this.lowestLit[column + south]))));
             Arrays.fill(this.blocks, from, from + dark, (char) Looks.HIDDEN);
             closeColumn(column, dark, west * this.height, east * this.height, north * this.height, south * this.height);
+        }
+    }
+
+    /**
+     * Takes columns away. Comes after the light, which then falls as it does in the world: otherwise it would shine into
+     * every cave along the edge.
+     */
+    private void cut(@NotNull BitSet leftOut) {
+        for (int column = 0; column < this.box.columns(); column++) {
+            int x = this.box.x() + column % this.box.wide();
+            int z = this.box.z() + column / this.box.wide();
+            if (leftOut.get(z * WIDE + x)) {
+                Arrays.fill(this.blocks, column * this.height, (column + 1) * this.height, (char) Looks.AIR);
+            }
         }
     }
 

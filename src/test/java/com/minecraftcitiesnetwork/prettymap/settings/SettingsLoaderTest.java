@@ -60,6 +60,21 @@ class SettingsLoaderTest {
     }
 
     @Test
+    void theLinkIsWhatABrowserCanOpen() throws IOException {
+        SettingsLoader loader = new SettingsLoader(this.folder, Logger.getLogger("test"));
+        Assertions.assertEquals("", loader.load().link());
+        Path file = this.folder.resolve("settings.yml");
+        String own = Files.readString(file);
+        Files.writeString(file, own.replace("link: ''", "link: ' map.example.com '"));
+        Assertions.assertEquals("https://map.example.com", loader.load().link());
+        Files.writeString(file, own.replace("link: ''", "link: http://10.0.0.1:8110"));
+        Assertions.assertEquals("http://10.0.0.1:8110", loader.load().link());
+        // As in a file from before there was a link
+        Files.writeString(file, own.replace("link: ''", ""));
+        Assertions.assertEquals("", loader.load().link());
+    }
+
+    @Test
     void theOwnersFileIsNeverChanged() throws IOException {
         SettingsLoader loader = new SettingsLoader(this.folder, Logger.getLogger("test"));
         loader.load();

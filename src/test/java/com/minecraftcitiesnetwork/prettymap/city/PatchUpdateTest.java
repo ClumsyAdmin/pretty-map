@@ -3,11 +3,13 @@ package com.minecraftcitiesnetwork.prettymap.city;
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.TreeMap;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -26,6 +28,23 @@ class PatchUpdateTest {
     @ParameterizedTest
     @EnumSource(WorldKind.class)
     void aChangeGivesTheSameAsDrawingAllAgain(WorldKind kind) {
+        change(kind, null);
+    }
+
+    /** Where the land ends in a slant across the patch, and has a hole. */
+    @ParameterizedTest
+    @EnumSource(WorldKind.class)
+    void aChangeAtTheEndOfTheLandDoesSoToo(WorldKind kind) {
+        BitSet leftOut = new BitSet();
+        for (int i = 0; i < PatchBuilder.WIDE * PatchBuilder.WIDE; i++) {
+            int x = i % PatchBuilder.WIDE;
+            int z = i / PatchBuilder.WIDE;
+            leftOut.set(i, x + z / 2 > 230 || Math.hypot(x - 90, z - 110) < 21);
+        }
+        change(kind, leftOut);
+    }
+
+    private void change(@NotNull WorldKind kind, @Nullable BitSet leftOut) {
         RandomWorld world = new RandomWorld(this.random, new ChunkPlace(X * CHUNKS - MARGIN, Z * CHUNKS - MARGIN),
                 new ChunkPlace((X + 1) * CHUNKS + MARGIN - 1, (Z + 1) * CHUNKS + MARGIN - 1));
         if (kind == WorldKind.ROOFED) {
@@ -33,7 +52,7 @@ class PatchUpdateTest {
         }
         world.built();
         PatchBuilder builder = new PatchBuilder(new RandomWorld.KnownLooks());
-        PatchView view = new PatchView(X, Z, kind);
+        PatchView view = new PatchView(X, Z, kind, leftOut);
         Map<String, String> drawn = new TreeMap<>();
         note(drawn, builder.build(view, world));
         for (int i = 0; i < CHANGES; i++) {
@@ -46,7 +65,7 @@ class PatchUpdateTest {
             }
             note(drawn, builder.update(view, world.built(), world));
             Map<String, String> whole = new TreeMap<>();
-            note(whole, builder.build(new PatchView(X, Z, kind), world));
+            note(whole, builder.build(new PatchView(X, Z, kind, leftOut), world));
             for (Map.Entry<String, String> piece : whole.entrySet()) {
                 Assertions.assertEquals(piece.getValue(), drawn.get(piece.getKey()),
                         () -> piece.getKey() + " after a change at " + changes);

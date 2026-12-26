@@ -1,18 +1,19 @@
 package com.minecraftcitiesnetwork.prettymap.chunkyborder;
 
-import com.minecraftcitiesnetwork.prettymap.api.Marker;
+import com.minecraftcitiesnetwork.prettymap.PrettyMapPlugin;
 import com.minecraftcitiesnetwork.prettymap.api.MarkerLayer;
 import com.minecraftcitiesnetwork.prettymap.api.PrettyMapApi;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Consumer;
 import org.bukkit.World;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.world.WorldLoadEvent;
-import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
+import org.popcraft.chunky.shape.Shape;
 import org.popcraft.chunkyborder.BorderData;
 import org.popcraft.chunkyborder.ChunkyBorder;
 import org.popcraft.chunkyborder.api.event.border.BorderChangeEvent;
@@ -26,15 +27,18 @@ final class BorderMap implements Listener, AutoCloseable {
 
     private static final String ID = "border";
 
-    private final Plugin plugin;
+    private final PrettyMapPlugin plugin;
     private final ChunkyBorder borders;
     private final MarkerLayer layer;
     private final BorderStyle style;
     /** ChunkyBorder tells of one border while it still works on others, so this waits for the next tick. */
     private final Consumer<BorderChangeEvent> changes = change -> lookSoon();
+    private boolean isBeyondShown;
 
-    private BorderMap(@NotNull Plugin plugin, @NotNull PrettyMapApi map, @NotNull ChunkyBorder borders) {
+    private BorderMap(@NotNull PrettyMapPlugin plugin, @NotNull PrettyMapApi map, @NotNull ChunkyBorder borders,
+                      boolean isBeyondShown) {
         this.plugin = plugin;
+        this.isBeyondShown = isBeyondShown;
         this.borders = borders;
         Config config = borders.getConfig();
         this.style = BorderStyle.of(config.label(), config.color(), config.weight());
@@ -45,13 +49,19 @@ final class BorderMap implements Listener, AutoCloseable {
         look();
     }
 
-    static @NotNull BorderMap start(@NotNull Plugin plugin) {
+    /** @param isBeyondShown whether the map goes on behind the border */
+    static @NotNull BorderMap start(@NotNull PrettyMapPlugin plugin, boolean isBeyondShown) {
         PrettyMapApi map = Objects.requireNonNull(plugin.getServer().getServicesManager().load(PrettyMapApi.class));
         ChunkyBorder borders = plugin.getServer().getServicesManager().load(ChunkyBorder.class);
         if (borders == null) {
             throw new IllegalStateException("ChunkyBorder runs, but does not let others ask for its borders");
         }
-        return new BorderMap(plugin, map, borders);
+        return new BorderMap(plugin, map, borders, isBeyondShown);
+    }
+
+    void showBeyond(boolean isShown) {
+        this.isBeyondShown = isShown;
+        look();
     }
 
     @EventHandler
@@ -69,11 +79,11 @@ final class BorderMap implements Listener, AutoCloseable {
     private void look() {
         for (World world : this.plugin.getServer().getWorlds()) {
             // On Paper it knows worlds by their key, elsewhere by their name
-            Map<String, Marker> shown = this.borders.getBorder(world.key().asString())
-                    .or(() -> this.borders.getBorder(world.getName()))
-                    .map(BorderData::getBorder).flatMap(this.style::marker)
-                    .map(marker -> Map.of(ID, marker)).orElse(Map.of());
-            this.layer.replaceAll(world, shown);
+            Optional<Shape> border = this.borders.getBorder(world.key().asString())
+                    .or(() -> this.borders.getBorder(world.getName())).map(BorderData::getBorder);
+            this.layer.replaceAll(world, border.flatMap(this.style::marker)
+                    .map(marker -> Map.of(ID, marker)).orElse(Map.of()));
+            this.plugin.showLand(world, this.isBeyondShown ? null : border.map(BorderLand::new).orElse(null));
         }
     }
 
@@ -82,5 +92,6 @@ final class BorderMap implements Listener, AutoCloseable {
         this.borders.getApi().removeListener(this.changes);
         HandlerList.unregisterAll(this);
         this.layer.delete();
+        this.plugin.getServer().getWorlds().forEach(world -> this.plugin.showLand(world, null));
     }
 }

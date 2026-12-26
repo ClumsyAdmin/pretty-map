@@ -11,8 +11,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Queue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -71,6 +73,10 @@ public final class MapWorker implements Runnable {
 
     private final Queue<Added> added = new ConcurrentLinkedQueue<>();
     private final List<WorldDrawing> worlds = new ArrayList<>();
+    /** Of worlds that are not drawn as a whole, by their ids. */
+    private final Map<String, Land> lands = new ConcurrentHashMap<>();
+    /** Ids of worlds whose land is another one now. */
+    private final Queue<String> landChanges = new ConcurrentLinkedQueue<>();
     private final ReadThreads readers = new ReadThreads();
     private final ThreadMXBean clock = ManagementFactory.getThreadMXBean();
     private long readersWorked;
@@ -114,6 +120,21 @@ public final class MapWorker implements Runnable {
     public void add(@NotNull MapWorld world, @NotNull Path folder, @NotNull LiveChunks live,
              @NotNull BiConsumer<PieceStore, GroundMap> whenOpen) {
         this.added.add(new Added(world, folder, live, whenOpen));
+    }
+
+    /**
+     * Draws only a part of a world from now on. What lies beyond goes from the map. The world may come later, and then
+     * starts like that. Any thread may call this.
+     *
+     * @param land null for all of it
+     */
+    public void showOnly(@NotNull String worldId, @Nullable Land land) {
+        if (land == null) {
+            this.lands.remove(worldId);
+        } else {
+            this.lands.put(worldId, land);
+        }
+        this.landChanges.add(worldId);
     }
 
     /** Draws everything anew, while the old map stays on show. */
@@ -185,6 +206,13 @@ public final class MapWorker implements Runnable {
 
     private void turn() throws InterruptedException {
         openAdded();
+        for (String id = this.landChanges.poll(); id != null; id = this.landChanges.poll()) {
+            for (WorldDrawing world : this.worlds) {
+                if (world.id().equals(id)) {
+                    world.showOnly(this.lands.get(id));
+                }
+            }
+        }
         if (this.isRedrawWanted) {
             this.isRedrawWanted = false;
             this.worlds.forEach(WorldDrawing::redraw);
@@ -269,6 +297,8 @@ public final class MapWorker implements Runnable {
             try {
                 WorldDrawing drawing = new WorldDrawing(next.world, next.folder, next.live, this.readers,
                         this::isStopped, this.logger);
+                // Also when all of it is drawn, as that may have been otherwise before
+                drawing.showOnly(this.lands.get(next.world.id()));
                 if (this.isRedrawnAll) {
                     drawing.redraw();
                 }
