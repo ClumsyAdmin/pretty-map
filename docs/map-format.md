@@ -17,7 +17,7 @@ They never load `tops.gz`, which has 2 MB for a small world and 134 MB for the l
 `map/` itself holds the shapes that all worlds share, and the map of the first world that was ever drawn; `world.txt`
 says which one that is. Every other world has a folder of its own, `map/worlds/<name>/`, with the same files. A world
 is named after its key: `the_nether`, or `plugin.arena` for `plugin:arena`. `map.json` lists the worlds in the order of
-the settings, with the `folder` of each, how it looks at `start` (x, z, blocks across the shorter side of the window, and
+the settings, with the `folder` of each, its `half` width and length when it is no circle, how it lies on a `globe` if it does, how it looks at `start` (x, z, blocks across the shorter side of the window, and
 how far the camera leans in degrees) and its `kind`:
 
 - `land`: land and sea under an open sky

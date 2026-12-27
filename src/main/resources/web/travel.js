@@ -15,7 +15,8 @@ let goal = null, lastDistance;
 export const shareOf = (dt, pace) => isCalm.matches ? 1 : 1 - Math.exp(-dt / pace);
 
 /** Moves the camera a share of the way to a place. Returns whether it is there. */
-export function moveTowards(camera, x, z, share) {
+export function moveTowards(camera, wantedX, z, share) {
+	const x = camera.nearest(wantedX);
 	const far = Math.hypot(x - camera.x, z - camera.z), most = camera.d * SKIP;
 	if (far < camera.d * THERE) {
 		Object.assign(camera, { x, z });

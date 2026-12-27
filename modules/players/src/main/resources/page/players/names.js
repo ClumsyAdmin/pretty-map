@@ -71,13 +71,17 @@ class Sign {
 		return GONE;
 	}
 
-	show(kind, x, y) {
+	show(kind, x, y, seen) {
 		if (kind !== this.shows) {
 			this.element.hidden = kind === GONE;
 			this.element.classList.toggle('small', kind === FACE);
 			this.shows = kind;
 		}
 		if (kind === GONE) return;
+		if (seen !== this.seen) {
+			this.seen = seen;
+			this.element.style.opacity = seen;
+		}
 		const left = Math.round(x * STEPS) / STEPS, top = Math.round(y * STEPS) / STEPS;
 		if (left === this.left && top === this.top) return;
 		this.left = left;
@@ -97,26 +101,22 @@ function isFree(taken, left, top, right, bottom) {
 function place(now) {
 	if (!camera) return;
 	if (now - rankedAt > RANK_EVERY) rank(now);
-	const { matrix, eye } = camera, taken = [], areShown = isShown(LAYER);
+	const taken = [], areShown = isShown(LAYER);
 	for (const sign of signs) {
 		if (!areShown && sign.player.id !== follow.id) {
 			sign.show(GONE);
 			continue;
 		}
-		const [px, py, pz] = sign.player.at(now), x = px - eye[0], y = py + ABOVE - eye[1], z = pz - eye[2];
-		const along = axis => matrix[axis] * x + matrix[4 + axis] * y + matrix[8 + axis] * z + matrix[12 + axis];
-		const depth = along(3);
-		const left = (along(0) / depth + 1) / 2 * innerWidth, top = (1 - along(1) / depth) / 2 * innerHeight;
-		sign.show(depth > 0 ? sign.fit(left, top, taken) : GONE, left, top);
+		const [x, y, z] = sign.player.at(now), { left, top, depth, seen } = camera.toScreen(x, y + ABOVE, z);
+		sign.show(depth > 0 && seen > 0 ? sign.fit(left, top, taken) : GONE, left, top, seen);
 	}
 }
 
 function rank(now) {
 	rankedAt = now;
-	const { eye } = camera;
 	for (const sign of signs) {
 		const { id } = sign.player, [x, y, z] = sign.player.at(now);
-		const away = Math.hypot(x - eye[0], y + ABOVE - eye[1], z - eye[2]) * (sign.shows === NAME ? STAY : 1);
+		const away = Math.hypot(...camera.from(x, y + ABOVE, z)) * (sign.shows === NAME ? STAY : 1);
 		sign.rank = id === follow.id ? -1 : away;
 	}
 	signs.sort((a, b) => a.rank - b.rank);
@@ -182,7 +182,7 @@ function listenForClicks(canvas) {
 parts.claims.push((event, isFinger) => signAt(event, isFinger) !== undefined);
 
 view.afterPicture.push(now => {
-	camera = { matrix: view.matrix, eye: view.eye() };
+	camera = view.cam;
 	place(now);
 	// Following moves the map and the names in the same frame, and once is enough
 	isPlaced = waiting !== 0;

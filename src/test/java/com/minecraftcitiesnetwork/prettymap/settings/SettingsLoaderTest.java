@@ -40,7 +40,7 @@ class SettingsLoaderTest {
         Logger logger = Logger.getAnonymousLogger();
         logger.setFilter(message -> warnings.add(message.getMessage()) && false);
         PrettyMapSettings settings = new SettingsLoader(this.folder, logger).load();
-        Assertions.assertEquals(List.of(new WorldSettings("world", null, 0, 0, 3000, null)), settings.worlds());
+        Assertions.assertEquals(List.of(new WorldSettings("world", null, 0, 0, 3000, 0, null, null)), settings.worlds());
         Assertions.assertNull(settings.webAddress().certificate());
         Assertions.assertEquals(List.of("map"), settings.aliases());
         // Settings that came later may be missed, but nothing about worlds
@@ -111,8 +111,15 @@ class SettingsLoaderTest {
     }
 
     @Test
+    void onlyKnownGlobesCount() {
+        Assertions.assertEquals("whole", new WorldSettings("world", null, 0, 0, 2000, 1000, " Whole", null).globe());
+        Assertions.assertNull(new WorldSettings("world", null, 0, 0, 2000, -5, "false", null).globe());
+        Assertions.assertEquals(0, new WorldSettings("world", null, 0, 0, 2000, -5, null, null).radiusZ());
+    }
+
+    @Test
     void aWorldOpensWhereTheSettingsSay() {
-        WorldSettings world = new WorldSettings("world", null, 100, -50, 2000, null);
+        WorldSettings world = new WorldSettings("world", null, 100, -50, 2000, 0, null, null);
         Assertions.assertArrayEquals(new int[] {100, -50, 4000, 0}, world.start().numbers(world), "all of it from above");
         Assertions.assertArrayEquals(new int[] {0, 7, 600, 72}, new StartSettings(0, 7, 600, "3D").numbers(world));
         Assertions.assertArrayEquals(new int[] {100, -50, 4000, 0}, new StartSettings(null, null, -1, "odd").numbers(world));

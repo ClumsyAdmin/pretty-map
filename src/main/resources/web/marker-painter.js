@@ -1,4 +1,5 @@
 // Draws the markers into the picture of the city, so that buildings can stand before them.
+import { mayCurve, radiusOf, settingsOf } from './globe.js';
 import { makePrograms } from './graphics.js';
 import { FILLS, LINES, SIGNS } from './marker-shaders.js';
 import { LINE } from './marker-shapes.js';
@@ -20,6 +21,29 @@ const FILL = 10;
 const FILL_PARTS = [[0, 3, 0], [1, 4, 3, true], [5, 4, 4], [6, 2, 8]];
 const LINE_PARTS = [[0, 3, 0], [1, 3, 3], [2, 4, 6, true], [3, 1, 7], [5, 4, 8], [6, 2, 12]];
 const SIGN_PARTS = [[0, 3, 0], [1, 4, 3], [2, 4, 7], [3, 1, 11]];
+
+/** On a ball, lines have to follow its curve: in so many parts for each of its radii. */
+const PARTS = 50;
+
+/** Cuts lines into short parts where the world may be a ball. */
+function follow(lines) {
+	if (!mayCurve || !view.about.globe) return lines;
+	const longest = radiusOf(view.about) / PARTS, all = [];
+	for (let i = 0; i < lines.length; i += LINE) {
+		const from = lines.subarray(i, i + 3), to = lines.subarray(i + 3, i + 6);
+		const parts = Math.ceil(Math.hypot(...to.map((v, k) => v - from[k])) / longest) || 1;
+		const at = share => from.map((v, k) => v + (to[k] - v) * share);
+		for (let part = 0; part < parts; part++) {
+			const one = lines.slice(i, i + LINE);
+			one.set(at(part / parts));
+			one.set(at((part + 1) / parts), 3);
+			all.push(one);
+		}
+	}
+	const joined = new Float32Array(all.length * LINE);
+	all.forEach((one, i) => joined.set(one, i * LINE));
+	return joined;
+}
 
 const sum = (shapes, name) => shapes.reduce((all, shape) => all + shape[name].length, 0);
 
@@ -75,12 +99,13 @@ export class MarkerPainter {
 			this.#layers.set(id, lists);
 		}
 		this.#takeFills(lists.fills, shapes);
-		const lines = new Float32Array(sum(shapes, 'lines'));
+		let lines = new Float32Array(sum(shapes, 'lines'));
 		let next = 0;
 		for (const shape of shapes) {
 			lines.set(shape.lines, next);
 			next += shape.lines.length;
 		}
+		lines = follow(lines);
 		this.#fill(lists.lines, lines, lines.length / LINE, this.#gl.STATIC_DRAW);
 	}
 
@@ -124,7 +149,7 @@ export class MarkerPainter {
 		const common = {
 			matrix: new Float32Array(camera.matrix), at: [middle[0] - eye[0], HEIGHT_OF_ZERO - eye[1], middle[1] - eye[2]],
 			lens, density, pull: PULL * lens, picture: [gl.canvas.width, gl.canvas.height],
-			scale: camera.zoom * gl.canvas.height / 2, wider: 0,
+			scale: camera.zoom * gl.canvas.height / 2, wider: 0, ...settingsOf(camera.ball),
 		};
 		const lists = layers.map(id => this.#layers.get(id)).filter(Boolean);
 		gl.enable(gl.BLEND);
@@ -132,6 +157,8 @@ export class MarkerPainter {
 		gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
 		gl.depthMask(false);
 		gl.disable(gl.CULL_FACE);
+		// Large areas are flat, and would lie below the ball. From so far away nothing stands before them
+		if (camera.ball) gl.depthFunc(gl.ALWAYS);
 		this.#use(this.#fills, common);
 		for (const { fills } of lists) {
 			gl.bindVertexArray(fills.layout);
@@ -140,7 +167,8 @@ export class MarkerPainter {
 		const lines = lists.map(list => list.lines);
 		this.#drawTwice(this.#lines, common, lines, LINES_BEHIND);
 		if (chosen?.shape) {
-			this.#fill(this.#chosen, chosen.shape.lines, chosen.shape.lines.length / LINE, gl.STREAM_DRAW);
+			const outline = follow(chosen.shape.lines);
+			this.#fill(this.#chosen, outline, outline.length / LINE, gl.STREAM_DRAW);
 			this.#drawTwice(this.#lines, { ...common, wider: CHOSEN }, [this.#chosen], 1);
 		}
 		gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
@@ -160,6 +188,7 @@ export class MarkerPainter {
 		for (const [name, value] of Object.entries(settings)) {
 			if (!at[name]) continue;
 			if (name === 'matrix') gl.uniformMatrix4fv(at.matrix, false, value);
+			else if (name === 'roll') gl.uniformMatrix3fv(at.roll, false, value);
 			else if (value.length) gl[`uniform${value.length}fv`](at[name], value);
 			else gl.uniform1f(at[name], value);
 		}
@@ -170,7 +199,7 @@ export class MarkerPainter {
 	#drawTwice(program, settings, lists, behind) {
 		const gl = this.#gl;
 		if (!lists.some(({ count }) => count)) return;
-		for (const [compare, strength] of [[gl.GREATER, behind], [gl.LEQUAL, 1]]) {
+		for (const [compare, strength] of settings.curve ? [[gl.ALWAYS, 1]] : [[gl.GREATER, behind], [gl.LEQUAL, 1]]) {
 			gl.depthFunc(compare);
 			this.#drawAll(program, { ...settings, strength }, lists);
 		}

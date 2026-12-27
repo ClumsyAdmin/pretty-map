@@ -5,7 +5,6 @@ import { City } from './city.js';
 import { Controls } from './controls.js';
 import { Fader } from './fade.js';
 import { Film } from './film.js';
-import { isGlobeOn } from './globe.js';
 import { openGraphics, reopenWhenLost, whenSeen } from './graphics.js';
 import { lead } from './lead.js';
 import { listen } from './news.js';
@@ -61,7 +60,6 @@ function writeAddress() {
 
 const { place } = readAddress(city.worlds);
 if (!app && place) goTo(place);
-else if (isGlobeOn) camera.d = camera.farthest;
 const back = takeBack();
 Object.assign(camera, back);
 const controls = new Controls(canvas, camera, writeAddress, () => {
@@ -215,8 +213,7 @@ function draw(dt, now) {
 	if (pieces.frame % LOOK_AHEAD_EVERY === 0) lookAhead();
 	film.begin();
 	const near = painter.draw(items, camera);
-	// A trial so far: names, icons and lines do not know of the ball yet
-	if (!camera.ball) window.view.overlay?.draw(camera, dt);
+	window.view.overlay?.draw(camera, dt);
 	film.end();
 	hasDrawn = true;
 	pieces.tidy();

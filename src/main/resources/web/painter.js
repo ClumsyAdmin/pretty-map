@@ -1,9 +1,9 @@
 // Draws the chosen pieces.
+import { mayCurve, setBall } from './globe.js';
 import { drawFaces, FACES_UNIT, loadTextures, makeCorners, SKIN_UNIT, startPrograms } from './graphics.js';
 import { BLOCKS, LAST_CELLS, PROPS, widthOf } from './levels.js';
 import { touch } from './redraw.js';
 import { BALL, BLOCKS as BLOCK_SHADERS, CELLS, COLUMNS, SEA } from './shaders.js';
-import { isGlobeOn } from './globe.js';
 import { LOOKS } from './worlds.js';
 
 /** Rooms and small parts are left out beyond these distances, in blocks. */
@@ -12,9 +12,11 @@ const ROOMS_UNTIL = 150, SMALL_UNTIL = 220;
 const TRY_AGAIN = 5000;
 /** Around the ball, when the world is one. */
 const SPACE = [.035, .06, .12];
+/** How dark the edge of the ball is. */
+const SHADE = .85;
 
 /** Long before the first picture: these take the graphics chip a while. */
-export const startPainter = gl => startPrograms(gl, BLOCK_SHADERS, CELLS, COLUMNS, SEA, ...isGlobeOn ? [BALL] : []);
+export const startPainter = gl => startPrograms(gl, BLOCK_SHADERS, CELLS, COLUMNS, SEA, ...mayCurve ? [BALL] : []);
 
 export class Painter {
 	#gl;
@@ -77,6 +79,7 @@ export class Painter {
 		if (camera.ball) this.#drawBall(camera);
 		else if (this.#city.about.kind === 'land') this.#drawSea(camera);
 		this.#drawClear(blocks.reverse(), camera);
+		if (camera.ball) this.#shadeBall(camera);
 		return blocks.length;
 	}
 
@@ -102,12 +105,7 @@ export class Painter {
 		const { width, height } = gl.canvas, lens = 1 / camera.zoom;
 		gl.uniform4f(at.lookAt, 2 / height * lens, 2 / height * lens, -width / height * lens, -lens);
 		if (at.faces) gl.uniform1i(at.faces, FACES_UNIT);
-		if (at.curve) gl.uniform1f(at.curve, camera.ball?.curve ?? 0);
-		if (camera.ball) {
-			gl.uniform3fv(at.centre, camera.ball.centre);
-			if (at.pole) gl.uniform3fv(at.pole, camera.ball.pole);
-			if (at.roll) gl.uniformMatrix3fv(at.roll, false, camera.ball.roll);
-		}
+		setBall(gl, at, camera.ball);
 		return at;
 	}
 
@@ -194,8 +192,9 @@ export class Painter {
 	}
 
 	#drawSea(camera) {
-		const gl = this.#gl, at = this.#use(this.#sea, camera), { sea, middle, radius } = this.#city.about;
+		const gl = this.#gl, at = this.#use(this.#sea, camera), { sea, middle, radius, half } = this.#city.about;
 		gl.uniform3f(at.at, 0, sea + 61 - camera.eye[1], 0);
+		gl.uniform2f(at.half_, ...half ?? [0, 0]);
 		gl.uniform2f(at.middle, middle[0] - camera.eye[0], middle[1] - camera.eye[2]);
 		gl.uniform1f(at.land, radius - 20);
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -204,8 +203,21 @@ export class Painter {
 	#drawBall(camera) {
 		const gl = this.#gl, at = this.#use(this.#ball, camera), { amount } = camera.ball;
 		gl.uniformMatrix3fv(at.turn, false, [...camera.right, ...camera.up, ...camera.back]);
+		gl.uniform1f(at.shade, 0);
 		gl.uniform3fv(at.space, this.#look.sky.map((value, i) => value + (SPACE[i] - value) * amount));
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+	}
+
+	/** Darker towards the edge, land and sea alike. */
+	#shadeBall(camera) {
+		const gl = this.#gl, at = this.#use(this.#ball, camera);
+		gl.uniformMatrix3fv(at.turn, false, [...camera.right, ...camera.up, ...camera.back]);
+		gl.uniform1f(at.shade, SHADE * camera.ball.amount);
+		gl.enable(gl.BLEND);
+		gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+		gl.depthMask(false);
+		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+		gl.depthMask(true);
 	}
 
 	/** Glass and water, from far to near. */

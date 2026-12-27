@@ -110,6 +110,10 @@ export class Chooser {
 		const isSeen = this.#isAhead ? level >= ROUGH || this.#camera.sees(fromX, -eye[1], fromZ, width, TALLEST, wideEdges)
 			: this.#camera.sees(fromX, -eye[1], fromZ, width, this.#pieces.topOf(level, x, z), edges);
 		if (!isSeen) return null;
+		if (this.#camera.ball) {
+			const at = this.#camera.ball.bend(fromX + width / 2, -eye[1] + ROOFS / 2, fromZ + width / 2);
+			return Math.max(0, Math.hypot(...at) - width * .7) * d / reach;
+		}
 		return Math.hypot(Math.max(fromX, 0, -fromX - width), Math.max(0, eye[1] - ROOFS),
 			Math.max(fromZ, 0, -fromZ - width)) * d / reach;
 	}

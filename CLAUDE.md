@@ -75,6 +75,9 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - `card.js` is what the panel says about one thing: `markers.js` and modules show theirs with it. `coordinates.js` tells and copies coordinates, there and in `where.js`.
 - `where.js` tells the coordinates under the mouse, or in the middle of the picture without one.
   A right-click opens its own small box, the only thing besides the panel that opens.
+- `globe.js` curves the world into a ball, and `BEND` in `shaders.js` does the same for corners: change both together. The world stays
+  flat for everything else. Whoever puts a place on the screen asks `camera.toScreen`, which also says whether the ball hides it,
+  and never works with `matrix` alone.
 - `homeOf` in `index.html` says where a world opens, as the settings want it. `Camera.keepInside` keeps everybody over the world, and
   whoever moves the camera towards a place asks `camera.within` first, or it never gets there.
 - `marker-signs.js` shows the names of icons under the mouse only, or always (`icon-names`). Names without an icon always show.

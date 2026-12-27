@@ -31,6 +31,24 @@ The map shows the coordinates under the mouse, and on a phone those in the middl
 
 In `settings.yml` each world can have a `start`: the place in the middle, how many blocks the window shows, and whether the view is flat, angled or 3D, which looks along the streets. Without it the whole world is shown from above. `icon-names` says whether the names of icons always show, or only under the mouse, and `icon-names-side` on which side of the icon.
 
+## As a globe
+
+A world can curve into a ball when somebody zooms far out, with everything on it: names, lines, areas and players. Up close it is as flat as ever. It is off until you set `globe` for a world in `settings.yml`:
+
+- `part` puts the land on one side of the ball, with sea all around. This suits any world.
+- `whole` wraps the map right around the ball, west to east and pole to pole. This is for maps of the whole Earth or another planet. Give those `radius` and `radius-z`, which make the map a rectangle, best twice as wide as long.
+
+```yaml
+worlds:
+  - world: earth
+    title: Earth
+    middle-x: 0
+    middle-z: 0
+    radius: 16000
+    radius-z: 8000
+    globe: whole
+```
+
 ## Markers
 
 Plugins can put points, lines and areas on the map, and `markers.yml` takes your own without a plugin. See [docs/markers.md](docs/markers.md).
@@ -101,7 +119,7 @@ One world, a circle of 6 km across with a large city, drawn from nothing on the 
 
 | | PrettyMap | BlueMap | squaremap | Pl3xMap | dynmap |
 | --- | --- | --- | --- | --- | --- |
-| View | 3D, angled, flat | 3D, flat, free flight | Flat | Flat | Flat, or angled pictures |
+| View | 3D, angled, flat, globe | 3D, flat, free flight | Flat | Flat | Flat, or angled pictures |
 | A changed block shows | In less than a second | Each region file at most once a minute, by default | About a second after its picture is saved | Not checked | Live, no time stated |
 | Players with faces | Yes, a module | Yes | Yes | Yes | Yes |
 | Follow a player | Yes | Yes | Yes | Yes | Not checked |
@@ -132,6 +150,7 @@ The other columns come from each project's own documentation and files. Tell us 
 ## Limits
 
 - Heights from -64 to 319.
+- Up to 40,000 blocks from the middle to each side. Such worlds need memory for the view from afar: by our estimate about 340 MB for 66,000 x 33,000 blocks. We have not run one that large.
 - Not drawn yet: banners, text on signs, night.
 
 ## Licence

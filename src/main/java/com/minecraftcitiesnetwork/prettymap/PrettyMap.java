@@ -220,6 +220,9 @@ public final class PrettyMap implements AutoCloseable {
                 // Other worlds need a restart, so the list may be shorter than it was
                 if (place < now.worlds().size()) {
                     WorldSettings wanted = now.worlds().get(place);
+                    if (wanted.globe() != null) {
+                        world.addProperty("globe", wanted.globe());
+                    }
                     world.add("start", new Gson().toJsonTree(wanted.start().numbers(wanted)));
                 }
                 list.add(world);
@@ -256,7 +259,10 @@ public final class PrettyMap implements AutoCloseable {
         json.addProperty("kind", world.kind().name().toLowerCase(Locale.ROOT));
         json.addProperty("folder", shown.path);
         json.add("middle", new Gson().toJsonTree(new int[] {area.middleX(), area.middleZ()}));
-        json.addProperty("radius", area.radius());
+        json.addProperty("radius", area.reach());
+        if (!area.isRound()) {
+            json.add("half", new Gson().toJsonTree(new int[] {area.radius(), area.radiusZ()}));
+        }
         json.addProperty("sea", area.seaLevel());
         json.addProperty("west", area.west());
         json.addProperty("north", area.north());

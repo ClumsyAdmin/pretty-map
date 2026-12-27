@@ -2,7 +2,7 @@
 # Set this to true to agree that your server downloads its own copy from Mojang.
 accept-mojang-download: false
 
-# The worlds on the map, and the round piece of each that is shown. The page opens with the first one.
+# The worlds on the map, and the piece of each that is shown. The page opens with the first one.
 # To show the Nether as well, take the # away. Any other world works the same way.
 worlds:
   - world: world
@@ -10,6 +10,11 @@ worlds:
     middle-x: 0
     middle-z: 0
     radius: 3000
+    # A map is round. With radius-z it has corners: radius says how far it goes west and east, and radius-z north and south.
+#    radius-z: 1500
+    # Curves the world into a ball when somebody zooms far out. part puts the land on one side of it, with sea all around.
+    # whole wraps a map of a whole planet around it, such as one of the Earth, and works best when it is twice as wide as long.
+#    globe: part
     # How it looks when somebody opens it. x and z are in the middle of the window, blocks is how many of them fit
     # across the shorter side of the window, and view is flat, angled or 3d. Without these lines the whole world is shown from above.
 #    start:

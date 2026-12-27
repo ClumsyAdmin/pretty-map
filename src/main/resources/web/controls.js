@@ -198,7 +198,8 @@ export class Controls {
 		this.#aim();
 		const across = 2 * camera.reach / camera.zoom / this.#canvas.clientHeight;
 		const along = across / Math.max(.3, Math.cos((camera.shownPitch ?? camera.p) * Math.PI / 180));
-		camera.x -= camera.right[0] * dx * across - camera.forward[0] * dy * along;
+		// Near the poles of a whole planet it is a shorter way around
+		camera.x -= (camera.right[0] * dx * across - camera.forward[0] * dy * along) / (camera.ball?.narrow ?? 1);
 		camera.z -= camera.right[2] * dx * across - camera.forward[2] * dy * along;
 		touch();
 	}

@@ -49,20 +49,18 @@ export class Card {
 	}
 
 	/** Makes the map move if the panel lies over the place. */
-	uncover({ matrix: m, eye, x: nowX, z: nowZ }) {
+	uncover(camera) {
 		// Whoever follows somebody keeps them in the middle
 		if (lead.isTaken) return;
-		const [x, y, z] = [this.place[0] - eye[0], this.place[1] + ZERO - eye[1], this.place[2] - eye[2]];
-		const [across, up, depth] = [0, 1, 3].map(axis => m[axis] * x + m[axis + 4] * y + m[axis + 8] * z + m[axis + 12]);
+		const { left, top, depth } = camera.toScreen(this.place[0], this.place[1] + ZERO, this.place[2]);
 		if (depth <= 0) return;
-		const left = (across / depth + 1) / 2 * innerWidth, top = (1 - up / depth) / 2 * innerHeight;
 		const over = box.getBoundingClientRect();
 		if (left < over.left - CLEAR || left > over.right + CLEAR || top < over.top - CLEAR || top > over.bottom + CLEAR) return;
 		// Up from under a panel at the bottom, and to the right from one at the side
 		const isBelow = over.top > innerHeight / 3;
 		const to = isBelow ? [left, over.top - CLEAR] : [over.right + CLEAR, top];
 		const from = view.ground(left, top), there = view.ground(...to);
-		if (from && there) travel.to(nowX + from[0] - there[0], nowZ + from[1] - there[1]);
+		if (from && there) travel.to(camera.x + from[0] - there[0], camera.z + from[1] - there[1]);
 	}
 
 	/** Puts a frame around the point that is open. Lines and areas have a thicker line instead. */

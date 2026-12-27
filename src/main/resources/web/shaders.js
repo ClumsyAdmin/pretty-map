@@ -1,25 +1,35 @@
 // What the graphics chip does with the faces from the mesh files. Each face is two numbers, taken apart here.
 // The chip has to keep everything that a corner hands to the pixels (`out`), for millions of corners and several pictures
 // at once. That is most of its memory, so a corner hands over as little as possible, and packs it into one number.
+/** Curves the world into a ball. */
+export const BEND = `
+// globe.js says what these are. All places are relative to the eye
+uniform float curve;     // 1 through the radius of the ball, or 0 while the world is flat
+uniform float isWhole;
+uniform vec3 pole;
+uniform vec3 centre;
+uniform mat3 roll;
+
+vec3 bend(vec3 place) {
+	if (curve == 0.) return place;
+	vec3 from = place - pole, up;
+	vec2 angle = from.xz * curve;
+	if (isWhole == 1.) {
+		up = vec3(sin(angle.x) * cos(angle.y), cos(angle.x) * cos(angle.y), sin(angle.y));
+	} else {
+		float far = length(angle);
+		up = vec3(far > 0. ? angle * sin(far) / far : vec2(0), cos(far)).xzy;
+	}
+	return centre + roll * up * (1. / curve + from.y);
+}
+`;
+
 const START = `#version 300 es
 precision highp float;
 precision highp int;
 uniform mat4 matrix;
 uniform vec3 at;   // the corner of the piece, relative to the eye
-// globe.js curves the world with these. All places are relative to the eye
-uniform float curve;   // 1 through the radius of the ball, or 0 while the world is flat
-uniform vec3 pole;     // the middle of the land, on the flat map
-uniform vec3 centre;   // of the ball
-uniform mat3 roll;
-
-vec3 bend(vec3 place) {
-	if (curve == 0.) return place;
-	vec3 from = place - pole;
-	float far = length(from.xz), angle = far * curve;
-	vec3 up = vec3(from.xz * (far > 0. ? sin(angle) / far : 0.), cos(angle)).xzy;
-	return centre + roll * up * (1. / curve + from.y);
-}
-`;
+${BEND}`;
 
 // The faces of a piece lie in a texture, and four corners in a row belong to one face. That draws almost twice as fast
 // as one small instance for each face
@@ -254,15 +264,17 @@ void main() {
 	fragment: FRAGMENT_START + `
 uniform vec2 middle;
 uniform float land;
+uniform vec2 half_;   // of a map with corners
 in vec3 place;
 
 void main() {
-	if (distance(place.xz, middle) < land) discard;
+	vec2 away = abs(place.xz - middle);
+	if (half_.x > 0. ? all(lessThan(away, half_ - 20.)) : length(away) < land) discard;
 	result = vec4(fog(vec3(.145, .396, .439)), 1);
 }`,
 };
 
-/** The sea of the ball and the sky around it, for each pixel on its own, so that its edge is smooth. */
+/** The sea of the ball and the sky around it, for each pixel on its own, so that its edge is smooth. Later its shade. */
 export const BALL = {
 	vertex: `#version 300 es
 void main() {
@@ -274,16 +286,23 @@ uniform mat3 turn;    // from the picture into the world
 uniform vec3 centre;
 uniform float curve;
 uniform vec3 space;
+uniform float shade;  // 0 for sea and sky, and otherwise how dark the edge of the ball gets
+
+const vec3 WATER = vec3(.145, .396, .439), AIR = vec3(.42, .66, .88), NIGHT = vec3(.02, .05, .12);
 
 void main() {
 	vec3 ray = normalize(turn * vec3(gl_FragCoord.xy * lookAt.xy + lookAt.zw, -1));
 	float radius = 1. / curve, along = dot(ray, centre), past = length(centre - ray * along);
 	float edge = radius - past, covered = along > 0. ? clamp(edge / (along * lookAt.x) + .5, 0., 1.) : 0.;
-	vec3 sky = mix(space, vec3(.42, .66, .88), .42 * exp(min(edge, 0.) * curve * 40.) * step(0., along));
 	vec3 place = ray * (along - sqrt(max(0., edge * (radius + past))));
-	// Towards its edge the ball lies under more and more air
-	float air = pow(1. - clamp(dot(normalize(place - centre), -ray), 0., 1.), 4.);
-	result = vec4(mix(sky, mix(vec3(.145, .396, .439), vec3(.42, .66, .88), air * .45), covered), 1);
+	gl_FragDepth = 0.;
+	if (shade > 0.) {
+		float away = 1. - clamp(dot(normalize(place - centre), -ray), 0., 1.);
+		result = vec4(mix(NIGHT, AIR, pow(away, 8.) * .5), covered * shade * away * away);
+		return;
+	}
+	vec3 sky = mix(space, AIR, .42 * exp(min(edge, 0.) * curve * 40.) * step(0., along));
+	result = vec4(mix(sky, WATER, covered), 1);
 	vec4 at = matrix * vec4(place, 1);
 	gl_FragDepth = covered > 0. ? clamp(at.z / at.w * .5 + .5, 0., 1.) : 1.;
 }`,

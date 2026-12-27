@@ -20,7 +20,8 @@ let mouse = null, waiting = 0, pressed = null;
 /** The x and z of the land under a point of the window, also on hills. Buildings do not count. Null in the sky. */
 function placeAt(clientX, clientY) {
 	const ground = view.ground(clientX, clientY);
-	if (!ground) return null;
+	// From so far away hills do not matter
+	if (!ground || view.cam.ball) return ground && [view.cam.nearest(ground[0], view.about.middle[0]), ground[1]];
 	const eye = view.eye(), to = [ground[0], view.cam.y - BOTTOM, ground[1]];
 	const at = share => eye.map((from, i) => from + (to[i] - from) * share);
 	const shareAt = height => (height - BOTTOM - eye[1]) / (to[1] - eye[1]);

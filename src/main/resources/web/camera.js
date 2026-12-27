@@ -1,5 +1,5 @@
 // Looks at a place on the ground from a distance, and works out what that means for the picture.
-import { Ball, isGlobeOn } from './globe.js';
+import { Ball, radiusOf } from './globe.js';
 import { BOTTOM, GROUND, ROOFS } from './heights.js';
 import { touch } from './redraw.js';
 
@@ -9,7 +9,11 @@ export const NEAREST = 12;
 /** Nobody comes farther away than this, and at least so far there is something to see. */
 const FARTHEST = 30000, HORIZON = 9000;
 /** All of a world fits into the window with this much room to spare. */
-const SPARE = isGlobeOn ? 1.4 : 1.15;
+const SPARE = 1.15;
+/** The same for a world that is a ball by then. */
+const BALL_SPARE = 1.1;
+/** Nobody looks straight at a pole of a whole planet, where all of north and south is one point. */
+const POLE = .92;
 /** Half of what the lens takes in from top to bottom, in radians. */
 const LENS = .42;
 /** Below this many degrees the view turns more and more into a flat map. */
@@ -32,6 +36,9 @@ export class Camera {
 	home() {
 		const { sea, kind } = this.#city.about;
 		[this.x, this.z, this.d, this.p, this.r] = homeOf(this.#city.about);
+		// Without another wish the page opens with all of the ball
+		const { globe, radius, start } = this.#city.about;
+		if (globe && start[2] >= radius * 2) this.d = this.farthest;
 		this.y = kind === 'floating' ? ISLANDS : sea + 3;
 		/** The height of what it looks at when that is above the ground, or null. */
 		this.lookUp = null;
@@ -41,13 +48,20 @@ export class Camera {
 
 	/** The distance from which all of the open world is in the picture. There is nothing to see from farther away. */
 	get farthest() {
-		const narrow = Math.min(1, innerWidth / innerHeight);
-		return Math.min(FARTHEST, this.#city.about.radius * SPARE / Math.tan(LENS) / narrow);
+		const { about } = this.#city, narrow = Math.min(1, innerWidth / innerHeight);
+		if (about.globe) return radiusOf(about) * BALL_SPARE / Math.tan(LENS) / narrow;
+		const most = about.half ? Math.max(about.half[1], about.half[0] * innerHeight / innerWidth) : about.radius / narrow;
+		return Math.min(FARTHEST, most * SPARE / Math.tan(LENS));
 	}
 
 	/** The nearest place of the open world. */
 	within(x, z) {
-		const { middle, radius } = this.#city.about, [dx, dz] = [x - middle[0], z - middle[1]];
+		const { middle, radius, half, globe } = this.#city.about, [dx, dz] = [x - middle[0], z - middle[1]];
+		if (half) {
+			const [wide, long] = half, inside = (value, most) => Math.min(most, Math.max(-most, value));
+			return [this.#isRound ? this.nearest(x, middle[0]) : middle[0] + inside(dx, wide),
+				middle[1] + inside(dz, globe === 'whole' ? long * POLE : long)];
+		}
 		const share = Math.min(1, radius / Math.hypot(dx, dz));
 		return share < 1 ? [middle[0] + dx * share, middle[1] + dz * share] : [x, z];
 	}
@@ -150,10 +164,39 @@ export class Camera {
 		if (this.ball) {
 			// A ball around the box, as the box is bent
 			const [a, b, c] = this.ball.bend(x + size / 2, y + height / 2, z + size / 2), wide = Math.hypot(size, size, height) / 2 * 1.1;
+			if (this.ball.hides(a, b, c, wide)) return false;
 			return edges.every(e => e[0] * a + e[1] * b + e[2] * c + e[3] > -wide * Math.hypot(e[0], e[1], e[2]));
 		}
 		return edges.every(e => e[0] * (e[0] > 0 ? x + size : x) + e[1] * (e[1] > 0 ? y + height : y)
 			+ e[2] * (e[2] > 0 ? z + size : z) + e[3] > 0);
+	}
+
+	/** Around a whole planet there is always a way on to the west and east. */
+	get #isRound() {
+		return Boolean(this.ball?.isWhole && this.ball.amount === 1);
+	}
+
+	/** The same x, but so many times around a whole planet that it is as near as can be to another one. */
+	nearest(x, to = this.x) {
+		const around = 2 * Math.PI * radiusOf(this.#city.about);
+		return this.#isRound ? x - Math.round((x - to) / around) * around : x;
+	}
+
+	/** Where a place is relative to the eye. Its height counts from the bottom of the world. */
+	from(x, y, z) {
+		const [a, b, c] = [x - this.eye[0], y - this.eye[1], z - this.eye[2]];
+		return this.ball ? this.ball.bend(a, b, c) : [a, b, c];
+	}
+
+	/**
+	 * Where a place is in the window: { left, top, depth, seen, far }. Behind the eye `depth` is below 0. `seen` goes from 1 to 0
+	 * where it disappears behind the edge of the ball, and `far` is how far away it is.
+	 */
+	toScreen(x, y, z, width = innerWidth, height = innerHeight) {
+		const m = this.matrix, place = this.from(x, y, z), [a, b, c] = place;
+		const along = axis => m[axis] * a + m[axis + 4] * b + m[axis + 8] * c + m[axis + 12], depth = along(3);
+		return { left: (along(0) / depth + 1) / 2 * width, top: (1 - along(1) / depth) / 2 * height, depth,
+			seen: this.ball ? this.ball.visibility(place) : 1, far: Math.hypot(a, b, c) };
 	}
 
 	/** The place on the ground under a point of the picture. Null in the sky. */
