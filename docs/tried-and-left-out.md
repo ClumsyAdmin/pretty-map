@@ -94,9 +94,20 @@ takes the average of two chances instead of weighing seven. It also gave back th
 
 With the same guesses, but gzip to write them down, files took 91 to 101 %.
 
-Why it was left out: a file gets 3 kB smaller on average. Worked out from that, one worker gains time only on lines slower than about
-12 Mbit/s, and four together on lines slower than about 50. Slower computers gain less. That is too close for a second packer in Java
-and JavaScript. What would change this: a much larger map, or reading that is twice as fast. WebAssembly was not tried.
+In WebAssembly the light one takes 1.6 ms, and the program for it is 2 kB. With that it was tried on the page itself, on an M4, with
+files of level 0 only. "All levels" stands for the most that could be won: levels 1 and 2 also came with 69 % of their bytes, but
+cost no time to read. Each number is the middle one of three, first Chrome, then Safari's engine:
+
+| Until the picture is complete | Now | The light one | All levels |
+| --- | --- | --- | --- |
+| Opening the map, 10 Mbit/s | 1990, 1972 ms | 1862, 1900 ms | 1750, 1781 ms |
+| Moving on three times, 10 Mbit/s | 2430, 2412 ms | 2084, 1876 ms | 1648, 1899 ms |
+| Opening the map, 100 Mbit/s | 507, 542 ms | 511, 607 ms | 531, 569 ms |
+| Moving on three times, 100 Mbit/s | 621, 585 ms | 614, 570 ms | 623, 574 ms |
+
+Why it was left out: only slow lines gain, and mostly while moving about. Slower computers gain less. That is too little for a second
+packer in Java and a program in WebAssembly that has to be kept in step with it. What would change this: a much larger map, or many
+visitors with slow lines.
 
 ## Leaving out buildings that others hide (December 2026)
 
