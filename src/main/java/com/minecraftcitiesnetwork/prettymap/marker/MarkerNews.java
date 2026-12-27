@@ -29,6 +29,9 @@ public final class MarkerNews implements Runnable {
     /** Above so many markers in one change it is quicker for pages to load everything anew, as that comes packed. */
     private static final int MOST_AT_ONCE = 1_000;
 
+    /** A layer that is hidden at first comes along all the same when it has no more markers than this. */
+    private static final int FEW = 100;
+
     /** A layer as pages know it, with its markers by world and id. */
     private static final class Known {
 
@@ -53,8 +56,10 @@ public final class MarkerNews implements Runnable {
 
         private long version;
         private LiveFeed feed;
-        /** Everything as pages load it, or null when it has to be written anew. */
+        /** What pages load at first, or null when it has to be written anew. */
         private byte[] all;
+        /** Single layers as pages load them, by their ids. Those that changed are missing. */
+        private final Map<String, byte[]> layers = new HashMap<>();
     }
 
     private final MarkerBook book;
@@ -80,20 +85,44 @@ public final class MarkerNews implements Runnable {
         feed.sendMarkers(newVersion(world.version), newVersion(world.version));
     }
 
-    /** Everything there is in a world, as packed JSON. */
+    /** All layers of a world, as packed JSON. Large ones that are hidden at first come without their markers. */
     public synchronized byte @NotNull [] all(@NotNull String worldId) throws IOException {
         World world = this.worlds.getOrDefault(worldId, new World());
         if (world.all == null) {
             Change everything = new Change();
             for (Known known : this.layers.values()) {
                 Map<String, Marker> markers = known.worlds.getOrDefault(worldId, Map.of());
+                boolean isLeftOut = !known.head.isShown() && markers.size() > FEW;
                 if (!markers.isEmpty()) {
-                    everything.layers.add(new Difference(known.head, markers, Set.of()));
+                    everything.layers.add(new Difference(known.head, isLeftOut ? Map.of() : markers, Set.of()));
                 }
             }
-            world.all = Pack.zip(json(0, world.version, everything).getBytes(StandardCharsets.UTF_8));
+            world.all = pack(worldId, world, everything);
         }
         return world.all;
+    }
+
+    /** One layer of a world with all its markers, as packed JSON. */
+    public synchronized byte @NotNull [] layer(@NotNull String worldId, @NotNull String layerId) throws IOException {
+        World world = this.worlds.getOrDefault(worldId, new World());
+        Known known = this.layers.get(layerId);
+        Change whole = new Change();
+        if (known == null || !known.worlds.containsKey(worldId)) {
+            // Not kept, or anybody could fill the memory with names
+            whole.goneLayers.add(layerId);
+            return pack(worldId, world, whole);
+        }
+        byte[] packed = world.layers.get(layerId);
+        if (packed == null) {
+            whole.layers.add(new Difference(known.head, known.worlds.get(worldId), Set.of()));
+            packed = pack(worldId, world, whole);
+            world.layers.put(layerId, packed);
+        }
+        return packed;
+    }
+
+    private byte @NotNull [] pack(@NotNull String worldId, @NotNull World world, @NotNull Change change) throws IOException {
+        return Pack.zip(json(worldId, 0, world.version, change).getBytes(StandardCharsets.UTF_8));
     }
 
     @Override
@@ -127,10 +156,12 @@ public final class MarkerNews implements Runnable {
             long before = world.version;
             world.version = Math.max(this.firstVersion, before + 1);
             world.all = null;
+            world.layers.keySet().removeAll(entry.getValue().goneLayers);
+            entry.getValue().layers.forEach(layer -> world.layers.remove(layer.head.id()));
             if (world.feed != null) {
                 int size = entry.getValue().layers.stream().mapToInt(layer -> layer.put.size()).sum();
                 world.feed.sendMarkers(newVersion(world.version), size > MOST_AT_ONCE ? newVersion(world.version)
-                        : json(before, world.version, entry.getValue()));
+                        : json(entry.getKey(), before, world.version, entry.getValue()));
             }
         }
     }
@@ -182,7 +213,7 @@ public final class MarkerNews implements Runnable {
         return "{\"to\":" + version + "}";
     }
 
-    private static @NotNull String json(long from, long to, @NotNull Change change) throws IOException {
+    private @NotNull String json(@NotNull String worldId, long from, long to, @NotNull Change change) throws IOException {
         StringWriter text = new StringWriter();
         try (JsonWriter json = new JsonWriter(text)) {
             json.beginObject().name("from").value(from).name("to").value(to);
@@ -194,6 +225,7 @@ public final class MarkerNews implements Runnable {
             for (Difference layer : change.layers) {
                 json.beginObject().name("id").value(layer.head.id()).name("name").value(layer.head.name());
                 json.name("order").value(layer.head.order()).name("shown").value(layer.head.isShown());
+                json.name("count").value(this.layers.get(layer.head.id()).worlds.getOrDefault(worldId, Map.of()).size());
                 json.name("gone").beginArray();
                 for (String id : layer.gone) {
                     json.value(id);

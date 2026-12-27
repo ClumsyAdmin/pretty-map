@@ -56,3 +56,22 @@ Still open:
 - Each small file wastes part of a block of 4 kB on disk, about 6 MB for this city. Larger files would mean that pages load more
   than they show.
 - A packer that searches longer, like zopfli, was not tried, nor was a library in pure Java looked for.
+
+## Leaving out buildings that others hide (December 2026)
+
+A graphics chip can be asked whether anything of a piece is seen (`ANY_SAMPLES_PASSED_CONSERVATIVE`). Measured in Chrome at 3200 x 1800
+with the most detail, in a city with 1.2 to 2.9 million faces in the picture. "Best" leaves out every call that shows nothing, as if
+that were known beforehand and for free:
+
+| View | Faces nobody sees | Now | Best | With the questions alone |
+| --- | --- | --- | --- | --- |
+| Down in a street, 120 blocks away | 49 % | 14.5 ms | 10.5 ms | 17.6 ms |
+| Along the roofs, 400 blocks away | 24 % | 13.7 ms | 12.6 ms | 16.6 ms |
+| From above at an angle, 400 blocks away | 8 % | 14.2 ms | 13.4 ms | 17.6 ms |
+| The city, 1500 blocks away | 7 % | 10.1 ms | 10.9 ms | 14.1 ms |
+
+Why it was left out: asking about every piece costs more than knowing the answers saves. The answers also come frames later, so
+buildings would be missing for a moment whenever somebody turns. Asking about a few pieces in each frame costs less, but makes them
+appear later still.
+
+What would change this: WebGPU, where the chip can decide by itself what it draws.

@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -43,7 +44,8 @@ class MapServerTest {
         Files.writeString(this.folder.resolve("map/worlds/the_end/0/1_1.gz"), "end");
         Files.writeString(this.folder.resolve("map/worlds/the_end/chunks.gz"), "private");
         Files.writeString(this.folder.resolve("secret.gz"), "private");
-        this.server = new MapServer(this::read, () -> "{}", () -> "{\"about\":\"</script>\"}",
+        this.server = new MapServer(this::read, () -> "{}", () -> new MapServer.Known("{\"about\":\"</script>\"}",
+                        Map.of("data/list.gz", new byte[] {1, 2, 3})),
                 world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, new NoExtras(),
                 Logger.getLogger("test"));
         this.server.moveTo(new WebAddress("127.0.0.1", 0, null));
@@ -68,8 +70,8 @@ class MapServerTest {
     private static final class NoExtras implements MapServer.Extras {
 
         @Override
-        public byte @NotNull [] markers(@NotNull String worldId) {
-            return worldId.getBytes(StandardCharsets.UTF_8);
+        public byte @NotNull [] markers(@NotNull String worldId, @Nullable String layerId) {
+            return (layerId == null ? worldId : worldId + " " + layerId).getBytes(StandardCharsets.UTF_8);
         }
 
         @Override
@@ -157,6 +159,8 @@ class MapServerTest {
     @Test
     void markersAndIconsAreThere() throws IOException, InterruptedException {
         Assertions.assertEquals("the_end", get("/markers.json?world=the_end").body());
+        Assertions.assertEquals("the_end my shop:a&b", get("/markers.json?world=the_end&layer=my%20shop%3Aa%26b").body());
+        Assertions.assertEquals("", get("/markers.json?world=the_end&other=a").body());
         Assertions.assertEquals("image/png", get("/icons/shop.png").headers().firstValue("Content-Type").orElse(""));
         Assertions.assertEquals(404, get("/icons/other.png").statusCode());
     }

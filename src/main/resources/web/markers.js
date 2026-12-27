@@ -90,6 +90,7 @@ function make(layer) {
 function showLayers() {
 	refreshCard();
 	shownLayers = [...book.layers.values()].filter(isShown).sort((a, b) => a.order - b.order);
+	for (const { id, isHere } of shownLayers) if (!isHere) book.bring(id);
 	forget(GUEST);
 	if (guest && !shownLayers.some(({ id }) => id === card.layer)) {
 		const layer = { id: GUEST, markers: new Map([[guest.id, guest]]) };

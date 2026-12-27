@@ -78,16 +78,30 @@ function rowFor({ name, kind, decorate, choose }) {
 	return row;
 }
 
+const isAllHere = () => [...book.layers.values()].every(({ isHere }) => isHere);
+
+/** Sends for the markers of all layers, also of those that are switched off: whoever searches wants to find them. */
+async function bringAll() {
+	if (isAllHere()) return;
+	await Promise.all([...book.layers.keys()].map(book.bring));
+	if (!part.hidden) look();
+}
+
 function look() {
 	const text = fold(field.value.trim()), found = text ? find(text) : [];
 	list.replaceChildren(...found.map(rowFor));
 	list.scrollTop = 0;
-	nothing.hidden = found.length > 0;
+	nothing.hidden = found.length > 0 || !isAllHere();
 	if (text) panel.open(part);
 	else if (!part.hidden) panel.close();
 }
 
-field.oninput = look;
+field.oninput = () => {
+	look();
+	if (field.value) bringAll();
+};
+// By the time something is typed they are mostly here
+field.onfocus = bringAll;
 // A search that was left for something else is still there, and typing replaces it
 field.onclick = () => {
 	if (!part.hidden) return;
@@ -104,8 +118,13 @@ field.onkeydown = event => {
 	if (event.key !== 'Enter') return;
 	// Or the same key would also press the button that has the focus afterwards
 	event.preventDefault();
-	look();
-	list.querySelector('button')?.click();
+	const text = field.value;
+	const choose = () => {
+		look();
+		list.querySelector('button')?.click();
+	};
+	if (isAllHere() || findCoordinates(text.trim()).length) choose();
+	else bringAll().then(() => field.value === text && choose());
 };
 // This script comes last. The buttons come together, so that none of them moves
 document.querySelector('#panel').hidden = false;

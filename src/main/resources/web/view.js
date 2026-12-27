@@ -150,6 +150,11 @@ async function sendShapes() {
 	pieces.showShapes(shapes);
 }
 
+function loadShapes() {
+	city.loadShapes();
+	sendShapes().catch(error => console.warn(error));
+}
+
 /** A worker has read the shapes. */
 async function showTable({ table, tints, isOther }) {
 	const [, pictures] = await city.shapes;
@@ -188,7 +193,7 @@ async function take({ shapes, props, files, version, tops }, id) {
 	touch();
 }
 
-let last = 0, scriptMs = 0, hasLookedAhead = false;
+let last = 0, scriptMs = 0, hasLookedAhead = false, mayLoadShapes = false;
 
 function frame(now) {
 	if (app) wake();
@@ -220,6 +225,7 @@ function draw(dt, now) {
 	const items = fader.blend(chosen, dt, pieces.frame);
 	pieces.refresh(items);
 	pieces.ask();
+	if (mayLoadShapes && chooser.isNearBlocks && !city.shapes) loadShapes();
 	hasLookedAhead = false;
 	if (pieces.frame % LOOK_AHEAD_EVERY === 0) lookAhead();
 	film.begin();
@@ -297,11 +303,11 @@ window.view = {
 	get matrix() { return camera.matrix; },
 	set sharp(value) { sharpness.fix(value); },
 };
-// A map without any pieces must not wait for ever
+// The first picture comes before the shapes. A map without any pieces must not wait for ever
 Promise.race([pieces.hasBegun, new Promise(done => setTimeout(done, 1000))]).then(() => {
-	city.loadShapes();
-	return sendShapes();
-}).catch(error => console.warn(error));
+	mayLoadShapes = true;
+	touch();
+});
 open();
 if (!app) {
 	addEventListener('hashchange', () => {

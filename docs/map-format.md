@@ -219,14 +219,16 @@ eighth bit says that more follow.
 
 ## Markers
 
-These are not files: the plugin answers from memory. `markers.json?world=<name>` gives all markers of a world, packed
-with gzip. Pages then follow the event `markers` of `live?world=<name>`:
+These are not files: the plugin answers from memory. `markers.json?world=<name>` gives all layers of a world, packed
+with gzip. Of layers that are hidden at first and have more than 100 markers it only says how many there are.
+`markers.json?world=<name>&layer=<id>` gives one layer with all its markers. Pages then follow the event `markers` of `live?world=<name>`:
 
 - `{"to":7}`: there is something new. A page that does not have version 7 loads everything again.
 - `{"from":6,"to":7,"goneLayers":[...],"layers":[...]}`: only the difference. A page that does not have version 6 loads
   everything again.
 
-`markers.json` has the second form, with `from` 0. A layer has `id`, `name`, `order`, `shown`, the ids of markers that
+`markers.json` has the second form, with `from` 0. A layer has `id`, `name`, `order`, `shown`, `count` (how many markers it
+has now, also those that are not in the answer), the ids of markers that
 are `gone`, and those to `put` in. A marker has an `id` and one of these:
 
 - `point`: x, y, z
