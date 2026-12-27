@@ -86,7 +86,7 @@ public final class LiveFeed {
         }
     }
 
-    private static @NotNull String message(@NotNull String kind, @NotNull String json) {
+    static @NotNull String message(@NotNull String kind, @NotNull String json) {
         return "event: " + kind + "\ndata: " + json + "\n\n";
     }
 

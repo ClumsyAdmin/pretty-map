@@ -51,6 +51,11 @@ final class PageFiles {
         }
     }
 
+    /** Another one whenever any script is another one. */
+    @NotNull String version() {
+        return this.version;
+    }
+
     /** index.html with this in it. */
     @NotNull PageFile start(@NotNull String known) throws IOException {
         Start now = this.last;

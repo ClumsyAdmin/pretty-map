@@ -6,7 +6,7 @@ import { Controls } from './controls.js';
 import { Fader } from './fade.js';
 import { Film } from './film.js';
 import { follow } from './follow.js';
-import { openGraphics, reopenWhenLost } from './graphics.js';
+import { openGraphics, reopenWhenLost, whenSeen } from './graphics.js';
 import { listen } from './news.js';
 import { Painter, startPainter } from './painter.js';
 import { Pieces } from './pieces.js';
@@ -26,9 +26,10 @@ const measuring = { density: 2 };
 const LOOK_AHEAD_EVERY = 8;
 
 let hasDrawn = false;
-reopenWhenLost(canvas, () => {
+const rememberPlace = () => {
 	if (hasDrawn) sessionStorage.back = JSON.stringify(Object.fromEntries(PLACE.map(key => [key, camera[key]])));
-});
+};
+reopenWhenLost(canvas, rememberPlace);
 
 const programs = startPainter(gl);
 const city = await City.load();
@@ -102,7 +103,18 @@ async function enter(id, place) {
 function open() {
 	markWorld(city.about.id);
 	document.body.style.background = `rgb(${LOOKS[city.about.kind].sky.map(value => Math.round(value * 255))})`;
-	stopListening = listen(city, renew);
+	stopListening = listen(city, renew, openNewPage);
+}
+
+/** The scripts of this page are from before an update, and may not understand the files of today. */
+function openNewPage(version) {
+	// Only once, in case something in between still hands out the old page
+	if (sessionStorage.page === version) return;
+	whenSeen(() => {
+		sessionStorage.page = version;
+		rememberPlace();
+		location.reload();
+	});
 }
 
 /** The place from before the graphics were lost. */

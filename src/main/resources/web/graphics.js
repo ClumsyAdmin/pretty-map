@@ -24,20 +24,22 @@ export function openGraphics(canvas) {
 	return gl;
 }
 
+/** Does something as soon as somebody looks at the page. */
+export function whenSeen(action) {
+	if (!document.hidden) action();
+	else document.addEventListener('visibilitychange', () => whenSeen(action), { once: true });
+}
+
 /** Opens the page again when the chip is taken away (sleep, too many pages). `remember` keeps the place. */
 export function reopenWhenLost(canvas, remember) {
 	canvas.addEventListener('webglcontextlost', () => {
 		const now = Date.now();
 		const times = JSON.parse(sessionStorage.lost || '[]').filter(time => now - time < MINUTE);
 		remember();
-		const reopen = () => {
-			if (document.hidden) return;
-			document.removeEventListener('visibilitychange', reopen);
+		setTimeout(() => whenSeen(() => {
 			sessionStorage.lost = JSON.stringify([...times, Date.now()]);
 			location.reload();
-		};
-		document.addEventListener('visibilitychange', reopen);
-		setTimeout(reopen, times.length < TRIES ? 500 : MINUTE);
+		}), times.length < TRIES ? 500 : MINUTE);
 	});
 }
 

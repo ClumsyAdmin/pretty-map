@@ -4,14 +4,17 @@ import { wake } from './redraw.js';
 import { roster } from './roster.js';
 
 const LATER = 5000;
+/** The folder that this script came from, which is another one after each update of the plugin. */
+const OWN_PAGE = import.meta.url.match(/\/page\/([0-9a-f]+)\//)?.[1];
 
-/** Returns a function that stops listening. */
-export function listen(city, onChange) {
+/** Returns a function that stops listening. `onUpdate` is told when the plugin is another one than this page came from. */
+export function listen(city, onChange, onUpdate) {
 	const markers = followMarkers(city.about.id);
 	let news, waiting, wasLost = false;
 
 	function connect() {
 		news = new EventSource(`live?world=${city.about.id}`);
+		news.addEventListener('page', event => OWN_PAGE && event.data !== OWN_PAGE && onUpdate(event.data));
 		news.addEventListener('change', event => onChange(JSON.parse(event.data)));
 		news.addEventListener('players', event => roster.replace(JSON.parse(event.data)));
 		news.addEventListener('moved', event => roster.move(JSON.parse(event.data)));

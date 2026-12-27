@@ -256,7 +256,8 @@ public final class MapServer implements AutoCloseable {
 
     private void tell(@NotNull Exchange exchange, @NotNull LiveFeed feed, @NotNull BlockingQueue<String> news) {
         try {
-            String next = "retry: 5000\n\n";
+            // A page from before an update may not be able to read the files of the map any more
+            String next = "retry: 5000\n\n" + LiveFeed.message("page", this.pageFiles.version());
             while (next == null || !next.equals(LiveFeed.END)) {
                 // A beat now and then shows whether the page is still there
                 byte[] text = (next == null ? ":\n\n" : next).getBytes(StandardCharsets.UTF_8);

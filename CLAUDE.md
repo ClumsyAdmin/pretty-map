@@ -49,7 +49,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   heights, and the shapes of blocks wait until a worker has begun. Nothing large may be asked for before that.
 - `heights.js` knows exact heights only of some places. `at` gives null and sends for them when they are not here, `atLeast`
   something lower, and `when` waits for all that a marker needs. Never ask for all heights: large worlds have 134 MB.
-- The page never gives up: whatever does not come is asked for again.
+- The page never gives up: whatever does not come is asked for again. After an update of the plugin, open pages load anew
+  (`openNewPage`), so the scripts only have to read what this version writes and what lies on disk from before.
 - `PieceStore` packs quickly at first, and `tidy` makes files small while there is nothing to draw: `Dense` writes the pieces
   of level 0 to 2 in fewer bytes, and `Cuts` finds where gzip should use other codes. What they show and the version stay.
   Everything else, such as `Difference`, knows only plain pieces, and `Dense.widen` and `widen` in `web/runs.js` must give back

@@ -223,6 +223,11 @@ class MapServerTest {
             Assertions.assertEquals("retry: 5000", lines.readLine());
             this.feed.sendChange(() -> "{\"a\":1}", 7);
             Assertions.assertEquals("", lines.readLine());
+            // Which scripts there are, so that a page from before an update opens again
+            Assertions.assertEquals("event: page", lines.readLine());
+            String scripts = lines.readLine().substring("data: ".length());
+            Assertions.assertTrue(get("/").body().contains("page/" + scripts + "/"), scripts);
+            Assertions.assertEquals("", lines.readLine());
             // Who is there comes first, also when that is nobody
             Assertions.assertEquals("event: players", lines.readLine());
             Assertions.assertEquals("data: []", lines.readLine());
