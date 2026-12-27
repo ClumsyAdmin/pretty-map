@@ -68,9 +68,20 @@ if (!window.GestureEvent) {
 		fetch(url).catch(() => null);
 	}
 }
-// Without all of its scripts the page stays empty, so it is opened again when one did not come
-const openAgain = () => setTimeout(() => location.reload(), 5000);
-addEventListener('error', ({ target }) => target.tagName === 'SCRIPT' && openAgain(), true);
+// Without all of its scripts the page stays empty, so it is opened again when one did not come. If that did not help, or
+// nobody knows whether it did, it waits longer
+const openAgain = () => {
+	let wait = 60_000;
+	try {
+		if (Date.now() - (sessionStorage.getItem('again') ?? 0) > 2 * wait) wait = 5000;
+		sessionStorage.setItem('again', Date.now());
+	} catch {
+		// Some browsers forbid it
+	}
+	setTimeout(() => location.reload(), wait);
+};
+// Only our own scripts have this mark. Cloudflare adds one that counts visitors, and many browsers block that
+addEventListener('error', ({ target }) => target.matches?.('script[data-cfasync]') && openAgain(), true);
 // An error with a message is one in the script itself
 for (const worker of workers) worker.addEventListener('error', ({ message }) => message || openAgain());
 </script>
