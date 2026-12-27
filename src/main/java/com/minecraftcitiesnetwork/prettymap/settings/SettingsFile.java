@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -35,15 +36,26 @@ public record SettingsFile(@NotNull Path folder, @NotNull String name,
         return read(settings -> { });
     }
 
-    /** @param older turns what an older version wrote into what this one reads. The file itself stays as it is */
-    @NotNull ConfigurationNode read(@NotNull Repair older) throws IOException {
-        byte[] bytes;
+    /** Writes the first file with these changes to the one that came with this version. Does nothing when there is one. */
+    void writeFirst(@NotNull UnaryOperator<String> change) throws IOException {
+        Path live = this.folder.resolve(this.name);
+        if (Files.notExists(live)) {
+            write(live, change.apply(new String(readBundled(), StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private byte @NotNull [] readBundled() throws IOException {
         try (InputStream in = this.bundled.get()) {
             if (in == null) {
                 throw new IOException("There is no " + this.name + " in the jar");
             }
-            bytes = in.readAllBytes();
+            return in.readAllBytes();
         }
+    }
+
+    /** @param older turns what an older version wrote into what this one reads. The file itself stays as it is */
+    @NotNull ConfigurationNode read(@NotNull Repair older) throws IOException {
+        byte[] bytes = readBundled();
         Path live = this.folder.resolve(this.name);
         write(this.folder.resolve("defaults").resolve(this.name), bytes);
         if (Files.notExists(live)) {

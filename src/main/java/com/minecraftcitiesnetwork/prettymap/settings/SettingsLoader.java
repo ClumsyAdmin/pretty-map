@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
 import org.jetbrains.annotations.NotNull;
 import org.spongepowered.configurate.ConfigurationNode;
 
@@ -17,10 +18,21 @@ public final class SettingsLoader {
     /** Until version 0.1 there was one world, and these stood on their own. */
     private static final List<String> SINGLE_WORLD = List.of("world", "middle-x", "middle-z", "radius");
 
+    /** The world that stands in the file of the plugin. */
+    private static final String FIRST_WORLD =
+            "  - world: world\n    title: Overworld\n    middle-x: 0\n    middle-z: 0\n    radius: 3000\n";
+
     private final SettingsFile file;
 
     public SettingsLoader(@NotNull Path folder, @NotNull Logger logger) {
         this.file = new SettingsFile(folder, FILE, () -> SettingsLoader.class.getResourceAsStream("/" + FILE), logger);
+    }
+
+    /** Begins with this world when there is no file yet, so that a new map shows something without any change to it. */
+    public void writeFirst(@NotNull String world, int middleX, int middleZ, int radius) throws IOException {
+        this.file.writeFirst(text -> text.replaceFirst(FIRST_WORLD, Matcher.quoteReplacement("  - world: '"
+                + world.replace("'", "''") + "'\n    title: Overworld\n    middle-x: " + middleX + "\n    middle-z: " + middleZ
+                + "\n    radius: " + radius + "\n")));
     }
 
     public @NotNull PrettyMapSettings load() throws IOException {

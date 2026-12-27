@@ -22,6 +22,14 @@ public record WebAddress(@NotNull String host, int port, @Nullable Certificate c
     public record Certificate(@NotNull Path chain, @NotNull Path key) {
     }
 
+    /** Tells the owner of the server what to type into a browser. */
+    public @NotNull String toOpen() {
+        boolean isEverywhere = this.host.equals("0.0.0.0");
+        String here = (this.certificate == null ? "http" : "https") + "://" + (isEverywhere ? "localhost" : this.host) + ":" + this.port + "/";
+        return "The map is open at " + here + (isEverywhere ? " on this computer. From elsewhere, use the address of your server"
+                + " instead of localhost. Its firewall or your host has to let port " + this.port + " through." : "");
+    }
+
     @Override
     public @NotNull String toString() {
         return (this.certificate == null ? "http" : "https") + " on " + this.host + ", port " + this.port;

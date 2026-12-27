@@ -122,4 +122,5 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - Release: set the version in `gradle.properties` without `-SNAPSHOT`, commit, push, and wait for `Build` on GitHub. Then publish a
   GitHub release with the bare version as its tag, and the plugin and all modules attached. `Deploy Maven` publishes the API.
   Afterwards open the next `-SNAPSHOT`. A new library in the jar needs its licence in `META-INF/licenses`.
+- `README.md` is for somebody who has never seen the map: pictures, install, comparison. Details go into `docs/`.
 - Never commit textures, models or worlds.

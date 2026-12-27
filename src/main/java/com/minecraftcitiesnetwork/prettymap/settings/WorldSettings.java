@@ -26,8 +26,8 @@ public record WorldSettings(
         @Setting("start") @Nullable StartSettings start
 ) {
 
-    private static final int DEFAULT_RADIUS = 3000;
-    private static final int LARGEST_RADIUS = 40_000;
+    public static final int DEFAULT_RADIUS = 3000;
+    public static final int LARGEST_RADIUS = 40_000;
     private static final Set<String> GLOBES = Set.of("part", "whole");
 
     public WorldSettings {
