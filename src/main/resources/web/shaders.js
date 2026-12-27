@@ -17,8 +17,10 @@ vec3 bend(vec3 place) {
 	if (isWhole == 1.) {
 		up = vec3(sin(angle.x) * cos(angle.y), cos(angle.x) * cos(angle.y), sin(angle.y));
 	} else {
-		float far = length(angle);
-		up = vec3(far > 0. ? angle * sin(far) / far : vec2(0), cos(far)).xzy;
+		// sin(far) / far and cos(far) without a root: the land reaches less than one radian from the pole, and this is exact there
+		float far = dot(angle, angle);
+		float share = 1. - far / 6. * (1. - far / 20. * (1. - far / 42. * (1. - far / 72.)));
+		up = vec3(angle * share, 1. - far / 2. * (1. - far / 12. * (1. - far / 30. * (1. - far / 56. * (1. - far / 90.))))).xzy;
 	}
 	return centre + roll * up * (1. / curve + from.y);
 }

@@ -77,16 +77,24 @@ export class Ball {
 
 	/** Where a place of the flat map is. Both are relative to the eye. */
 	bend(x, y, z) {
-		const { pole, roll, centre, curve } = this, east = x - pole[0], south = z - pole[2], high = this.radius + y - pole[1];
+		// Hundreds of times in each picture, so without lists in between
+		const { pole, roll, centre, curve } = this, east = (x - pole[0]) * curve, south = (z - pole[2]) * curve;
+		const high = this.radius + y - pole[1];
 		let a, b, c;
 		if (this.isWhole) {
-			const along = Math.cos(south * curve);
-			[a, b, c] = [Math.sin(east * curve) * along, Math.cos(east * curve) * along, Math.sin(south * curve)];
+			const along = Math.cos(south);
+			a = Math.sin(east) * along;
+			b = Math.cos(east) * along;
+			c = Math.sin(south);
 		} else {
-			const far = Math.hypot(east, south), share = far ? Math.sin(far * curve) / far : 0;
-			[a, b, c] = [east * share, Math.cos(far * curve), south * share];
+			const far = Math.sqrt(east * east + south * south), share = far ? Math.sin(far) / far : 1;
+			a = east * share;
+			b = Math.cos(far);
+			c = south * share;
 		}
-		return [0, 1, 2].map(i => centre[i] + (roll[i] * a + roll[3 + i] * b + roll[6 + i] * c) * high);
+		return [centre[0] + (roll[0] * a + roll[3] * b + roll[6] * c) * high,
+			centre[1] + (roll[1] * a + roll[4] * b + roll[7] * c) * high,
+			centre[2] + (roll[2] * a + roll[5] * b + roll[8] * c) * high];
 	}
 
 	/** Which x and z a ray from the eye meets, relative to the eye on the flat map. Null when it passes by. */
@@ -117,11 +125,31 @@ export class Ball {
 		return away > sight + Math.asin(Math.min(1, around / (far || 1)));
 	}
 
+	/**
+	 * Which sides of the blocks in a box may be seen from the eye: west, east, below, above, north and south, as in painter.js.
+	 * On the ball that is another one at each place, so a side is left out only when it faces away from the eye all over the box.
+	 */
+	sidesOf(x, y, z, size, height) {
+		const half = size / 2, low = y + height / 2, at = this.bend(x + half, low, z + half), [a, b, c] = at;
+		// How far directions in the box and those towards it are from the ones in its middle, at most
+		const least = -(size * this.curve * .75 + Math.hypot(size, size, height) / 2 / Math.hypot(a, b, c) + .01);
+		const up = at.map((v, i) => v - this.centre[i]);
+		const east = minus(this.bend(x + size, low, z + half), at), south = minus(this.bend(x + half, low, z + size), at);
+		const toEast = along(cross(up, south), at), toUp = along(up, at), toSouth = along(cross(east, up), at);
+		return [toEast > least, -toEast > least, toUp > least, -toUp > least, toSouth > least, -toSouth > least];
+	}
+
 	#facing(x, y, z) {
 		const [a, b, c] = [x - this.centre[0], y - this.centre[1], z - this.centre[2]];
 		return -(a * x + b * y + c * z) / Math.hypot(a, b, c) / Math.hypot(x, y, z);
 	}
 }
+
+const minus = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** How much two directions are the same: from 1 to -1. */
+const along = (a, b) => dot(a, b) / Math.sqrt(dot(a, a) * dot(b, b) || 1);
 
 /** Turns the ball so that a place is on top, column by column. The land lies around the point that was on top before. */
 function rolled(x, z, curve) {

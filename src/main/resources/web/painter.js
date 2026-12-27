@@ -253,7 +253,9 @@ export class Painter {
 	#drawSides(piece, count, sides, at, camera) {
 		const { eye, ball } = camera, gl = this.#gl, width = widthOf(piece.level), cell = width / 64;
 		const x = camera.westOf(piece.x * width, width), z = piece.z * width - eye[2], bottom = piece.lowest * cell - eye[1];
-		const canBeSeen = [x + width > 0, x < 0, bottom + piece.height * cell > 0, bottom < 0, z + width > 0, z < 0, true];
+		const canBeSeen = ball ? ball.sidesOf(x, bottom, z, width, piece.height * cell)
+			: [x + width > 0, x < 0, bottom + piece.height * cell > 0, bottom < 0, z + width > 0, z < 0];
+		canBeSeen[6] = true;
 		gl.uniform3f(at.at, x, -eye[1], z);
 		gl.bindTexture(gl.TEXTURE_2D, piece.solid.texture);
 		let from = 0, faces = 0, next = 0;
@@ -263,7 +265,7 @@ export class Painter {
 			faces = 0;
 		};
 		for (let i = 0; i < count; i++) {
-			if (ball || canBeSeen[i % sides]) {
+			if (canBeSeen[i % sides]) {
 				if (!faces) from = next;
 				faces += piece.parts[i];
 			} else {
