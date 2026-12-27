@@ -6,13 +6,13 @@ A fast 3D web map of your Minecraft world, for Paper
 
 **[Open the live demo](https://map.democracycraft.net)** · [Download](https://github.com/MCCitiesNetwork/pretty-map/releases) · [Compare](#compared-with-other-maps)
 
-<img src="docs/images/city.jpg" alt="A city on PrettyMap, seen at an angle, with train lines and places" width="100%">
+<a href="https://map.democracycraft.net"><img src="docs/images/flight.avif" alt="A flight from the whole map down into the streets of a city" width="100%"></a>
 
 </div>
 
-| 3D | In the streets | Flat |
+| In the streets | Flat | With markers |
 | --- | --- | --- |
-| <img src="docs/images/3d.jpg" alt="The skyline of the city in 3D"> | <img src="docs/images/street.jpg" alt="Buildings and train tracks from close by"> | <img src="docs/images/flat.jpg" alt="The same city from straight above"> |
+| <img src="docs/images/street.jpg" alt="Buildings and train tracks from close by"> | <img src="docs/images/flat.jpg" alt="The same city from straight above"> | <img src="docs/images/markers.jpg" alt="Train lines, stations and places on the map"> |
 
 - **Quick to draw:** a city 6 km across in about a minute, in 52 MB on disk.
 - **Always up to date:** a new block shows in less than a second, on pages that are open too.
