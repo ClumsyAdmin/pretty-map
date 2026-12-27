@@ -22,7 +22,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.minecraftcitiesnetwork:prettymap-api:0.1.2")
+    compileOnly("com.minecraftcitiesnetwork:prettymap-api:0.1.3")
 }
 ```
 
