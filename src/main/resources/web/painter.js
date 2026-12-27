@@ -2,16 +2,19 @@
 import { drawFaces, FACES_UNIT, loadTextures, makeCorners, SKIN_UNIT, startPrograms } from './graphics.js';
 import { BLOCKS, LAST_CELLS, PROPS, widthOf } from './levels.js';
 import { touch } from './redraw.js';
-import { BLOCKS as BLOCK_SHADERS, CELLS, COLUMNS, SEA } from './shaders.js';
+import { BALL, BLOCKS as BLOCK_SHADERS, CELLS, COLUMNS, SEA } from './shaders.js';
+import { isGlobeOn } from './globe.js';
 import { LOOKS } from './worlds.js';
 
 /** Rooms and small parts are left out beyond these distances, in blocks. */
 const ROOMS_UNTIL = 150, SMALL_UNTIL = 220;
 
 const TRY_AGAIN = 5000;
+/** Around the ball, when the world is one. */
+const SPACE = [.035, .06, .12];
 
 /** Long before the first picture: these take the graphics chip a while. */
-export const startPainter = gl => startPrograms(gl, BLOCK_SHADERS, CELLS, COLUMNS, SEA);
+export const startPainter = gl => startPrograms(gl, BLOCK_SHADERS, CELLS, COLUMNS, SEA, ...isGlobeOn ? [BALL] : []);
 
 export class Painter {
 	#gl;
@@ -20,6 +23,7 @@ export class Painter {
 	#cells;
 	#columns;
 	#sea;
+	#ball;
 	#corners;
 	#textures = [];
 	#tints;
@@ -35,7 +39,7 @@ export class Painter {
 	constructor(gl, city, programs) {
 		this.#gl = gl;
 		this.#city = city;
-		[this.#blocks, this.#cells, this.#columns, this.#sea] = programs();
+		[this.#blocks, this.#cells, this.#columns, this.#sea, this.#ball] = programs();
 		this.#corners = makeCorners(gl);
 	}
 
@@ -70,7 +74,8 @@ export class Painter {
 		if (this.only !== 'near') this.#drawCells(seen, camera);
 		if (this.only !== 'far') this.#drawProps(blocks, camera);
 		this.#drawColumns(seen, camera);
-		if (this.#city.about.kind === 'land') this.#drawSea(camera);
+		if (camera.ball) this.#drawBall(camera);
+		else if (this.#city.about.kind === 'land') this.#drawSea(camera);
 		this.#drawClear(blocks.reverse(), camera);
 		return blocks.length;
 	}
@@ -97,6 +102,12 @@ export class Painter {
 		const { width, height } = gl.canvas, lens = 1 / camera.zoom;
 		gl.uniform4f(at.lookAt, 2 / height * lens, 2 / height * lens, -width / height * lens, -lens);
 		if (at.faces) gl.uniform1i(at.faces, FACES_UNIT);
+		if (at.curve) gl.uniform1f(at.curve, camera.ball?.curve ?? 0);
+		if (camera.ball) {
+			gl.uniform3fv(at.centre, camera.ball.centre);
+			if (at.pole) gl.uniform3fv(at.pole, camera.ball.pole);
+			if (at.roll) gl.uniformMatrix3fv(at.roll, false, camera.ball.roll);
+		}
 		return at;
 	}
 
@@ -190,6 +201,13 @@ export class Painter {
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 	}
 
+	#drawBall(camera) {
+		const gl = this.#gl, at = this.#use(this.#ball, camera), { amount } = camera.ball;
+		gl.uniformMatrix3fv(at.turn, false, [...camera.right, ...camera.up, ...camera.back]);
+		gl.uniform3fv(at.space, this.#look.sky.map((value, i) => value + (SPACE[i] - value) * amount));
+		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+	}
+
 	/** Glass and water, from far to near. */
 	#drawClear(items, camera) {
 		if (!this.#tints) return;
@@ -216,7 +234,7 @@ export class Painter {
 	}
 
 	/** Leaves out the sides that face away from the eye, and draws the rest in as few calls as possible. */
-	#drawSides(piece, count, sides, at, { eye }) {
+	#drawSides(piece, count, sides, at, { eye, ball }) {
 		const gl = this.#gl, width = widthOf(piece.level), cell = width / 64;
 		const x = piece.x * width - eye[0], z = piece.z * width - eye[2], bottom = piece.lowest * cell - eye[1];
 		const canBeSeen = [x + width > 0, x < 0, bottom + piece.height * cell > 0, bottom < 0, z + width > 0, z < 0, true];
@@ -229,7 +247,7 @@ export class Painter {
 			faces = 0;
 		};
 		for (let i = 0; i < count; i++) {
-			if (canBeSeen[i % sides]) {
+			if (ball || canBeSeen[i % sides]) {
 				if (!faces) from = next;
 				faces += piece.parts[i];
 			} else {

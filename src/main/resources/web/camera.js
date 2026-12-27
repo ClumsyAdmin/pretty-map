@@ -1,4 +1,5 @@
 // Looks at a place on the ground from a distance, and works out what that means for the picture.
+import { Ball, isGlobeOn } from './globe.js';
 import { BOTTOM, GROUND, ROOFS } from './heights.js';
 import { touch } from './redraw.js';
 
@@ -8,7 +9,7 @@ export const NEAREST = 12;
 /** Nobody comes farther away than this, and at least so far there is something to see. */
 const FARTHEST = 30000, HORIZON = 9000;
 /** All of a world fits into the window with this much room to spare. */
-const SPARE = 1.15;
+const SPARE = isGlobeOn ? 1.4 : 1.15;
 /** Half of what the lens takes in from top to bottom, in radians. */
 const LENS = .42;
 /** Below this many degrees the view turns more and more into a flat map. */
@@ -109,7 +110,7 @@ export class Camera {
 	aim(width, height) {
 		const degrees = this.shownPitch ?? this.p, pitch = radians(degrees), turn = radians(this.r);
 		// Seen from straight above, the camera goes far away and zooms in, so that towers do not lean
-		const angled = Math.min(1, degrees / FLAT_BELOW), away = Math.max(this.d * 12, 900);
+		const angled = Math.min(1, degrees / FLAT_BELOW), away = Math.max(this.d * (12 - 9 * (this.ball?.amount ?? 0)), 900);
 		this.reach = away + (this.d - away) * angled * angled * (3 - 2 * angled);
 		this.zoom = this.reach / this.d / Math.tan(LENS);
 		const near = Math.max(.4, this.d * .02, (this.reach - this.d) * .9 - 320);
@@ -124,6 +125,8 @@ export class Camera {
 		const eye = [this.x + back[0] * this.reach, this.y - BOTTOM + back[1] * this.reach, this.z + back[2] * this.reach];
 		eye[1] = Math.max(eye[1], this.#city.heights.atLeast(eye[0], eye[2], GROUND) - BOTTOM + 3);
 		this.eye = eye;
+		/** The world as a ball, or null while it is flat. */
+		this.ball = Ball.of(this, this.#city.about, this.#city.about.sea + 61, eye);
 
 		// Everything is drawn relative to the eye, so the matrix only turns and projects
 		const lens = [this.zoom * height / width, 0, 0, 0, 0, this.zoom, 0, 0,
@@ -144,6 +147,11 @@ export class Camera {
 
 	/** Whether any of a box may be in the picture. Its corner is relative to the eye. */
 	sees(x, y, z, size, height, edges = this.edges) {
+		if (this.ball) {
+			// A ball around the box, as the box is bent
+			const [a, b, c] = this.ball.bend(x + size / 2, y + height / 2, z + size / 2), wide = Math.hypot(size, size, height) / 2 * 1.1;
+			return edges.every(e => e[0] * a + e[1] * b + e[2] * c + e[3] > -wide * Math.hypot(e[0], e[1], e[2]));
+		}
 		return edges.every(e => e[0] * (e[0] > 0 ? x + size : x) + e[1] * (e[1] > 0 ? y + height : y)
 			+ e[2] * (e[2] > 0 ? z + size : z) + e[3] > 0);
 	}
@@ -152,6 +160,10 @@ export class Camera {
 	groundAt(px, py, width, height) {
 		const a = (px / width * 2 - 1) * width / height / this.zoom, b = (1 - py / height * 2) / this.zoom;
 		const ray = [0, 1, 2].map(i => this.right[i] * a + this.up[i] * b - this.back[i]);
+		if (this.ball) {
+			const at = this.ball.meet(ray, this.y - BOTTOM - this.#city.about.sea - 61);
+			return at && [this.eye[0] + at[0], this.eye[2] + at[1]];
+		}
 		if (ray[1] > -.05) return null;
 		const far = (this.y - BOTTOM - this.eye[1]) / ray[1];
 		return [this.eye[0] + ray[0] * far, this.eye[2] + ray[2] * far];

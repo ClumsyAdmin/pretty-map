@@ -6,6 +6,19 @@ precision highp float;
 precision highp int;
 uniform mat4 matrix;
 uniform vec3 at;   // the corner of the piece, relative to the eye
+// globe.js curves the world with these. All places are relative to the eye
+uniform float curve;   // 1 through the radius of the ball, or 0 while the world is flat
+uniform vec3 pole;     // the middle of the land, on the flat map
+uniform vec3 centre;   // of the ball
+uniform mat3 roll;
+
+vec3 bend(vec3 place) {
+	if (curve == 0.) return place;
+	vec3 from = place - pole;
+	float far = length(from.xz), angle = far * curve;
+	vec3 up = vec3(from.xz * (far > 0. ? sin(angle) / far : 0.), cos(angle)).xzy;
+	return centre + roll * up * (1. / curve + from.y);
+}
 `;
 
 // The faces of a piece lie in a texture, and four corners in a row belong to one face. That draws almost twice as fast
@@ -94,7 +107,7 @@ void main() {
 	vec2 k = corner * size;
 
 	vec3 block = vec3(face.x & 63u, face.x >> 12 & 511u, face.x >> 6 & 63u);
-	gl_Position = matrix * vec4(a.xyz + b.xyz * k.x + c.xyz * k.y + block + at, 1);
+	gl_Position = matrix * vec4(bend(a.xyz + b.xyz * k.x + c.xyz * k.y + block + at), 1);
 	gl_Position.z -= e.z * gl_Position.w * 3e-6;   // an overlay lies just before its block
 
 	vec2 start = vec2(a.w, b.w), along = vec2(c.w, d.x), up = d.yz;
@@ -170,7 +183,7 @@ void main() {
 
 	uvec3 from = uvec3(face.x & 63u, face.x >> 12 & 511u, face.x >> 6 & 63u);
 	inPiece = vec2(from.xz) + corner.xz - inward;
-	gl_Position = matrix * vec4((vec3(from) + corner) * cell + at, 1);
+	gl_Position = matrix * vec4(bend((vec3(from) + corner) * cell + at), 1);
 	open = float(face.x >> uint(24 + 2 * (gl_VertexID & 3)) & 3u) / 3.;
 	kind = face.y & 32767u | uint(side) << 15 | (face.y >> 26 & 7u) << 18 | (face.y >> 15 & 1u) << 21;
 }`,
@@ -212,7 +225,7 @@ void main() {
 	else corner = vec3(s.x * cell, down, cell);
 
 	goneHere = goneAt(vec2(face.x & 63u, face.x >> 6 & 63u));
-	gl_Position = goneHere == 1. ? vec4(0, 0, 2, 1) : matrix * vec4(top + corner + at, 1);
+	gl_Position = goneHere == 1. ? vec4(0, 0, 2, 1) : matrix * vec4(bend(top + corner + at), 1);
 	kind = face.y & 65535u | uint(side) << 16;
 }`,
 	fragment: FRAGMENT_START + FADE + `
@@ -246,5 +259,32 @@ in vec3 place;
 void main() {
 	if (distance(place.xz, middle) < land) discard;
 	result = vec4(fog(vec3(.145, .396, .439)), 1);
+}`,
+};
+
+/** The sea of the ball and the sky around it, for each pixel on its own, so that its edge is smooth. */
+export const BALL = {
+	vertex: `#version 300 es
+void main() {
+	gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1., 0, 1);
+}`,
+	fragment: FRAGMENT_START + `
+uniform mat4 matrix;
+uniform mat3 turn;    // from the picture into the world
+uniform vec3 centre;
+uniform float curve;
+uniform vec3 space;
+
+void main() {
+	vec3 ray = normalize(turn * vec3(gl_FragCoord.xy * lookAt.xy + lookAt.zw, -1));
+	float radius = 1. / curve, along = dot(ray, centre), past = length(centre - ray * along);
+	float edge = radius - past, covered = along > 0. ? clamp(edge / (along * lookAt.x) + .5, 0., 1.) : 0.;
+	vec3 sky = mix(space, vec3(.42, .66, .88), .42 * exp(min(edge, 0.) * curve * 40.) * step(0., along));
+	vec3 place = ray * (along - sqrt(max(0., edge * (radius + past))));
+	// Towards its edge the ball lies under more and more air
+	float air = pow(1. - clamp(dot(normalize(place - centre), -ray), 0., 1.), 4.);
+	result = vec4(mix(sky, mix(vec3(.145, .396, .439), vec3(.42, .66, .88), air * .45), covered), 1);
+	vec4 at = matrix * vec4(place, 1);
+	gl_FragDepth = covered > 0. ? clamp(at.z / at.w * .5 + .5, 0., 1.) : 1.;
 }`,
 };
