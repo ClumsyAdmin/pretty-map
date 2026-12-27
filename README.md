@@ -25,7 +25,7 @@ A fast 3D web map of your Minecraft world, for Paper
 You need Paper 26.2, 26.3 or 26.4.1, and Java 25.
 
 1. Download `prettymap-<version>-with-players.zip` from the [releases page](https://github.com/MCCitiesNetwork/pretty-map/releases), unpack it into `plugins/`, and start the server.
-2. Join as an operator and click `/prettymap accept` in the chat, or type it into the console. The map needs Minecraft's textures. They belong to Mojang, so your server downloads its own copy.
+2. Type `prettymap accept` into the console, or click it in the chat when you join as an operator or with the permission `prettymap.admin`. The map needs Minecraft's textures. They belong to Mojang, so your server downloads its own copy.
 3. Type `/map` and click the address. When it opens, one more click gives it to all your players. The map fills up from the middle outwards.
 
 **The address does not open?** The map is on port 8110, and a firewall or your host has to let that through. A rented server mostly needs a second port: ask for one in the panel of your host, write it at `port` in `plugins/PrettyMap/settings.yml`, and use `/prettymap reload`. `/prettymap status` says whether somebody from outside got in.

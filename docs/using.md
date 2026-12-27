@@ -48,7 +48,9 @@ A link in a chat such as Discord shows the `title` of `settings.yml`. Put a pict
 
 What you choose with `accept` and `link` is kept in `plugins/PrettyMap/by-command.properties`. `settings.yml` is never changed, and a link in there counts more.
 
-Operators have `prettymap.admin`, everybody has `prettymap.hide`.
+Operators have `prettymap.admin`; without operators, give it with your permissions plugin, such as `/lp group admin permission set prettymap.admin true` in LuckPerms. The console may use every command except `here`, `hide` and `show`.
+
+Everybody has `prettymap.hide`.
 
 ## Your own resource packs
 
