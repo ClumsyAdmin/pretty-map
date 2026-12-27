@@ -15,6 +15,8 @@ const KEYS = { forward: ['w', 'arrowup'], back: ['s', 'arrowdown'], left: ['a', 
 const SLIP = 6;
 /** How long the map glides on after a hand has thrown it, in milliseconds, and how much longer a ball does. */
 const GLIDE = 160, BALL_GLIDE = 440;
+/** A ball glides on by no more than this share of the window, or a quick flick would spin it all the way around. */
+const FARTHEST_GLIDE = .5;
 /** How far the camera leans, in degrees: 3D begins ANGLED, and the same button again goes down to LOW. */
 const ANGLED = 48, LOW = 72;
 /** Up to so many degrees it is flat, and up to so many more or less ANGLED. */
@@ -261,5 +263,8 @@ export class Controls {
 		this.#countFingers();
 		// A hand that held still before it let go does not throw the map
 		if (event.timeStamp - this.#lastMove > 60 || this.hands.size) this.#speed = [0, 0];
+		if (!this.#camera.ball) return;
+		const most = this.#canvas.clientHeight * FARTHEST_GLIDE / (GLIDE + BALL_GLIDE), share = Math.min(1, most / (Math.hypot(...this.#speed) || most));
+		this.#speed = this.#speed.map(speed => speed * share);
 	}
 }
