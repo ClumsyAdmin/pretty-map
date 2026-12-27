@@ -123,8 +123,7 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
   Its last line stands for all that was drawn: it only changes when something looks different.
 - `docs/tried-and-left-out.md` says what was measured and did not go in, and why. Look there before trying it again.
 - Release: set the version in `gradle.properties` without `-SNAPSHOT`, commit, push, and wait for `Build` on GitHub. Then publish a
-  GitHub release with the bare version as its tag, with the plugin, all modules and the zip of
-  `bundle` attached. `Deploy Maven` publishes the API.
+  GitHub release with the bare version as its tag, and the plugin and all modules attached. `Deploy Maven` publishes the API.
   Afterwards open the next `-SNAPSHOT`. A new library in the jar needs its licence in `META-INF/licenses`.
 - `README.md` is for somebody who has never seen the map: pictures, install, comparison. Details go into `docs/`.
 - Never commit textures, models or worlds.

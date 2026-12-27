@@ -24,17 +24,17 @@ A fast 3D web map of your Minecraft world, for Paper
 
 You need Paper 26.2, 26.3 or 26.4.1, and Java 25.
 
-1. Download `prettymap-<version>-with-players.zip` from the [releases page](https://github.com/MCCitiesNetwork/pretty-map/releases), unpack it into `plugins/`, and start the server.
+1. Put `prettymap-<version>.jar` from the [releases page](https://github.com/MCCitiesNetwork/pretty-map/releases) into `plugins/` and start the server.
 2. Type `prettymap accept` into the console, or click it in the chat when you join as an operator or with the permission `prettymap.admin`. The map needs Minecraft's textures. They belong to Mojang, so your server downloads its own copy.
-3. Type `/map` and click the address. When it opens, one more click gives it to all your players. The map fills up from the middle outwards.
+3. Type `/map`. It guesses the map's address: click it to try it. If the map opens, click the command below it to save the address, and `/map` gives players that link from then on. The map fills up from the middle outwards.
 
 **The address does not open?** The map is on port 8110, and a firewall or your host has to let that through. A rented server mostly needs a second port: ask for one in the panel of your host, write it at `port` in `plugins/PrettyMap/settings.yml`, and use `/prettymap reload`. `/prettymap status` says whether somebody from outside got in.
 
-Everybody who can reach that port sees the map, and with the module players also who is on it. Take `prettymap-players-<version>.jar` out of `plugins/PrettyMap/modules/` if you do not want that.
+Everybody who can reach that port sees the map.
 
 Then, as you like:
 
-- **More on the map:** the zip has [more modules](#modules) in `plugins/PrettyMap/more-modules/`. Move those you want into `modules/` and restart.
+- **Players on the map:** put `prettymap-players-<version>.jar` into `plugins/PrettyMap/modules/` and restart. There are [more modules](#modules) for other plugins.
 - **A larger map or more worlds:** change `worlds` in `settings.yml` and restart. It begins with your main world, up to its border or 3000 blocks around its spawn.
 - **An address of your own with https:** see [docs/https.md](docs/https.md). The map loads faster then, and Safari runs it several times slower without. `/prettymap link https://map.example.com` gives players that address.
 

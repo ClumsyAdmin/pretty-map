@@ -86,25 +86,6 @@ tasks {
         }
     }
 
-    /** One download for plugins/, with the module that most want first. The others lie beside it and do nothing. */
-    val bundle = register<Zip>("bundle") {
-        archiveClassifier = "with-players"
-        val isPlayers = { file: File -> file.name.startsWith("prettymap-players-") }
-        from(shadowJar)
-        from(modules) {
-            include { isPlayers(it.file) }
-            into("PrettyMap/modules")
-        }
-        from(modules) {
-            exclude { isPlayers(it.file) }
-            into("PrettyMap/more-modules")
-        }
-    }
-
-    build {
-        dependsOn(bundle)
-    }
-
     register<Jar>("sampleJar") {
         archiveBaseName = "marker-sample"
         from(sample.output)

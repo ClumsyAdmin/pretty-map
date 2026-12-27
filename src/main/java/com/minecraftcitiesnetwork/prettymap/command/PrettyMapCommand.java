@@ -100,7 +100,7 @@ public final class PrettyMapCommand {
                     + " a link to it.");
         }
         return Component.text("Map: ").append(toOpen(guess)).appendNewline()
-                .append(Component.text("Try it: this is the name you joined with and the map's port. If it opens, give it to all players with "))
+                .append(Component.text("This is a guess, from the name you joined with and the map's port. If it opens, save it, and /prettymap gives players this link: "))
                 .append(toRun(LINK + guess));
     }
 
