@@ -12,6 +12,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -43,7 +44,7 @@ class MapServerTest {
         Files.writeString(this.folder.resolve("map/worlds/the_end/chunks.gz"), "private");
         Files.writeString(this.folder.resolve("secret.gz"), "private");
         this.server = new MapServer(this::read, () -> "{}", () -> "{\"about\":\"</script>\"}",
-                world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, new OneFace(), new NoExtras(),
+                world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, new NoExtras(),
                 Logger.getLogger("test"));
         this.server.moveTo(new WebAddress("127.0.0.1", 0, null));
     }
@@ -56,17 +57,12 @@ class MapServerTest {
         return Files.exists(file) ? new MapFile(Files.readAllBytes(file), wanted == 5) : null;
     }
 
-    private static final class OneFace implements People {
+    private static byte @Nullable [] picture(@NotNull String key) {
+        return key.equals("0a1b") ? "face".getBytes(StandardCharsets.UTF_8) : null;
+    }
 
-        @Override
-        public boolean areShown() {
-            return true;
-        }
-
-        @Override
-        public byte @Nullable [] face(@NotNull String key) {
-            return key.equals("0a1b") ? "face".getBytes(StandardCharsets.UTF_8) : null;
-        }
+    private static @NotNull PagePart sample() throws IOException {
+        return new PagePart("sample", MapServerTest.class, MapServerTest::picture);
     }
 
     private static final class NoExtras implements MapServer.Extras {
@@ -106,12 +102,42 @@ class MapServerTest {
     }
 
     @Test
-    void facesAreKeptForGood() throws IOException, InterruptedException {
-        HttpResponse<String> answer = get("/faces/0a1b.png");
+    void picturesOfModulesAreKeptForGood() throws IOException, InterruptedException {
+        Assertions.assertEquals(404, get("/data/parts/sample/0a1b.png").statusCode());
+        this.server.show(List.of(sample()));
+        HttpResponse<String> answer = get("/data/parts/sample/0a1b.png");
         Assertions.assertEquals("face", answer.body());
         Assertions.assertEquals("image/png", answer.headers().firstValue("Content-Type").orElse(""));
-        Assertions.assertTrue(answer.headers().firstValue("Cache-Control").orElse("").contains("immutable"));
-        Assertions.assertTrue(get("/faces/0a1c.png").headers().firstValue("Cache-Control").isEmpty());
+        Assertions.assertTrue(keeping(answer).contains("immutable"));
+        Assertions.assertTrue(keeping(get("/data/parts/sample/0a1c.png")).isEmpty());
+    }
+
+    @Test
+    void thePageLoadsWhatModulesAdd() throws IOException, InterruptedException {
+        String before = get("/").body();
+        Assertions.assertFalse(before.contains("sample"));
+        String folder = "page/" + this.server.show(List.of(sample())) + "/";
+        String page = get("/").body();
+        Assertions.assertFalse(before.contains(folder), "other scripts need another folder");
+        Assertions.assertTrue(page.contains("\"" + folder + "city.js\""));
+        Assertions.assertTrue(page.contains("src=\"" + folder + "sample/sample.js\""));
+        Assertions.assertTrue(page.contains("href=\"" + folder + "sample/sample.css\""));
+        Assertions.assertTrue(page.contains("href=\"" + folder + "sample/more.js\""));
+        for (String file : new String[] {"sample.js", "more.js", "sample.css", "dot.svg"}) {
+            HttpResponse<String> answer = get("/" + folder + "sample/" + file);
+            Assertions.assertEquals(200, answer.statusCode(), file);
+            Assertions.assertTrue(keeping(answer).contains("immutable"), file);
+        }
+        Assertions.assertEquals(404, get("/" + folder + "sample/other.js").statusCode());
+        this.server.show(List.of());
+        Assertions.assertEquals(before, get("/").body());
+        Assertions.assertEquals(404, get("/" + folder + "sample/sample.js").statusCode());
+    }
+
+    @Test
+    void aModuleHasToBringAllItNames() {
+        Assertions.assertThrows(IOException.class, () -> new PagePart("lost", MapServerTest.class, key -> null));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> new PagePart("../web", MapServerTest.class, key -> null));
     }
 
     @Test
@@ -167,8 +193,8 @@ class MapServerTest {
                 "/../settings.yml", "/settings.yml", "/paper-plugin.yml", "/data/0/", "/web",
                 "/data/worlds/the_end/chunks.gz", "/data/worlds/the_end/0/../chunks.gz",
                 "/data/worlds/%2e%2e/0/-1_2.gz", "/live?world=other", "/data/0/9_9.gz",
-                "/faces/", "/faces/0a1c.png", "/faces/0A1B.png", "/faces/0a1b.new", "/faces/../secret.png",
-                "/faces/%2e%2e/secret.png"}) {
+                "/data/parts/", "/data/parts/sample/0a1b.png", "/data/parts/sample/0A1B.png", "/data/parts/../secret.png",
+                "/data/parts/%2e%2e/secret.png"}) {
             // The web server itself turns down addresses that try to climb out of a folder
             int status = get(path).statusCode();
             Assertions.assertTrue(status == 404 || status == 400, path + " " + status);
@@ -200,7 +226,7 @@ class MapServerTest {
         Assertions.assertEquals(1, this.feed.pages());
         live.body().close();
         while (this.feed.pages() > 0) {
-            this.feed.sendPlayers("[]");
+            this.feed.sendPage("0");
             Thread.sleep(20);
         }
     }
@@ -215,6 +241,7 @@ class MapServerTest {
 
     @Test
     void openPagesHearTheNews() throws IOException, InterruptedException {
+        this.feed.greet("sample", () -> "{\"all\":1}");
         HttpResponse<InputStream> live = this.client.send(HttpRequest.newBuilder(
                         URI.create("http://127.0.0.1:" + this.server.port() + "/live?world=the_end")).build(),
                 HttpResponse.BodyHandlers.ofInputStream());
@@ -228,9 +255,9 @@ class MapServerTest {
             String scripts = lines.readLine().substring("data: ".length());
             Assertions.assertTrue(get("/").body().contains("page/" + scripts + "/"), scripts);
             Assertions.assertEquals("", lines.readLine());
-            // Who is there comes first, also when that is nobody
-            Assertions.assertEquals("event: players", lines.readLine());
-            Assertions.assertEquals("data: []", lines.readLine());
+            // What modules have to say comes first
+            Assertions.assertEquals("event: part", lines.readLine());
+            Assertions.assertEquals("data: [\"sample\",{\"all\":1}]", lines.readLine());
             Assertions.assertEquals("", lines.readLine());
             // Which version there was, so that the page finds out whether it missed something
             Assertions.assertEquals("event: version", lines.readLine());

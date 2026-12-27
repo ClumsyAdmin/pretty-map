@@ -5,7 +5,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.Collection;
 import java.util.Deque;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -17,7 +19,8 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * The files of the page, packed once. Browsers may keep its scripts for good, as index.html names them by a folder that
- * is another one as soon as any of them is different. In there they find each other as they do without it.
+ * is another one as soon as any of them is different. In there they find each other as they do without it. What modules
+ * add lies there too, in a folder for each {@link PagePart}.
  */
 final class PageFiles {
 
@@ -31,45 +34,85 @@ final class PageFiles {
     record PageFile(@NotNull String name, byte @NotNull [] packed, boolean isFixed) {
     }
 
-    private record Start(@NotNull String known, @NotNull PageFile file) {
+    /**
+     * The page with what modules added to it.
+     *
+     * @param version another one whenever any script is another one
+     * @param start   index.html, without what the server knows
+     */
+    private record Edition(@NotNull Map<String, PagePart> parts, @NotNull String version, @NotNull String start) {
+    }
+
+    private record Start(@NotNull Edition edition, @NotNull String known, @NotNull PageFile file) {
     }
 
     /** Where index.html takes what the server knows already. */
     private static final String KNOWN = "const known = null;";
+    /** Where index.html loads the styles and the scripts of modules. */
+    private static final String STYLES = "<!-- styles of modules -->";
+    private static final String SCRIPTS = "<!-- scripts of modules -->";
 
-    private final String version;
-    private final String start;
+    /** index.html as it lies in the jar. */
+    private final String plain;
+    private volatile Edition edition;
     private volatile Start last;
     private final Map<String, byte[]> packed = new ConcurrentHashMap<>();
 
     PageFiles() throws IOException {
-        String start = new String(read(START), StandardCharsets.UTF_8);
-        this.version = versionOf(start);
-        this.start = SCRIPT.matcher(start).replaceAll("$1page/" + this.version + "/$2$1");
-        if (!this.start.contains(KNOWN)) {
-            throw new IOException("index.html does not take what the server knows");
+        this.plain = new String(read(START), StandardCharsets.UTF_8);
+        for (String place : new String[] {KNOWN, STYLES, SCRIPTS}) {
+            if (!this.plain.contains(place)) {
+                throw new IOException("index.html has no place for " + place);
+            }
         }
+        show(List.of());
+    }
+
+    /** From now on the page has these parts of modules. */
+    void show(@NotNull Collection<PagePart> shown) throws IOException {
+        Map<String, PagePart> parts = new TreeMap<>();
+        shown.forEach(part -> parts.put(part.name(), part));
+        String version = versionOf(this.plain, parts.values());
+        String folder = "page/" + version + "/";
+        StringBuilder styles = new StringBuilder();
+        StringBuilder scripts = new StringBuilder();
+        for (PagePart part : parts.values()) {
+            String own = folder + part.name() + "/";
+            part.files().keySet().stream().filter(file -> file.endsWith(".js") && !file.equals(part.script()))
+                    .forEach(file -> styles.append("<link rel=\"modulepreload\" href=\"").append(own).append(file).append("\">\n"));
+            styles.append("<link rel=\"stylesheet\" href=\"").append(own).append(part.style()).append("\">\n");
+            scripts.append("<script type=\"module\" src=\"").append(own).append(part.script()).append("\"></script>\n");
+        }
+        this.edition = new Edition(parts, version, SCRIPT.matcher(this.plain).replaceAll("$1" + folder + "$2$1")
+                .replace(STYLES + "\n", styles).replace(SCRIPTS + "\n", scripts));
     }
 
     /** Another one whenever any script is another one. */
     @NotNull String version() {
-        return this.version;
+        return this.edition.version;
     }
 
     /** index.html with this in it. */
     @NotNull PageFile start(@NotNull String known) throws IOException {
+        Edition edition = this.edition;
         Start now = this.last;
-        if (now == null || !now.known.equals(known)) {
+        if (now == null || now.edition != edition || !now.known.equals(known)) {
             // Names of worlds may hold anything, but nothing may end the script
-            String page = this.start.replace(KNOWN, "const known = " + known.replace("<", "\\u003c") + ";");
-            now = new Start(known, new PageFile(START, Pack.zip(page.getBytes(StandardCharsets.UTF_8)), false));
+            String page = edition.start.replace(KNOWN, "const known = " + known.replace("<", "\\u003c") + ";");
+            now = new Start(edition, known, new PageFile(START, Pack.zip(page.getBytes(StandardCharsets.UTF_8)), false));
             this.last = now;
         }
         return now.file;
     }
 
+    /** A picture that a module has outside its jar, or null. */
+    byte @Nullable [] picture(@NotNull String part, @NotNull String key) throws IOException {
+        PagePart found = this.edition.parts.get(part);
+        return found == null ? null : found.picture(key);
+    }
+
     /** A number for all scripts that the page can ever load, found by following their names. */
-    private static @NotNull String versionOf(@NotNull String start) throws IOException {
+    private static @NotNull String versionOf(@NotNull String start, @NotNull Collection<PagePart> parts) throws IOException {
         Map<String, byte[]> found = new TreeMap<>();
         Deque<String> texts = new ArrayDeque<>();
         texts.add(start);
@@ -87,6 +130,9 @@ final class PageFiles {
                 }
             }
         }
+        for (PagePart part : parts) {
+            part.files().forEach((name, content) -> found.put("/" + part.name() + "/" + name, content));
+        }
         CRC32C sum = new CRC32C();
         found.forEach((name, content) -> {
             sum.update(name.getBytes(StandardCharsets.UTF_8));
@@ -97,8 +143,16 @@ final class PageFiles {
 
     /** The file at this address, or null. */
     @Nullable PageFile find(@NotNull String path) throws IOException {
+        Edition edition = this.edition;
         Matcher folder = FOLDER.matcher(path);
         String name = folder.matches() ? folder.group(2) : path;
+        boolean isFixed = folder.matches() && folder.group(1).equals(edition.version);
+        int slash = name.indexOf('/', 1);
+        PagePart part = slash < 0 ? null : edition.parts.get(name.substring(1, slash));
+        if (part != null) {
+            byte[] own = part.packed(name.substring(slash + 1));
+            return own == null ? null : new PageFile(name, own, isFixed);
+        }
         if (!NAME.matcher(name).matches()) {
             return null;
         }
@@ -111,7 +165,7 @@ final class PageFiles {
             content = Pack.zip(plain);
             this.packed.put(name, content);
         }
-        return new PageFile(name, content, folder.matches() && folder.group(1).equals(this.version));
+        return new PageFile(name, content, isFixed);
     }
 
     private static byte @Nullable [] read(@NotNull String name) throws IOException {

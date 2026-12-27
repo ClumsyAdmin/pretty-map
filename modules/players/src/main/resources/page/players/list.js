@@ -1,12 +1,14 @@
 // The list of players. Choosing one follows them.
+import { panel } from '../panel.js';
 import { showFace } from './faces.js';
 import { follow } from './follow.js';
-import { panel } from './panel.js';
 import { roster } from './roster.js';
-import './view.js';
 
-const part = document.querySelector('#players');
-const list = part.querySelector('ul'), nobody = part.querySelector('p');
+const part = document.createElement('div');
+const list = document.createElement('ul'), nobody = document.createElement('p');
+part.id = 'players';
+nobody.textContent = 'No players';
+part.append(list, nobody);
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const isPhone = matchMedia('(max-width: 600px)');
 /** The rows by the id of their player. They stay when the list closes. */
@@ -55,6 +57,4 @@ roster.listeners.push(isOther => {
 	if (isOther) renew();
 });
 follow.listeners.push(mark);
-panel.offer(part, view.about.players);
-// The buttons come together, so that none of them moves
-document.querySelector('#panel').hidden = false;
+panel.add('Players', part);

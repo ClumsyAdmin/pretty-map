@@ -61,23 +61,22 @@ for (const worker of workers) worker.addEventListener('error', ({ message }) => 
 <link rel="modulepreload" href="camera.js">
 <link rel="modulepreload" href="choose.js">
 <link rel="modulepreload" href="controls.js">
-<link rel="modulepreload" href="faces.js">
 <link rel="modulepreload" href="fade.js">
 <link rel="modulepreload" href="file.js">
 <link rel="modulepreload" href="film.js">
-<link rel="modulepreload" href="follow.js">
 <link rel="modulepreload" href="free.js">
 <link rel="modulepreload" href="graphics.js">
 <link rel="modulepreload" href="heights.js">
 <link rel="modulepreload" href="layers.js">
+<link rel="modulepreload" href="lead.js">
 <link rel="modulepreload" href="levels.js">
 <link rel="modulepreload" href="marker-book.js">
 <link rel="modulepreload" href="news.js">
 <link rel="modulepreload" href="painter.js">
+<link rel="modulepreload" href="parts.js">
 <link rel="modulepreload" href="pieces.js">
 <link rel="modulepreload" href="quad-table.js">
 <link rel="modulepreload" href="redraw.js">
-<link rel="modulepreload" href="roster.js">
 <link rel="modulepreload" href="shaders.js">
 <link rel="modulepreload" href="sharpness.js">
 <link rel="modulepreload" href="travel.js">
@@ -85,9 +84,9 @@ for (const worker of workers) worker.addEventListener('error', ({ message }) => 
 <link rel="modulepreload" href="worlds.js">
 <!-- marker-book.js loads markers.js and its parts when there are markers -->
 <link rel="stylesheet" href="map.css">
+<!-- styles of modules -->
 
 <canvas id="c"></canvas>
-<div id="names" aria-hidden="true"></div>
 <div id="chosen" hidden></div>
 <button type="button" id="where" hidden>0, 0</button>
 <button type="button" id="spot" hidden><span></span><small></small></button>
@@ -96,31 +95,25 @@ for (const worker of workers) worker.addEventListener('error', ({ message }) => 
 	<button type="button" data-p="48">Angled</button>
 	<button type="button" data-p="72">3D</button>
 </nav>
-<!-- Each button opens one of the parts below it. A new part needs a button here and an element there -->
+<!-- Each button opens one of the parts below it. A new part needs a button here and an element there, or panel.add from a module -->
 <div id="panel" hidden>
 	<div id="bar">
 		<button type="button" aria-controls="search" aria-expanded="false">Search</button>
-		<button type="button" aria-controls="players" aria-expanded="false" hidden>Players</button>
 		<button type="button" aria-controls="worlds" aria-expanded="false" hidden>Worlds</button>
 		<button type="button" aria-controls="layers" aria-expanded="false" hidden>Layers</button>
 		<button type="button" id="close" aria-label="Close" hidden>&times;</button>
 	</div>
 	<div id="search" hidden>
-		<input type="search" placeholder="Place, player or coordinates" aria-label="Search" autocomplete="off" spellcheck="false" enterkeyhint="search">
+		<input type="search" aria-label="Search" autocomplete="off" spellcheck="false" enterkeyhint="search">
 		<ul></ul>
 		<p role="status" hidden>Nothing found</p>
-	</div>
-	<div id="players" hidden>
-		<ul></ul>
-		<p hidden>No players</p>
 	</div>
 	<nav id="worlds" aria-label="Worlds" hidden></nav>
 	<div id="layers" role="group" aria-label="Layers" hidden></div>
 	<section id="card" tabindex="-1" hidden><strong></strong><p></p><button type="button" id="place"><span></span><small></small></button></section>
 </div>
 <script type="module" src="panel.js"></script>
-<script type="module" src="players.js"></script>
-<script type="module" src="player-list.js"></script>
-<script type="module" src="search.js"></script>
 <script type="module" src="where.js"></script>
+<!-- scripts of modules -->
+<script type="module" src="search.js"></script>
 </html>

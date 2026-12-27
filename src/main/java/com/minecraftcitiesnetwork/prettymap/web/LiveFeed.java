@@ -1,6 +1,8 @@
 package com.minecraftcitiesnetwork.prettymap.web;
 
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -12,36 +14,53 @@ import org.jetbrains.annotations.Nullable;
 public final class LiveFeed {
 
     static final String END = "";
-    private static final Supplier<String> NOBODY = () -> "[]";
     private static final int WAITING = 64;
     private static final int MOST_PAGES = 2000;
 
     private final Set<BlockingQueue<String>> pages = ConcurrentHashMap.newKeySet();
-    /** Writes the list as it is now, for new pages. Guarded by this, so a new page misses no move after it. */
-    private Supplier<String> players = NOBODY;
+    /**
+     * What a new page hears first of each part that a module added, by the names of those. Guarded by this, so a new page
+     * misses nothing after it.
+     */
+    private final Map<String, Supplier<String>> greetings = new TreeMap<>();
     /** Which version of the markers there is. Null while nobody has said so. */
     private String markers;
     /** The highest version of any file that pages were told about. */
     private int version;
 
-    /** Who is on the map now, for every page. */
-    public synchronized void sendPlayers(@NotNull String everybody) {
-        this.players = () -> everybody;
-        send("players", everybody);
-    }
-
     /**
-     * Only the players who moved, by their place in the list that pages already have.
+     * Tells every page something for a part that a module added.
      *
-     * @param everybody writes the whole list. It is only asked when a new page comes, on that page's thread
+     * @param part     the name of the {@link PagePart}
+     * @param news     JSON, which the script of that part understands
+     * @param greeting writes what a page has to hear that comes from now on. It is only asked when one does, on that page's
+     *                 thread. Pages that lost the connection hear it too
      */
-    public synchronized void sendMoves(@NotNull String moved, @NotNull Supplier<String> everybody) {
-        this.players = everybody;
-        send("moved", moved);
+    public synchronized void send(@NotNull String part, @NotNull String news, @NotNull Supplier<String> greeting) {
+        this.greetings.put(part, greeting);
+        send("part", about(part, news));
     }
 
-    public synchronized void forgetPlayers() {
-        this.players = NOBODY;
+    /** The same, but only pages that come from now on hear something. */
+    public synchronized void greet(@NotNull String part, @NotNull Supplier<String> greeting) {
+        this.greetings.put(part, greeting);
+    }
+
+    public synchronized void forget(@NotNull String part) {
+        this.greetings.remove(part);
+    }
+
+    private static @NotNull String about(@NotNull String part, @NotNull String news) {
+        return "[\"" + part + "\"," + news + "]";
+    }
+
+    /** Pages with other scripts than these load anew. */
+    public void sendPage(@NotNull String version) {
+        send("page", version);
+    }
+
+    static @NotNull String page(@NotNull String version) {
+        return message("page", version);
     }
 
     /** @param change what is different, or the same as {@code greeting} when pages have to load all markers anew */
@@ -86,7 +105,7 @@ public final class LiveFeed {
         }
     }
 
-    static @NotNull String message(@NotNull String kind, @NotNull String json) {
+    private static @NotNull String message(@NotNull String kind, @NotNull String json) {
         return "event: " + kind + "\ndata: " + json + "\n\n";
     }
 
@@ -104,11 +123,12 @@ public final class LiveFeed {
             return null;
         }
         BlockingQueue<String> page = new ArrayBlockingQueue<>(WAITING);
-        // Also when nobody is there: a page that comes back may still show players from before
-        String now = this.players.get();
-        // Written once, however many pages come at the same time
-        this.players = () -> now;
-        page.add(message("players", now));
+        this.greetings.replaceAll((part, greeting) -> {
+            String now = greeting.get();
+            page.add(message("part", about(part, now)));
+            // Written once, however many pages come at the same time
+            return () -> now;
+        });
         // The page may have loaded the list of files just before the last change
         page.add(message("version", String.valueOf(this.version)));
         if (this.markers != null) {

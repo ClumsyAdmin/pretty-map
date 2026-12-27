@@ -8,12 +8,12 @@ import com.minecraftcitiesnetwork.prettymap.command.PrettyMapCommand;
 import com.minecraftcitiesnetwork.prettymap.marker.bukkit.MarkerService;
 import com.minecraftcitiesnetwork.prettymap.memory.BlockDefaults;
 import com.minecraftcitiesnetwork.prettymap.memory.WorldWatch;
-import com.minecraftcitiesnetwork.prettymap.player.PlayerSlot;
 import com.minecraftcitiesnetwork.prettymap.settings.PrettyMapSettings;
 import com.minecraftcitiesnetwork.prettymap.settings.SettingsLoader;
 import com.minecraftcitiesnetwork.prettymap.settings.WorldSettings;
 import com.minecraftcitiesnetwork.prettymap.shape.ClientJar;
 import com.minecraftcitiesnetwork.prettymap.web.LiveFeed;
+import com.minecraftcitiesnetwork.prettymap.web.PagePart;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
@@ -24,11 +24,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import org.apache.logging.log4j.core.config.Configurator;
@@ -52,7 +54,6 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
     private static final int MOST_PROBLEMS = 5;
 
     private final AtomicReference<PrettyMapSettings> settings = new AtomicReference<>();
-    private final PlayerSlot players = new PlayerSlot();
     private volatile PrettyMap map;
     private volatile boolean isBusy;
     private volatile boolean isStopped;
@@ -67,6 +68,11 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
     /** What modules want drawn, by the ids of worlds. Main thread only. */
     private final Map<String, Land> lands = new HashMap<>();
     private final Map<String, Props> props = new HashMap<>();
+    /** What modules added to the page, by its name, and who of them hears of each world. Main thread only. */
+    private final Map<String, PagePart> parts = new TreeMap<>();
+    private final Map<String, BiConsumer<World, LiveFeed>> partWorlds = new TreeMap<>();
+    /** The worlds that are on the map. Main thread only. */
+    private final Map<World, LiveFeed> feeds = new LinkedHashMap<>();
     /** Resource packs of modules, by the names of those. Main thread only. */
     private final Map<String, Path> packs = new TreeMap<>();
 
@@ -115,9 +121,40 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         registrar.register(root.build(), "Looks after the web map", this.settings.get().aliases());
     }
 
-    /** Where a module puts players on the map. Main thread only. */
-    public @NotNull PlayerSlot players() {
-        return this.players;
+    /**
+     * Adds scripts, styles and pictures of a module to the page. Main thread only.
+     *
+     * @param onWorld gets each world that is on the map or comes later, and where to tell pages of it something
+     */
+    public void addPart(@NotNull PagePart part, @NotNull BiConsumer<World, LiveFeed> onWorld) throws IOException {
+        if (this.parts.putIfAbsent(part.name(), part) != null) {
+            throw new IllegalStateException("The page has a part named " + part.name() + " already");
+        }
+        this.partWorlds.put(part.name(), onWorld);
+        this.feeds.forEach(onWorld);
+        showParts();
+    }
+
+    /** Main thread only. */
+    public void removePart(@NotNull String name) {
+        // Modules take back what they did when the server stops. Pages shall keep it until the server is back
+        if (this.isStopped || this.parts.remove(name) == null) {
+            return;
+        }
+        this.partWorlds.remove(name);
+        this.feeds.values().forEach(feed -> feed.forget(name));
+        try {
+            showParts();
+        } catch (IOException ex) {
+            getLogger().log(Level.WARNING, "The page still has the part " + name + ".", ex);
+        }
+    }
+
+    private void showParts() throws IOException {
+        PrettyMap running = this.map;
+        if (running != null) {
+            running.showParts(this.parts.values());
+        }
     }
 
     /**
@@ -195,7 +232,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
             }
             packs.add(ClientJar.get(folder.resolve("cache"), minecraft));
             PrettyMap started = new PrettyMap(this.settings, folder.resolve("map"),
-                    new PrettyMap.Surroundings(packs, this.defaults, () -> this.isBusy, this.players), this.markers, getLogger());
+                    new PrettyMap.Surroundings(packs, this.defaults, () -> this.isBusy), this.markers, getLogger());
             synchronized (this) {
                 if (this.isStopped) {
                     started.close();
@@ -211,6 +248,11 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
                 this.lands.forEach(started.worker()::showOnly);
                 this.props.forEach(started.worker()::showProps);
                 started.start(List.copyOf(this.packs.values()));
+                try {
+                    showParts();
+                } catch (IOException ex) {
+                    getLogger().log(Level.SEVERE, "The page lacks what modules add to it.", ex);
+                }
                 addWorlds();
                 this.markers.readFiles(problems -> { });
                 this.missing.forEach((place, wanted) -> getLogger().severe("There is no world named " + wanted.world()
@@ -257,7 +299,10 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
             LiveFeed feed = running.add(shown, place, live);
             this.markers.open(shown.id(), feed);
             if (isEnabled()) {
-                getServer().getScheduler().runTask(this, () -> this.players.open(world, feed));
+                getServer().getScheduler().runTask(this, () -> {
+                    this.feeds.put(world, feed);
+                    this.partWorlds.values().forEach(part -> part.accept(world, feed));
+                });
             }
         } catch (IOException ex) {
             getLogger().log(Level.SEVERE, "Could not put " + shown.id() + " on the map.", ex);

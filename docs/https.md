@@ -25,7 +25,7 @@ For servers whose website is on Cloudflare already, also when your host runs not
 6. Under Caching, Cache Rules, create a rule, so that Cloudflare keeps copies of the map's files. They then come from near the visitor, and your server sends out less. Edit the expression:
 
    ```
-   (http.host eq "map.example.com" and (starts_with(http.request.uri.path, "/data/") or starts_with(http.request.uri.path, "/page/") or starts_with(http.request.uri.path, "/faces/")))
+   (http.host eq "map.example.com" and (starts_with(http.request.uri.path, "/data/") or starts_with(http.request.uri.path, "/page/")))
    ```
 
    Choose "Eligible for cache", and as Edge TTL "Use cache-control header if present, bypass cache if not". Put the rule last.

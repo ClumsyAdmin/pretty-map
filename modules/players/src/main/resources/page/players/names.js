@@ -3,15 +3,16 @@
 // No two names lie on top of each other. Where there is no room for a name only the face is shown, and where there is no
 // room for that either, nothing: the list has everybody, and coming closer makes room. Who is followed comes first, then
 // who is nearest. Switched off in the list of layers, only who is followed has a name.
+import { isShown, listLayers } from '../layers.js';
+import { parts } from '../parts.js';
+import '../view.js';
 import { showFace } from './faces.js';
 import { follow } from './follow.js';
-import { isShown, listLayers } from './layers.js';
 import { roster } from './roster.js';
-import './view.js';
 
 /** Heights in the picture are counted from the bottom of the world, and a name floats above the head. */
 const ABOVE = 64 + 2.3;
-/** The width and height of a sign with only a face, as in map.css. */
+/** The width and height of a sign with only a face, as in players.css. */
 const SMALL = 20;
 /** A sign that grows needs this much more room than one that stays as it is, so that nothing flips back and forth. */
 const ROOM = 6;
@@ -29,7 +30,10 @@ const STILL = 6;
 const LAYER = { id: ':players', name: 'Players', order: -Infinity, shown: true };
 const GONE = 0, FACE = 1, NAME = 2;
 
-const box = document.querySelector('#names');
+const box = document.createElement('div');
+box.id = 'names';
+box.ariaHidden = 'true';
+view.canvas.after(box);
 let signs = [], camera, rankedAt = -Infinity, waiting = 0, isPlaced = false;
 
 class Sign {
@@ -174,16 +178,14 @@ function listenForClicks(canvas) {
 }
 
 /** Markers leave a click on a name alone. */
-export const hasNameAt = (event, isFinger) => signAt(event, isFinger) !== undefined;
+parts.claims.push((event, isFinger) => signAt(event, isFinger) !== undefined);
 
-if (view.about.title) document.title = view.about.title;
-
-window.onframe = (matrix, eye, now) => {
-	camera = { matrix, eye };
+view.afterPicture.push(now => {
+	camera = { matrix: view.matrix, eye: view.eye() };
 	place(now);
 	// Following moves the map and the names in the same frame, and once is enough
 	isPlaced = waiting !== 0;
-};
+});
 roster.listeners.push(isOther => {
 	if (isOther) renew();
 	wake();
@@ -194,6 +196,6 @@ follow.listeners.push(() => {
 	wake();
 });
 listenForClicks(view.canvas);
-listLayers('players', view.about.players ? [LAYER] : [], wake);
+listLayers('players', [LAYER], wake);
 if (roster.players.length) renew();
 view.touch();

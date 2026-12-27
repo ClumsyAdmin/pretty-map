@@ -1,6 +1,5 @@
 package com.minecraftcitiesnetwork.prettymap.players;
 
-import com.minecraftcitiesnetwork.prettymap.player.PlayerSource;
 import com.minecraftcitiesnetwork.prettymap.web.LiveFeed;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -15,7 +14,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /** Looks where players are, for every world on the map, until {@link #close}. */
-final class PlayerMap implements PlayerSource, AutoCloseable {
+final class PlayerMap implements AutoCloseable {
 
     private static final long SECOND = 20;
     private static final Duration SKIN_WITHIN = Duration.ofSeconds(10);
@@ -31,14 +30,14 @@ final class PlayerMap implements PlayerSource, AutoCloseable {
         this.hasFaces = hasFaces;
     }
 
-    @Override
-    public void open(@NotNull World world, @NotNull LiveFeed feed) {
+    /** This world is on the map, and its pages listen to the feed. Main thread only. */
+    void open(@NotNull World world, @NotNull LiveFeed feed) {
         this.watches.add(this.plugin.getServer().getScheduler().runTaskTimer(this.plugin, new PlayerWatch(world, feed,
                 new HiddenPlayers(this.plugin), new PlayerFaces(this.store), this.hasFaces), SECOND, SECOND));
     }
 
-    @Override
-    public byte @Nullable [] face(@NotNull String key) throws IOException {
+    /** The PNG file of a face, or null when there is none with this key. From any thread. */
+    byte @Nullable [] face(@NotNull String key) throws IOException {
         return this.store.read(key);
     }
 

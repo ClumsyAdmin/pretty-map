@@ -1,6 +1,6 @@
 // The one panel of the page: a row of buttons, and under it whatever is open. Only one thing is open at a time, and the
 // same button, the cross, Escape or a click on an empty place of the map closes it.
-import { follow } from './follow.js';
+import { lead } from './lead.js';
 
 /** A hand that moved further, or stayed longer, did not click. In pixels and milliseconds. */
 const STILL = 6, BRIEF = 500;
@@ -30,6 +30,20 @@ export const panel = {
 		openerOf(part).hidden = !isThere;
 		if (!isThere && part === current) this.close();
 	},
+
+	/** Adds a part of a module, and its button behind that of the search. */
+	add(name, part) {
+		const button = document.createElement('button'), before = openerOf(document.querySelector('#worlds'));
+		part.hidden = true;
+		box.append(part);
+		button.type = 'button';
+		button.textContent = name;
+		button.setAttribute('aria-controls', part.id);
+		button.setAttribute('aria-expanded', 'false');
+		before.before(button);
+		openers.push(button);
+		listen(button);
+	},
 };
 
 function change(part) {
@@ -42,10 +56,12 @@ function change(part) {
 	panel.listeners.forEach(tell => tell(part));
 }
 
-for (const button of openers) {
+function listen(button) {
 	const part = document.getElementById(button.getAttribute('aria-controls'));
 	button.onclick = () => (part === current ? panel.close() : panel.open(part));
 }
+
+openers.forEach(listen);
 closer.onclick = () => panel.close();
 document.querySelector('#worlds').addEventListener('click', event => {
 	// Not when the world went into a tab of its own
@@ -66,7 +82,7 @@ box.addEventListener('keydown', event => {
 addEventListener('keydown', event => {
 	if (event.key !== 'Escape') return;
 	if (current) panel.close();
-	else follow.stop();
+	else lead.stop();
 });
 
 let hand = null;

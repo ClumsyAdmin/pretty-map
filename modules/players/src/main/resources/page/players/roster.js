@@ -1,4 +1,7 @@
 // Who is on the map, and where. The server speaks once a second; in between, players glide to where they went.
+import { parts } from '../parts.js';
+import { wake } from '../redraw.js';
+
 const TENTHS = 10;
 /** A little more than the second between two messages, so nobody stops and starts. */
 const GLIDE = 1100;
@@ -68,3 +71,12 @@ export const roster = {
 		this.listeners.forEach(tell => tell(false));
 	},
 };
+
+parts.on('players', {
+	hear({ all, moved }) {
+		if (all) roster.replace(all);
+		else roster.move(moved);
+		wake();
+	},
+	forget: () => roster.replace([]),
+});

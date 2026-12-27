@@ -8,6 +8,7 @@ import com.minecraftcitiesnetwork.prettymap.settings.SettingsFile;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
+import com.minecraftcitiesnetwork.prettymap.web.PagePart;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
@@ -15,6 +16,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
+import org.bukkit.permissions.Permission;
+import org.bukkit.permissions.PermissionDefault;
+import org.bukkit.plugin.PluginManager;
 import org.bukkit.scheduler.BukkitScheduler;
 import org.jetbrains.annotations.NotNull;
 
@@ -35,12 +39,20 @@ public final class PlayersModule extends SimplePluginModule<PrettyMapPlugin> {
         this.hasFaces = read(plugin, dataFolder);
         PlayerMap map = new PlayerMap(plugin, dataFolder.resolve("faces"), () -> this.hasFaces);
         try {
-            plugin.players().fill(map);
+            plugin.addPart(new PagePart(PlayerNews.PART, PlayersModule.class, map::face), map::open);
+        } catch (IOException ex) {
+            map.close();
+            throw new UncheckedIOException("Could not add players to the page", ex);
         } catch (RuntimeException ex) {
             map.close();
             throw ex;
         }
         this.shown = map;
+        PluginManager permissions = plugin.getServer().getPluginManager();
+        if (permissions.getPermission(HIDE) == null) {
+            permissions.addPermission(new Permission(HIDE, "Allows players to take themselves off the web map with"
+                    + " /prettymap hide, and to come back", PermissionDefault.TRUE));
+        }
     }
 
     @Override
@@ -84,7 +96,8 @@ public final class PlayersModule extends SimplePluginModule<PrettyMapPlugin> {
 
     @Override
     public void shutdown(@NotNull PrettyMapPlugin plugin) {
-        plugin.players().empty();
+        plugin.removePart(PlayerNews.PART);
+        plugin.getServer().getPluginManager().removePermission(HIDE);
         this.shown.close();
         super.shutdown(plugin);
     }

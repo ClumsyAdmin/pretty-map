@@ -5,8 +5,8 @@ import { City } from './city.js';
 import { Controls } from './controls.js';
 import { Fader } from './fade.js';
 import { Film } from './film.js';
-import { follow } from './follow.js';
 import { openGraphics, reopenWhenLost, whenSeen } from './graphics.js';
+import { lead } from './lead.js';
 import { listen } from './news.js';
 import { Painter, startPainter } from './painter.js';
 import { Pieces } from './pieces.js';
@@ -34,6 +34,7 @@ reopenWhenLost(canvas, rememberPlace);
 const programs = startPainter(gl);
 const city = await City.load();
 const camera = new Camera(city);
+if (!app && city.about.title) document.title = city.about.title;
 const painter = new Painter(gl, city, programs);
 const film = new Film(gl);
 const pieces = new Pieces(gl, city, showTable);
@@ -62,14 +63,14 @@ if (!app && place) goTo(place);
 const back = takeBack();
 Object.assign(camera, back);
 const controls = new Controls(canvas, camera, writeAddress, () => {
-	follow.stop();
+	lead.stop();
 	travel.stop();
 });
 travel.onRest = writeAddress;
-follow.listeners.push(() => {
+lead.listeners.push(() => {
 	controls.stop();
-	controls.keepsMiddle = follow.id !== null;
-	if (follow.id === null) writeAddress();
+	controls.keepsMiddle = lead.isTaken;
+	if (!lead.isTaken) writeAddress();
 });
 
 const markWorld = listWorlds(city.worlds, id => enter(id).then(writeAddress));
@@ -184,7 +185,7 @@ function frame(now) {
 	const dt = Math.min(50, now - last);
 	last = now;
 	controls.move(dt);
-	follow.move(camera, dt, now);
+	lead.move(camera, dt, now);
 	travel.move(camera, dt);
 	camera.stand(dt);
 	pieces.unpack();
@@ -217,8 +218,7 @@ function draw(dt, now) {
 	pieces.tidy();
 	sharpness.count(now, pieces.coming > 0);
 	app?.drawn(camera.matrix, camera.eye);
-	window.onframe?.(camera.matrix, camera.eye, now);
-	window.view.afterPicture.forEach(tell => tell());
+	window.view.afterPicture.forEach(tell => tell(now));
 	window.stats = { fps: sharpness.framesPerSecond, sharp: sharpness.detail.blocks, faces: painter.faces, busy: pieces.coming + painter.coming,
 		near, tiles: pieces.count, bytes: pieces.measured.bytes };
 }
@@ -257,12 +257,12 @@ function bench(count = 30) {
 	return { ms: +ms.toFixed(1), script: +script.toFixed(1), faces: painter.faces };
 }
 
-// For the page around the view, for the names of players, and for tests
+// For the page around the view, for parts.js, and for tests
 window.view = {
 	get about() { return city.about; },
 	/** Draws over each picture: markers.js, once there are markers. */
 	overlay: null,
-	/** Called after each picture. */
+	/** Called after each picture, with the time of its frame. */
 	afterPicture: [],
 	back, enter, cam: camera, canvas, gl, bench, renew, touch,
 	P: Object.defineProperties(measuring, {
@@ -293,7 +293,7 @@ Promise.race([pieces.hasBegun, new Promise(done => setTimeout(done, 1000))]).the
 open();
 if (!app) {
 	addEventListener('hashchange', () => {
-		follow.stop();
+		lead.stop();
 		const { world, place } = readAddress(city.worlds);
 		enter(world.id, place);
 	});

@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.prettymap.players;
 
 import com.minecraftcitiesnetwork.pluginInfrastructure.modules.ModuleManifest;
 import com.minecraftcitiesnetwork.prettymap.PrettyMapPlugin;
+import com.minecraftcitiesnetwork.prettymap.web.PagePart;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -23,5 +24,11 @@ class ManifestTest {
         Assertions.assertEquals("players", manifest.moduleName());
         Assertions.assertEquals(PlayersModule.class.getName(), manifest.entryClass());
         Assertions.assertEquals(PrettyMapPlugin.class.getName(), manifest.expectedPluginClass());
+    }
+
+    /** Reads everything that the page loads of this module. */
+    @Test
+    void thePageFindsItsFiles() {
+        Assertions.assertDoesNotThrow(() -> new PagePart(PlayerNews.PART, PlayersModule.class, key -> null));
     }
 }

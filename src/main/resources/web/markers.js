@@ -8,9 +8,9 @@ import { cutShape } from './marker-shapes.js';
 import { pick } from './marker-pick.js';
 import { Signs } from './marker-signs.js';
 import { panel } from './panel.js';
-import { hasNameAt } from './players.js';
 import { touch } from './redraw.js';
-import { follow } from './follow.js';
+import { lead } from './lead.js';
+import { parts } from './parts.js';
 import { travel } from './travel.js';
 import './view.js';
 
@@ -139,7 +139,7 @@ function arrive(marker) {
 	const wanted = point ? Math.min(now.d, NEAR) : Math.max(LEAST, size * AROUND);
 	card.show(marker, [x, y, z], spotOf(marker, [x, y, z]));
 	card.focus();
-	follow.stop();
+	lead.stop();
 	travel.to(x, z, Math.max(nearest * 1.2, Math.min(farthest * .6, wanted)));
 	touch();
 }
@@ -180,7 +180,7 @@ canvas.addEventListener('pointerup', event => {
 	const isTouch = event.pointerType === 'touch', { x, y, since } = hand;
 	hand = null;
 	const moved = Math.hypot(event.clientX - x, event.clientY - y);
-	if (hasNameAt(event, isTouch)) return;
+	if (parts.claims.some(isClaimed => isClaimed(event, isTouch))) return;
 	const isClick = moved < (isTouch ? STILL * 2 : STILL) && event.timeStamp - since < BRIEF;
 	// The panel closes with any click that was for nobody
 	if (isClick && click(x, y, isTouch ? FINGER : MOUSE)) event.preventDefault();

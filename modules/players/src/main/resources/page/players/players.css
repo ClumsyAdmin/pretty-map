@@ -1,0 +1,62 @@
+/* The names on the map, and the faces beside them, in the list and in the search. Loaded after map.css of PrettyMap */
+#panel li img {
+	width: 20px;
+	height: 20px;
+	margin-right: 10px;
+	image-rendering: pixelated;
+}
+
+#names {
+	position: fixed;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+}
+
+#names b {
+	position: absolute;
+	left: 0;
+	top: 0;
+	height: 20px;
+	padding: 0 6px;
+	border-radius: 4px;
+	background: #000a;
+	color: #fff;
+	font-size: 13px;
+	line-height: 20px;
+	white-space: nowrap;
+}
+
+#names img {
+	float: left;
+	width: 16px;
+	height: 16px;
+	margin: 2px 6px 2px -4px;
+	image-rendering: pixelated;
+}
+
+/* Only the face, where there is no room for the name */
+#names .small {
+	width: 20px;
+	padding: 0;
+	overflow: hidden;
+	color: transparent;
+}
+
+#names .small img {
+	margin: 2px;
+}
+
+/* A dot when the map shows no faces */
+#names .small:not(:has(img)) {
+	width: 8px;
+	height: 8px;
+}
+
+#names .followed {
+	background: #0063c0;
+}
+
+.on-name:not(:active) {
+	cursor: pointer;
+}

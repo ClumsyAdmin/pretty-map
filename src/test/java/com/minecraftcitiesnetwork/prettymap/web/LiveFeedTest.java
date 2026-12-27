@@ -24,7 +24,7 @@ class LiveFeedTest {
     }
 
     @Test
-    void playersDoNotWaitWhileAChangeIsWritten() throws InterruptedException {
+    void modulesDoNotWaitWhileAChangeIsWritten() throws InterruptedException {
         BlockingQueue<String> page = this.feed.open();
         CountDownLatch writing = new CountDownLatch(1);
         CountDownLatch written = new CountDownLatch(1);
@@ -39,13 +39,13 @@ class LiveFeedTest {
         }, 7));
         writing.await();
         // Stands for the main thread
-        Thread players = Thread.ofPlatform().start(() -> this.feed.sendMoves("moved", () -> "all"));
+        Thread players = Thread.ofPlatform().start(() -> this.feed.send("a", "1", () -> "2"));
         boolean isThrough = players.join(Duration.ofSeconds(3));
         written.countDown();
         map.join();
         players.join(TimeUnit.SECONDS.toMillis(5));
         Assertions.assertTrue(isThrough, "waited for the change");
-        Assertions.assertEquals(List.of("players []", "version 0", "moved moved", "change new"), heard(page));
+        Assertions.assertEquals(List.of("version 0", "part [\"a\",1]", "change new"), heard(page));
     }
 
     @Test
@@ -57,14 +57,31 @@ class LiveFeedTest {
             return "a";
         }, 7);
         this.feed.sendChange(() -> "b", 8);
-        Assertions.assertEquals(List.of("players []", "version 0", "change a", "change b"), heard(first));
-        Assertions.assertEquals(List.of("players []", "version 0", "change a", "change b"), heard(late.getFirst()));
-        Assertions.assertEquals(List.of("players []", "version 8"), heard(this.feed.open()));
+        Assertions.assertEquals(List.of("version 0", "change a", "change b"), heard(first));
+        Assertions.assertEquals(List.of("version 0", "change a", "change b"), heard(late.getFirst()));
+        Assertions.assertEquals(List.of("version 8"), heard(this.feed.open()));
     }
 
     @Test
     void nothingIsWrittenWhenNobodyLooks() {
         this.feed.sendChange(() -> Assertions.fail("nobody asked for it"), 7);
-        Assertions.assertEquals(List.of("players []", "version 7"), heard(this.feed.open()));
+        Assertions.assertEquals(List.of("version 7"), heard(this.feed.open()));
+    }
+
+    @Test
+    void aNewPageHearsWhatEachModuleSaysAtFirst() {
+        List<String> asked = new ArrayList<>();
+        this.feed.send("a", "1", () -> {
+            asked.add("a");
+            return "2";
+        });
+        this.feed.greet("b", () -> "3");
+        Assertions.assertEquals(List.of(), asked);
+        for (int i = 0; i < 2; i++) {
+            Assertions.assertEquals(List.of("part [\"a\",2]", "part [\"b\",3]", "version 0"), heard(this.feed.open()));
+        }
+        Assertions.assertEquals(List.of("a"), asked, "written once for all pages");
+        this.feed.forget("a");
+        Assertions.assertEquals(List.of("part [\"b\",3]", "version 0"), heard(this.feed.open()));
     }
 }

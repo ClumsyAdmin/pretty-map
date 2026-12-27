@@ -17,11 +17,12 @@ import com.minecraftcitiesnetwork.prettymap.store.MapFolders;
 import com.minecraftcitiesnetwork.prettymap.store.PieceStore;
 import com.minecraftcitiesnetwork.prettymap.web.LiveFeed;
 import com.minecraftcitiesnetwork.prettymap.web.MapServer;
-import com.minecraftcitiesnetwork.prettymap.web.People;
+import com.minecraftcitiesnetwork.prettymap.web.PagePart;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -72,7 +73,6 @@ public final class PrettyMap implements AutoCloseable {
     private final MapWorker worker;
     private final Thread thread;
     private final MapServer server;
-    private final People people;
     /** By their place in the settings, whenever they were added. */
     private final Map<Integer, Shown> worlds = new ConcurrentSkipListMap<>();
     private final Logger logger;
@@ -82,10 +82,9 @@ public final class PrettyMap implements AutoCloseable {
      *
      * @param packs    where textures come from, the winning pack first
      * @param defaults the properties of a block when nothing else is said
-     * @param people   who is on the map
      */
     public record Surroundings(@NotNull List<Path> packs, @NotNull Function<String, Map<String, String>> defaults,
-                               @NotNull BooleanSupplier isServerBusy, @NotNull People people) {
+                               @NotNull BooleanSupplier isServerBusy) {
     }
 
     /** Opens the pages. {@link #start} has to follow before anything is drawn, and {@link #add} brings worlds in. */
@@ -100,9 +99,8 @@ public final class PrettyMap implements AutoCloseable {
         this.shapes = new ShapeFiles(folder);
         this.props = new PropFiles(folder);
         this.worker = new MapWorker(this.packs, this.shapes, this.props, around.isServerBusy(), () -> settings.get().corePercent(), this::tell, logger);
-        this.people = around.people();
         PrettyMapSettings now = settings.get();
-        this.server = new MapServer(this::read, this::about, this::known, this::feedFor, this.people, extras, logger);
+        this.server = new MapServer(this::read, this::about, this::known, this::feedFor, extras, logger);
         try {
             this.server.moveTo(now.webAddress());
         } catch (IOException ex) {
@@ -122,6 +120,12 @@ public final class PrettyMap implements AutoCloseable {
     public void start(@NotNull List<Path> packs) {
         this.packs.add(packs);
         this.thread.start();
+    }
+
+    /** From now on the page has these parts of modules. Pages that are open load anew. */
+    public void showParts(@NotNull Collection<PagePart> parts) throws IOException {
+        String version = this.server.show(parts);
+        this.worlds.values().forEach(shown -> shown.feed.sendPage(version));
     }
 
     /** Goes by other resource packs before those of the settings from now on, or by new content of the same ones. */
@@ -204,7 +208,6 @@ public final class PrettyMap implements AutoCloseable {
     private @NotNull String about() {
         JsonObject json = new JsonObject();
         json.addProperty("title", this.settings.get().title());
-        json.addProperty("players", this.people.areShown());
         addVersions(json);
         JsonArray list = new JsonArray();
         this.worlds.values().stream().filter(shown -> shown.files.get() != null)

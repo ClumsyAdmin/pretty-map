@@ -1,5 +1,5 @@
 // Shows what a marker says, in the panel.
-import { follow } from './follow.js';
+import { lead } from './lead.js';
 import { panel } from './panel.js';
 import { readText } from './marker-text.js';
 import { travel } from './travel.js';
@@ -50,8 +50,8 @@ export class Card {
 
 	/** Makes the map move if the panel lies over the place. */
 	uncover({ matrix: m, eye, x: nowX, z: nowZ }) {
-		// Whoever follows a player keeps them in the middle
-		if (follow.id !== null) return;
+		// Whoever follows somebody keeps them in the middle
+		if (lead.isTaken) return;
 		const [x, y, z] = [this.place[0] - eye[0], this.place[1] + ZERO - eye[1], this.place[2] - eye[2]];
 		const [across, up, depth] = [0, 1, 3].map(axis => m[axis] * x + m[axis + 4] * y + m[axis + 8] * z + m[axis + 12]);
 		if (depth <= 0) return;

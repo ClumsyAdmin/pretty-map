@@ -1,9 +1,7 @@
-// Finds players, markers and coordinates of the open world.
-import { showFace } from './faces.js';
-import { follow } from './follow.js';
+// Finds markers, coordinates and what modules know of in the open world.
 import { book } from './marker-book.js';
 import { panel } from './panel.js';
-import { roster } from './roster.js';
+import { parts } from './parts.js';
 import './view.js';
 
 const MOST = 12;
@@ -39,8 +37,8 @@ function find(text) {
 		const rank = score(folded, text);
 		if (rank !== null) found.push({ name, rank, importance: 0, ...more });
 	};
-	for (const player of roster.players) {
-		add(player.name, fold(player.name), { kind: 'Player', player, choose: () => follow.start(player.id) });
+	for (const { kind, all } of parts.finders) {
+		for (const { name, ...more } of all()) add(name, fold(name), { kind, ...more });
 	}
 	for (const { id, name: kind, markers } of book.layers.values()) {
 		for (const marker of markers.values()) {
@@ -61,14 +59,14 @@ function findCoordinates(text) {
 const showMarker = async (layer, id) => (await import('./markers.js')).showFound(layer, id);
 const showSpot = async (x, z) => (await import('./markers.js')).showSpot(x, z);
 
-function rowFor({ name, kind, player, choose }) {
+function rowFor({ name, kind, decorate, choose }) {
 	const row = document.createElement('li'), button = document.createElement('button');
 	const label = document.createElement('span'), small = document.createElement('small');
 	button.type = 'button';
 	label.textContent = name;
 	small.textContent = kind;
 	button.append(label, small);
-	if (player) showFace(button, player);
+	decorate?.(button);
 	button.onclick = () => {
 		panel.close();
 		choose();
@@ -84,6 +82,7 @@ function look() {
 	nothing.hidden = !text || found.length > 0;
 }
 
+field.placeholder = `${['Place', ...parts.finders.map(({ kind }) => kind.toLowerCase())].join(', ')} or coordinates`;
 field.oninput = look;
 field.onkeydown = event => {
 	if (event.key !== 'Enter') return;
@@ -98,3 +97,5 @@ panel.listeners.push(open => {
 	field.focus();
 	field.select();
 });
+// This script comes last. The buttons come together, so that none of them moves
+document.querySelector('#panel').hidden = false;

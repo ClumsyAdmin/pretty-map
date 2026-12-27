@@ -21,7 +21,7 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - An update must give the same bytes as a full drawing: `PatchUpdateTest` and `MapUpdateTest` compare them after random
   changes. `-Dprettymap.changes`, `-Dprettymap.rounds` and `-Dprettymap.seed` make them longer or different.
 - Browsers keep each version of a file for good, so a version must never be used for other content.
-- Only `PrettyMapPlugin`, `Modules`, `Worlds`, `player`, `command`, `api`, `memory` and `marker.bukkit` may use Bukkit. Everything else runs and
+- Only `PrettyMapPlugin`, `Modules`, `Worlds`, `command`, `api`, `memory` and `marker.bukkit` may use Bukkit. Everything else runs and
   tests without a server.
 - `KnownCityTest` and `KnownShapesTest` compare with a map made by other means. They run only when `PRETTYMAP_KNOWN` and
   `PRETTYMAP_WORLD` name its folders.
@@ -64,13 +64,17 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   started, and what loads later, such as `props.js`, uses `makeProgramAside`, which does not hold up any picture.
 - `file.js` fetches files, and only the differences when the browser has an older version.
 - `mesher.js` runs in workers and turns pieces into faces with `mesh-blocks.js`, `mesh-cells.js` and `mesh-ground.js`.
-- `roster.js` holds who is on the map. `players.js` draws the names, `player-list.js` the list, and `follow.js` moves the
-  camera with a player. Changes that need no new picture must not call `touch()`.
-- `layers.js` is the list of what can be switched on and off. `markers.js` puts the layers of markers there, `players.js` the players.
+- PrettyMap itself knows nothing of players: all of that is in the module `players`, also its part of the page
+  (`modules/players/src/main/resources/page/players`). There `roster.js` holds who is on the map, `names.js` draws the names,
+  `list.js` the list, and `follow.js` moves the camera with a player. Changes that need no new picture must not call `touch()`.
+- A module adds to the page with a `PagePart` (`PrettyMapPlugin.addPart`): scripts, styles, pictures, and news through
+  `LiveFeed.send`. In the page `parts.js` is where they meet the rest, and `lead.js` lets one move the camera. Its files
+  count for the version of the page, so open pages load anew when a module comes, goes or changes.
+- `layers.js` is the list of what can be switched on and off. `markers.js` puts the layers of markers there, and modules theirs.
 - `where.js` tells the coordinates under the mouse, or in the middle of the picture without one.
   A right-click opens its own small box, the only thing besides the panel that opens.
 - `panel.js` opens and closes the one panel of the page: search, players, worlds, layers, or the marker that was clicked. A new
-  part is a button and an element in `index.html`; nothing opens anywhere else. Whoever takes a click on the map calls
+  part is a button and an element in `index.html`, or `panel.add` from a module; nothing opens anywhere else. Whoever takes a click on the map calls
   `preventDefault()` on its `pointerup`, or the panel closes.
 - `modules/*` are modules of plugin-infrastructure, loaded from `plugins/PrettyMap/modules/`. `Modules` owns their lifecycle:
   jars are read in `onEnable`, and start in the first tick, after commands are registered. PrettyMap knows nothing of them.
@@ -86,7 +90,6 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   that have no file of their own.
 - The module `nexo` works at most about a millisecond in each tick (`FurnitureMap`). Nexo answers only questions about
   entities in a world, so `FurnitureLooks` asks with a stand-in, and `Notes` leaves out what changes without being seen.
-- `PlayerSlot` is where the module `players` puts players on the map. Without it pages have no button for them.
 - Ask other plugins only for what is shown: Realty's lists look up the names of all owners.
 - `search.js` finds things, and `markers.js` shows what was found, also when its layer is off. `travel.js` glides the camera
   to a place; whatever moves the camera otherwise has to stop it.

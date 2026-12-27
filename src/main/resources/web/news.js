@@ -1,7 +1,6 @@
-// Hears from the server what was built, where players are, and which markers there are.
+// Hears from the server what was built, which markers there are, and what modules have to say.
 import { followMarkers } from './marker-book.js';
-import { wake } from './redraw.js';
-import { roster } from './roster.js';
+import { parts } from './parts.js';
 
 const LATER = 5000;
 /** The folder that this script came from, which is another one after each update of the plugin. */
@@ -16,10 +15,8 @@ export function listen(city, onChange, onUpdate) {
 		news = new EventSource(`live?world=${city.about.id}`);
 		news.addEventListener('page', event => OWN_PAGE && event.data !== OWN_PAGE && onUpdate(event.data));
 		news.addEventListener('change', event => onChange(JSON.parse(event.data)));
-		news.addEventListener('players', event => roster.replace(JSON.parse(event.data)));
-		news.addEventListener('moved', event => roster.move(JSON.parse(event.data)));
+		news.addEventListener('part', event => parts.tell(JSON.parse(event.data)));
 		news.addEventListener('markers', event => markers.hear(JSON.parse(event.data)));
-		for (const kind of ['players', 'moved']) news.addEventListener(kind, wake);
 		news.addEventListener('version', event => catchUp(+event.data));
 		news.onerror = () => {
 			wasLost = true;
@@ -42,6 +39,6 @@ export function listen(city, onChange, onUpdate) {
 		clearTimeout(waiting);
 		news.close();
 		markers.stop();
-		roster.replace([]);
+		parts.forget();
 	};
 }

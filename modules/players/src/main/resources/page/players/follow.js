@@ -1,7 +1,8 @@
 // Keeps the camera on a player, until somebody moves the map or the player is gone.
-import { touch } from './redraw.js';
+import { lead } from '../lead.js';
+import { touch } from '../redraw.js';
+import { moveTowards, shareOf, travel, zoomTowards } from '../travel.js';
 import { roster } from './roster.js';
-import { moveTowards, shareOf, travel, zoomTowards } from './travel.js';
 
 /** Farther away than FAR a player is a dot in the city, so the camera comes as close as NEAR. */
 const FAR = 400, NEAR = 250;
@@ -20,24 +21,23 @@ export const follow = {
 		distance = undefined;
 		travel.stop();
 		change(id);
+		lead.take(leader);
 	},
 
 	stop() {
-		if (this.id !== null) change(null);
+		if (this.id !== null) lead.stop();
 	},
 
 	toggle(id) {
 		if (id === this.id) this.stop();
 		else this.start(id);
 	},
+};
 
-	/** Moves the camera on, once for each frame. */
+const leader = {
 	move(camera, dt, now) {
-		const player = this.id !== null && roster.find(this.id);
-		if (!player) {
-			camera.lookUp = null;
-			return this.stop();
-		}
+		const player = roster.find(follow.id);
+		if (!player) return follow.stop();
 		const share = shareOf(dt, BEHIND), [x, y, z] = player.at(now);
 		camera.lookUp = y;
 		comeNear(camera, share);
@@ -45,6 +45,8 @@ export const follow = {
 		moveTowards(camera, x, z, share);
 		touch();
 	},
+
+	end: () => change(null),
 };
 
 function change(id) {

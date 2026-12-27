@@ -1,4 +1,4 @@
-// The list of layers, to switch each on and off: those of the markers, and the players. The browser remembers what was chosen.
+// The list of layers, to switch each on and off: those of the markers, and of modules. The browser remembers what was chosen.
 import { panel } from './panel.js';
 
 const KEY = 'layers';

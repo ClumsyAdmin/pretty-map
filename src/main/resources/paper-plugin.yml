@@ -45,6 +45,3 @@ permissions:
   prettymap.admin:
     description: Allows looking after the web map with /prettymap
     default: op
-  prettymap.hide:
-    description: Allows players to take themselves off the web map with /prettymap hide, and to come back. Only with the module players
-    default: true

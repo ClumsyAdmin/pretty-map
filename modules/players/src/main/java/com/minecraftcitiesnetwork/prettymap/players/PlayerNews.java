@@ -8,11 +8,16 @@ import org.jetbrains.annotations.NotNull;
 /** Tells open pages who is there when that changes, and otherwise only who moved. */
 final class PlayerNews {
 
+    /** The name of the module's part of the page. */
+    static final String PART = "players";
+    private static final String NOBODY = "{\"all\":[]}";
+
     private final LiveFeed feed;
     private List<Spot> last = List.of();
 
     PlayerNews(@NotNull LiveFeed feed) {
         this.feed = feed;
+        forget();
     }
 
     void tell(@NotNull List<Spot> now) {
@@ -20,7 +25,8 @@ final class PlayerNews {
         List<Spot> copy = List.copyOf(now);
         this.last = copy;
         if (!isSameGroup(before, now)) {
-            this.feed.sendPlayers(everybody(now));
+            String everybody = everybody(copy);
+            this.feed.send(PART, everybody, () -> everybody);
             return;
         }
         JsonArray moved = new JsonArray();
@@ -32,14 +38,15 @@ final class PlayerNews {
             }
         }
         if (!moved.isEmpty()) {
-            this.feed.sendMoves(moved.toString(), () -> everybody(copy));
+            this.feed.send(PART, "{\"moved\":" + moved + "}", () -> everybody(copy));
         }
     }
 
     /** Nobody looks: the next page has to hear about everybody. */
-    void forget() {
+    final void forget() {
         this.last = List.of();
-        this.feed.forgetPlayers();
+        // Told all the same: a page that comes back may still show players from before
+        this.feed.greet(PART, () -> NOBODY);
     }
 
     private static boolean isSameGroup(@NotNull List<Spot> before, @NotNull List<Spot> now) {
@@ -66,7 +73,7 @@ final class PlayerNews {
             }
             all.add(one);
         }
-        return all.toString();
+        return "{\"all\":" + all + "}";
     }
 
     private static void addPlace(@NotNull JsonArray to, @NotNull Spot spot) {

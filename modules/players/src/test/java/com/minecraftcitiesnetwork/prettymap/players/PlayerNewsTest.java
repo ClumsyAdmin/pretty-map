@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 class PlayerNewsTest {
 
+    private static final String ALL = "part [\"players\",{\"all\":[";
     private static final UUID A = new UUID(0, 1);
     private static final UUID B = new UUID(0, 2);
 
@@ -34,9 +35,9 @@ class PlayerNewsTest {
     @Test
     void onlyThoseWhoMovedAreSentAgain() {
         this.news.tell(List.of(spot(A, 1), spot(B, 2)));
-        Assertions.assertEquals(List.of("players [" + entry(A, 10) + "," + entry(B, 20) + "]"), this.page.heard());
+        Assertions.assertEquals(List.of(ALL + entry(A, 10) + "," + entry(B, 20) + "]}]"), this.page.heard());
         this.news.tell(List.of(spot(A, 1), spot(B, 2.5)));
-        Assertions.assertEquals(List.of("moved [1,25,640,-32,270]"), this.page.heard());
+        Assertions.assertEquals(List.of("part [\"players\",{\"moved\":[1,25,640,-32,270]}]"), this.page.heard());
         this.news.tell(List.of(spot(A, 1), spot(B, 2.5)));
         Assertions.assertEquals(List.of(), this.page.heard());
     }
@@ -46,15 +47,15 @@ class PlayerNewsTest {
         this.news.tell(List.of(Spot.of(A, "Ann", "", 1, 64, 0, 0)));
         this.page.heard();
         this.news.tell(List.of(Spot.of(A, "Ann", "0a1b", 1, 64, 0, 0)));
-        Assertions.assertEquals(List.of("players [[\"" + A + "\",\"Ann\",10,640,0,0,\"0a1b\"]]"), this.page.heard());
+        Assertions.assertEquals(List.of(ALL + "[\"" + A + "\",\"Ann\",10,640,0,0,\"0a1b\"]]}]"), this.page.heard());
         this.news.tell(List.of(Spot.of(A, "Ann", "0a1b", 2, 64, 0, 0)));
-        Assertions.assertEquals(List.of("moved [0,20,640,0,0]"), this.page.heard());
+        Assertions.assertEquals(List.of("part [\"players\",{\"moved\":[0,20,640,0,0]}]"), this.page.heard());
     }
 
     @Test
     void withoutFacesNoneAreTold() {
         this.news.tell(List.of(Spot.of(A, "Ann", null, 1, 64, 0, 0)));
-        Assertions.assertEquals(List.of("players [[\"" + A + "\",\"Ann\",10,640,0,0]]"), this.page.heard());
+        Assertions.assertEquals(List.of(ALL + "[\"" + A + "\",\"Ann\",10,640,0,0]]}]"), this.page.heard());
     }
 
     @Test
@@ -62,16 +63,16 @@ class PlayerNewsTest {
         this.news.tell(List.of(spot(A, 1), spot(B, 2)));
         this.page.heard();
         this.news.tell(List.of(spot(B, 2)));
-        Assertions.assertEquals(List.of("players [" + entry(B, 20) + "]"), this.page.heard());
+        Assertions.assertEquals(List.of(ALL + entry(B, 20) + "]}]"), this.page.heard());
         this.news.tell(List.of());
-        Assertions.assertEquals(List.of("players []"), this.page.heard());
+        Assertions.assertEquals(List.of(ALL + "]}]"), this.page.heard());
     }
 
     @Test
     void aNewPageHearsWhereEverybodyIsNow() {
         this.news.tell(List.of(spot(A, 1)));
         this.news.tell(List.of(spot(A, 7)));
-        Assertions.assertEquals(List.of("players [" + entry(A, 70) + "]"), new FeedPage(this.feed).heard());
+        Assertions.assertEquals(List.of(ALL + entry(A, 70) + "]}]"), new FeedPage(this.feed).heard());
     }
 
     @Test
@@ -79,8 +80,8 @@ class PlayerNewsTest {
         this.news.tell(List.of(spot(A, 1)));
         this.news.forget();
         FeedPage late = new FeedPage(this.feed);
-        Assertions.assertEquals(List.of("players []"), late.heard());
+        Assertions.assertEquals(List.of(ALL + "]}]"), late.heard());
         this.news.tell(List.of(spot(A, 1)));
-        Assertions.assertEquals(List.of("players [" + entry(A, 10) + "]"), late.heard());
+        Assertions.assertEquals(List.of(ALL + entry(A, 10) + "]}]"), late.heard());
     }
 }

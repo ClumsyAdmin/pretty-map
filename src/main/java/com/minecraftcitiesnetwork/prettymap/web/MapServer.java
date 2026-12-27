@@ -7,6 +7,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ExecutorService;
@@ -36,7 +37,7 @@ public final class MapServer implements AutoCloseable {
             Pattern.compile("/data/(shapes\\.json\\.gz|textures\\.gz|props\\.gz|(worlds/[a-z0-9_][a-z0-9_.-]*/)?"
                     + "(list\\.gz|rough\\.gz|tops\\.gz|[0-7]/-?\\d{1,7}_-?\\d{1,7}\\.gz"
                     + "|tops/-?\\d{1,7}_-?\\d{1,7}(,-?\\d{1,7}_-?\\d{1,7}){0,31}\\.gz))");
-    private static final Pattern FACE = Pattern.compile("/faces/([0-9a-f]+)\\.png");
+    private static final Pattern PICTURE = Pattern.compile("/data/parts/([a-z0-9-]+)/([a-z0-9-]+)\\.png");
     private static final Pattern ICON = Pattern.compile("/icons/([a-z0-9_.-]{1,130})\\.png");
     private static final Pattern VERSION = Pattern.compile("v=(\\d{1,18})(?:&from=(\\d{1,18}))?");
     private static final Pattern WORLD = Pattern.compile("world=([a-z0-9_.-]*)");
@@ -59,7 +60,6 @@ public final class MapServer implements AutoCloseable {
     private final Supplier<String> about;
     private final Supplier<String> known;
     private final Function<String, LiveFeed> feeds;
-    private final People people;
     private final Logger logger;
     private final Extras extras;
     private final PageFiles pageFiles = new PageFiles();
@@ -83,13 +83,12 @@ public final class MapServer implements AutoCloseable {
      * @param feeds   finds the news of a world by its name, which is empty when the page did not name one
      */
     public MapServer(@NotNull MapFiles files, @NotNull Supplier<String> about,
-                     @NotNull Supplier<String> known, @NotNull Function<String, LiveFeed> feeds, @NotNull People people, @NotNull Extras extras,
+                     @NotNull Supplier<String> known, @NotNull Function<String, LiveFeed> feeds, @NotNull Extras extras,
                      @NotNull Logger logger) throws IOException {
         this.files = files;
         this.about = about;
         this.known = known;
         this.feeds = feeds;
-        this.people = people;
         this.extras = extras;
         this.logger = logger;
         this.server = new WebServer(new Answers(), RENEWAL, logger);
@@ -107,6 +106,16 @@ public final class MapServer implements AutoCloseable {
      */
     public boolean moveTo(@NotNull WebAddress address) throws IOException {
         return this.server.moveTo(address);
+    }
+
+    /**
+     * From now on the page has these parts of modules.
+     *
+     * @return the version of the page, for {@link LiveFeed#sendPage}
+     */
+    public @NotNull String show(@NotNull Collection<PagePart> parts) throws IOException {
+        this.pageFiles.show(parts);
+        return this.pageFiles.version();
     }
 
     /** One request and what goes back. */
@@ -158,8 +167,8 @@ public final class MapServer implements AutoCloseable {
             icon(exchange, path.substring("/icons/".length(), path.length() - ".png".length()));
         } else if (DATA.matcher(path).matches()) {
             data(exchange, path.substring("/data/".length()));
-        } else if (path.startsWith("/faces/")) {
-            face(exchange, FACE.matcher(path));
+        } else if (path.startsWith("/data/parts/")) {
+            picture(exchange, PICTURE.matcher(path));
         } else {
             page(exchange, path.equals("/") ? PageFiles.START : path);
         }
@@ -217,13 +226,13 @@ public final class MapServer implements AutoCloseable {
         }
     }
 
-    private void face(@NotNull Exchange exchange, @NotNull Matcher path) throws IOException {
-        byte[] face = path.matches() ? this.people.face(path.group(1)) : null;
-        if (face == null) {
+    private void picture(@NotNull Exchange exchange, @NotNull Matcher path) throws IOException {
+        byte[] picture = path.matches() ? this.pageFiles.picture(path.group(1), path.group(2)) : null;
+        if (picture == null) {
             empty(exchange, 404);
         } else {
-            // Another skin has another address
-            send(exchange, face, "png", KEEP);
+            // Another picture has another address
+            send(exchange, picture, "png", KEEP);
         }
     }
 
@@ -257,7 +266,7 @@ public final class MapServer implements AutoCloseable {
     private void tell(@NotNull Exchange exchange, @NotNull LiveFeed feed, @NotNull BlockingQueue<String> news) {
         try {
             // A page from before an update may not be able to read the files of the map any more
-            String next = "retry: 5000\n\n" + LiveFeed.message("page", this.pageFiles.version());
+            String next = "retry: 5000\n\n" + LiveFeed.page(this.pageFiles.version());
             while (next == null || !next.equals(LiveFeed.END)) {
                 // A beat now and then shows whether the page is still there
                 byte[] text = (next == null ? ":\n\n" : next).getBytes(StandardCharsets.UTF_8);
