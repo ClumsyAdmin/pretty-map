@@ -188,7 +188,7 @@ let last = 0, scriptMs = 0, hasLookedAhead = false, mayLoadShapes = false;
 /** The first picture comes before any detail that is only nice to have. */
 let isFirstHere = false;
 
-const detailNow = () => isFirstHere ? sharpness.detailFrom(camera.shownPitch ?? camera.p, canvas.height) : sharpness.detail;
+const detailNow = () => isFirstHere ? sharpness.detailFrom(camera.shownPitch ?? camera.p, canvas.height, painter.faces) : sharpness.detail;
 
 function frame(now) {
 	if (app) wake();
