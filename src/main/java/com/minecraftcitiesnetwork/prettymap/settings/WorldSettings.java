@@ -13,7 +13,8 @@ public record WorldSettings(
         @Setting("title") @Nullable String title,
         @Setting("middle-x") int middleX,
         @Setting("middle-z") int middleZ,
-        @Setting("radius") int radius
+        @Setting("radius") int radius,
+        @Setting("start") @Nullable StartSettings start
 ) {
 
     private static final int DEFAULT_RADIUS = 3000;
@@ -21,6 +22,7 @@ public record WorldSettings(
 
     public WorldSettings {
         title = title == null ? world : title;
+        start = start == null ? StartSettings.WHOLE_WORLD : start;
         // A number that is missing arrives as 0
         radius = radius <= 0 ? DEFAULT_RADIUS : Math.min(LARGEST_RADIUS, radius);
     }

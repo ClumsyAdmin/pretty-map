@@ -21,12 +21,15 @@ public record PrettyMapSettings(
         @Setting("link") @Nullable String link,
         @Setting("certificate") @Nullable String certificate,
         @Setting("certificate-key") @Nullable String certificateKey,
+        @Setting("icon-names") @Nullable String iconNames,
+        @Setting("icon-names-side") @Nullable String iconNamesSide,
         @Setting("core-percent") int corePercent,
         @Setting("resource-packs") @Required @NotNull List<String> resourcePacks,
         @Setting("aliases") @Required @NotNull List<String> aliases
 ) {
 
     private static final int DEFAULT_PORT = 8110;
+    private static final List<String> SIDES = List.of("above", "below", "left", "right");
     private static final int DEFAULT_PERCENT = 50;
     /** With more than this the one thread that reads and writes for all builders would hold them up. */
     private static final int MOST_PERCENT = 800;
@@ -36,10 +39,16 @@ public record PrettyMapSettings(
         port = port <= 0 ? DEFAULT_PORT : port;
         corePercent = corePercent <= 0 ? DEFAULT_PERCENT : Math.min(MOST_PERCENT, corePercent);
         link = fullAddress(link == null ? "" : link.replaceAll("\\s", ""));
+        iconNames = word(iconNames).equals("always") ? "always" : "hover";
+        iconNamesSide = SIDES.contains(word(iconNamesSide)) ? word(iconNamesSide) : SIDES.getFirst();
         worlds = List.copyOf(worlds);
         resourcePacks = List.copyOf(resourcePacks);
         aliases = aliases.stream().map(PrettyMapSettings::commandName)
                 .filter(name -> !name.isEmpty()).distinct().toList();
+    }
+
+    private static @NotNull String word(@Nullable String written) {
+        return written == null ? "" : written.strip().toLowerCase(Locale.ROOT);
     }
 
     /** People write map.example.com, but a link needs to say how to get there. */

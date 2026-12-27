@@ -108,7 +108,6 @@ layout(location = 0) in vec3 point;
 layout(location = 1) in vec4 box;     // its left lower corner from the point, and its size, in pixels
 layout(location = 2) in vec4 from;    // the same in the sheet, from the top
 layout(location = 3) in float visible;
-uniform float strength;
 uniform highp sampler2D sheet;
 out vec2 uv;
 flat out float alpha;
@@ -116,12 +115,11 @@ flat out float alpha;
 void main() {
 	vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
 	uv = (from.xy + vec2(corner.x, 1. - corner.y) * from.zw) / vec2(textureSize(sheet, 0));
-	alpha = visible * strength;
+	alpha = visible;
 	gl_Position = matrix * vec4(point + at, 1);
 	// On whole pixels, so that text is sharp
 	vec2 pixel = round((gl_Position.xy / gl_Position.w * .5 + .5) * picture) + box.xy + corner * box.zw;
 	gl_Position.xy = (pixel / picture * 2. - 1.) * gl_Position.w;
-	gl_Position.z += matrix[3].z * pull;
 }`,
 	fragment: `#version 300 es
 precision highp float;

@@ -1,6 +1,5 @@
 // What the server knows about the city: its place, the shapes of blocks, which files there are, and how high it is.
 import { load, loadChange } from './file.js';
-import { homeOf } from './camera.js';
 import { BYTES, Heights, namesFor } from './heights.js';
 import { PROPS } from './levels.js';
 import { touch } from './redraw.js';

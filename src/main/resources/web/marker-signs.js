@@ -6,12 +6,20 @@ import { redraw, touch } from './redraw.js';
 const CELL = 8, FADE = 130;
 /** Empty space around each, in points of the screen. */
 const AROUND = 2, BESIDE_LABEL = 6;
+/** Between a picture and the name to its left or right. */
+const GAP = 2;
 /** Painting text takes time. What does not fit into this many milliseconds comes with the next picture. */
 const PAINTING = 3;
 const ZERO = 64;
 
 export class Signs {
 	#points = [];
+	/** Names that lie over everything else, with their points. */
+	#raised = [];
+	#side;
+	#areNamesShown;
+	/** The point under the mouse. Its name shows, also where there is no room for it. */
+	hovered = null;
 	#grid = new Uint8Array(0);
 	#columns = 0;
 	#rows = 0;
@@ -21,7 +29,10 @@ export class Signs {
 	numbers = new Float32Array(SIGN * 256);
 	count = 0;
 
-	constructor(gl) {
+	/** @param about what the settings say of the names of icons */
+	constructor(gl, { iconNames, iconNamesSide }) {
+		this.#areNamesShown = iconNames === 'always';
+		this.#side = iconNamesSide;
 		this.sheet = new Sheet(gl, touch);
 	}
 
@@ -46,6 +57,7 @@ export class Signs {
 		this.sheet.next();
 		this.#stop = performance.now() + PAINTING;
 		this.count = 0;
+		this.#raised.length = 0;
 		const step = dt / FADE, seen = findOnScreen(this.#points, camera, clientWidth, clientHeight);
 		const first = seen.indexOf(chosen);
 		if (first > 0) seen.unshift(...seen.splice(first, 1));
@@ -55,9 +67,10 @@ export class Signs {
 			// Those in the picture already keep their place, or they would jump to and fro while the map moves
 			const group = seen.slice(from, end), isOld = ({ sign }) => sign.picture > 0 || sign.label > 0;
 			for (const point of [...group.filter(isOld), ...group.filter(point => !isOld(point))]) {
-				this.#placeOne(point, middle, step);
+				this.#placeOne(point, middle, step, point === chosen || point === this.hovered);
 			}
 		}
+		for (const point of this.#raised) this.#write(point, middle, point.sign.text, point.sign.labelBox, point.sign.label);
 	}
 
 	#clearGrid(width, height) {
@@ -78,7 +91,7 @@ export class Signs {
 		if (sign.entry || point.icon === 'none') sign.version = sheet.version;
 	}
 
-	#placeOne(point, middle, step) {
+	#placeOne(point, middle, step, isWanted) {
 		this.#prepare(point);
 		const { sign } = point, { entry: picture, x } = sign;
 		// A dot lies on its place, and an icon stands on it
@@ -86,8 +99,10 @@ export class Signs {
 		if (picture?.isDot) bottom += picture.height / 2;
 		sign.box = picture && boxOver(x, bottom, picture);
 		let hasRoom = !picture || this.#isFree(sign.box, AROUND, sign.picture > 0);
-		if (picture) bottom -= picture.height;
-		const hasLabel = hasRoom && sign.size && this.#findLabel(point, bottom);
+		const labelBox = sign.size && this.#boxOfLabel(sign, bottom);
+		let hasLabel = hasRoom && labelBox && (!picture || this.#areNamesShown) && this.#findLabel(sign, labelBox);
+		const isRaised = isWanted && hasRoom && labelBox && !hasLabel;
+		hasLabel ||= isRaised;
 		if (!picture) hasRoom = false;
 		// Only now, as a label may touch its own picture
 		else if (hasRoom) this.#claim(sign.box);
@@ -96,16 +111,28 @@ export class Signs {
 		if (sign.picture && picture) this.#write(point, middle, picture, sign.box, sign.picture);
 		if (sign.label) {
 			// What fades out goes along with its point
-			sign.labelBox = boxOver(x, bottom, sign.size);
+			sign.labelBox = labelBox;
 			if (hasLabel) sign.text ??= this.sheet.label(point.label, point.size);
-			if (sign.text) this.#write(point, middle, sign.text, sign.labelBox, sign.label);
-			else sign.label = 0;
+			if (!sign.text) sign.label = 0;
+			else if (isRaised) this.#raised.push(point);
+			else this.#write(point, middle, sign.text, labelBox, sign.label);
+		}
+	}
+
+	/** @param bottom where the picture ends, or the name when there is none */
+	#boxOfLabel({ x, size, box }, bottom) {
+		if (!box) return boxOver(x, bottom, size);
+		const [left, top, right] = box, middle = (top + bottom + size.height) / 2;
+		switch (this.#side) {
+			case 'below': return boxOver(x, bottom + size.height, size);
+			case 'left': return boxOver(left - GAP - size.width / 2, middle, size);
+			case 'right': return boxOver(right + GAP + size.width / 2, middle, size);
+			default: return boxOver(x, top, size);
 		}
 	}
 
 	/** Whether there is room for its label, and it is painted or there is time to paint it. */
-	#findLabel({ sign }, bottom) {
-		const box = boxOver(sign.x, bottom, sign.size);
+	#findLabel(sign, box) {
 		if (!this.#isFree(box, BESIDE_LABEL, sign.label > 0)) return false;
 		this.#claim(box);
 		if (sign.text || performance.now() < this.#stop) return true;

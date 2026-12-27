@@ -2,6 +2,7 @@
 import { panel } from '../panel.js';
 import { showFace } from './faces.js';
 import { follow } from './follow.js';
+import { choose } from './player-card.js';
 import { roster } from './roster.js';
 
 const part = document.createElement('div');
@@ -10,7 +11,6 @@ part.id = 'players';
 nobody.textContent = 'No players';
 part.append(list, nobody);
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-const isPhone = matchMedia('(max-width: 600px)');
 /** The rows by the id of their player. They stay when the list closes. */
 const rows = new Map();
 
@@ -18,10 +18,7 @@ function rowFor(player) {
 	const row = document.createElement('li'), button = document.createElement('button');
 	button.type = 'button';
 	button.append(player.name);
-	button.onclick = () => {
-		follow.toggle(player.id);
-		if (isPhone.matches) panel.close();
-	};
+	button.onclick = () => choose(player.id);
 	row.append(button);
 	return row;
 }

@@ -76,7 +76,7 @@ public void onEnable() {
 
 For a border or an outline alone, use `Marker.ground` with `fill(colour, 0)`. A click inside it then goes to what lies there.
 
-`Marker.area` with one height is flat and does not follow hills, `Marker.ground` does. What lies behind a building shines through faintly.
+`Marker.area` with one height is flat and does not follow hills, `Marker.ground` does. Lines behind a building shine through faintly, icons and names lie over everything.
 
 ## Text
 
@@ -97,5 +97,8 @@ forgets to clean a player's text would let that player run scripts in the browse
 you come from one of them, turn your HTML into the marks above. Pictures and tables inside the details are not
 possible.
 
-This is also missing: text that shows while the mouse is over a marker, dashed lines, and one marker with several
+The name of an icon shows while the mouse is over it, or always, as `icon-names` in `settings.yml` says. Names without an
+icon always show.
+
+This is also missing: details that show while the mouse is over a marker, dashed lines, and one marker with several
 separate areas. Use one marker for each area, with the same label.

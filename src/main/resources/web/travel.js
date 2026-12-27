@@ -1,5 +1,4 @@
 // Glides the camera to a place, until it is there or somebody moves the map.
-import { FARTHEST } from './camera.js';
 import { touch } from './redraw.js';
 
 /** The camera gets there about this fast, in milliseconds. */
@@ -29,9 +28,10 @@ export function moveTowards(camera, x, z, share) {
 }
 
 /** Zooms a share of the way to a distance. Returns whether it is there. */
-export function zoomTowards(camera, distance, share) {
+export function zoomTowards(camera, wanted, share) {
+	const distance = Math.min(wanted, camera.farthest);
 	const isThere = Math.abs(camera.d / distance - 1) < .002;
-	camera.d = isThere ? distance : Math.min(FARTHEST, camera.d * (distance / camera.d) ** share);
+	camera.d = isThere ? distance : camera.d * (distance / camera.d) ** share;
 	return isThere;
 }
 
@@ -58,7 +58,7 @@ export const travel = {
 		if (lastDistance !== undefined && camera.d !== lastDistance) goal.distance = null;
 		if (goal.distance !== null && zoomTowards(camera, goal.distance, share)) goal.distance = null;
 		lastDistance = camera.d;
-		if (moveTowards(camera, goal.x, goal.z, share) && goal.distance === null) {
+		if (moveTowards(camera, ...camera.within(goal.x, goal.z), share) && goal.distance === null) {
 			goal = null;
 			this.onRest();
 		}

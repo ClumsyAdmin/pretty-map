@@ -10,7 +10,7 @@ const INSIDE_FROM = 3;
 /** "2814 4152", "2814, 75, 4152" and "x 2814 z 4152" are all coordinates. The height in the middle does not matter. */
 const COORDINATES = /^x?\s*(-?\d{1,8})\s*[,\s]\s*(?:y?\s*-?\d{1,4}\s*[,\s]\s*)?z?\s*(-?\d{1,8})$/i;
 
-const part = document.querySelector('#search'), field = part.querySelector('input');
+const part = document.querySelector('#search'), field = document.querySelector('#bar input');
 const list = part.querySelector('ul'), nothing = part.querySelector('p');
 const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -69,6 +69,9 @@ function rowFor({ name, kind, decorate, choose }) {
 	decorate?.(button);
 	button.onclick = () => {
 		panel.close();
+		field.value = '';
+		// The keyboard of a phone goes too
+		field.blur();
 		choose();
 	};
 	row.append(button);
@@ -79,23 +82,30 @@ function look() {
 	const text = fold(field.value.trim()), found = text ? find(text) : [];
 	list.replaceChildren(...found.map(rowFor));
 	list.scrollTop = 0;
-	nothing.hidden = !text || found.length > 0;
+	nothing.hidden = found.length > 0;
+	if (text) panel.open(part);
+	else if (!part.hidden) panel.close();
 }
 
-field.placeholder = `${['Place', ...parts.finders.map(({ kind }) => kind.toLowerCase())].join(', ')} or coordinates`;
 field.oninput = look;
+// A search that was left for something else is still there, and typing replaces it
+field.onclick = () => {
+	if (!part.hidden) return;
+	field.select();
+	look();
+};
 field.onkeydown = event => {
+	if (event.key === 'ArrowDown' && part.hidden) look();
+	if (event.key === 'Escape') {
+		field.value = '';
+		look();
+		field.blur();
+	}
 	if (event.key !== 'Enter') return;
 	// Or the same key would also press the button that has the focus afterwards
 	event.preventDefault();
+	look();
 	list.querySelector('button')?.click();
 };
-panel.listeners.push(open => {
-	if (open !== part) return;
-	// The last search is still there, to choose another of its results, and typing replaces it
-	look();
-	field.focus();
-	field.select();
-});
 // This script comes last. The buttons come together, so that none of them moves
 document.querySelector('#panel').hidden = false;

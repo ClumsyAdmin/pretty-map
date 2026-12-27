@@ -27,18 +27,13 @@ export const follow = {
 	stop() {
 		if (this.id !== null) lead.stop();
 	},
-
-	toggle(id) {
-		if (id === this.id) this.stop();
-		else this.start(id);
-	},
 };
 
 const leader = {
 	move(camera, dt, now) {
 		const player = roster.find(follow.id);
 		if (!player) return follow.stop();
-		const share = shareOf(dt, BEHIND), [x, y, z] = player.at(now);
+		const share = shareOf(dt, BEHIND), [east, y, south] = player.at(now), [x, z] = camera.within(east, south);
 		camera.lookUp = y;
 		comeNear(camera, share);
 		if (x === camera.x && z === camera.z) return;

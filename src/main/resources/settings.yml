@@ -10,6 +10,13 @@ worlds:
     middle-x: 0
     middle-z: 0
     radius: 3000
+    # How it looks when somebody opens it. x and z are in the middle of the window, blocks is how many of them fit
+    # across the shorter side of the window, and view is flat, angled or 3d. Without these lines the whole world is shown from above.
+#    start:
+#      x: 0
+#      z: 0
+#      blocks: 1500
+#      view: flat
 #  - world: world_nether
 #    title: Nether
 #    middle-x: 0
@@ -18,6 +25,11 @@ worlds:
 
 # The name in the browser's tab.
 title: Map
+
+# The names of icons: hover shows them while the mouse is on the icon, and always shows as many as there is room for.
+# Their side is above, below, left or right. Names without an icon, such as those of towns, always show.
+icon-names: hover
+icon-names-side: above
 
 # Where the map can be opened. With a web server in front of it on the same computer, use 127.0.0.1 as the address.
 address: 0.0.0.0

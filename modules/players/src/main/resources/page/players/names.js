@@ -8,6 +8,7 @@ import { parts } from '../parts.js';
 import '../view.js';
 import { showFace } from './faces.js';
 import { follow } from './follow.js';
+import { choose } from './player-card.js';
 import { roster } from './roster.js';
 
 /** Heights in the picture are counted from the bottom of the world, and a name floats above the head. */
@@ -168,7 +169,7 @@ function listenForClicks(canvas) {
 		if (!down || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > STILL) return;
 		const sign = signAt(event, event.pointerType === 'touch');
 		if (!sign) return;
-		follow.toggle(sign.player.id);
+		choose(sign.player.id);
 		// Not a click on the map
 		event.preventDefault();
 	});

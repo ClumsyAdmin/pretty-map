@@ -5,9 +5,9 @@ import { LINE } from './marker-shapes.js';
 
 const BYTES = 4, HEIGHT_OF_ZERO = 64;
 /** Enough against flicker on walls, and from far away against the coarse shapes of buildings. */
-const PULL = .01, PULL_SIGNS = .025;
-/** How strongly outlines and points behind buildings shine through. */
-const LINES_BEHIND = .18, SIGNS_BEHIND = .35;
+const PULL = .01;
+/** How strongly outlines behind buildings shine through. */
+const LINES_BEHIND = .18;
 /** How many pixels are added to the line around the chosen marker. */
 const CHOSEN = 3;
 /** The numbers of a point: place 3, box 4, place in the sheet 4, how visible 1. */
@@ -146,7 +146,9 @@ export class MarkerPainter {
 		gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
 		signs.sheet.use();
 		this.#fill(this.#points, signs.numbers, signs.count, gl.STREAM_DRAW);
-		this.#drawTwice(this.#signs, { ...common, pull: PULL_SIGNS * lens }, [this.#points], SIGNS_BEHIND);
+		// Over everything, also a station below the ground: half behind a roof it would look sunk
+		gl.depthFunc(gl.ALWAYS);
+		this.#drawAll(this.#signs, common, [this.#points]);
 		gl.bindVertexArray(null);
 		gl.depthMask(true);
 		gl.depthFunc(gl.LEQUAL);
@@ -170,11 +172,16 @@ export class MarkerPainter {
 		if (!lists.some(({ count }) => count)) return;
 		for (const [compare, strength] of [[gl.GREATER, behind], [gl.LEQUAL, 1]]) {
 			gl.depthFunc(compare);
-			this.#use(program, { ...settings, strength });
-			for (const { layout, count } of lists) {
-				gl.bindVertexArray(layout);
-				gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-			}
+			this.#drawAll(program, { ...settings, strength }, lists);
+		}
+	}
+
+	#drawAll(program, settings, lists) {
+		const gl = this.#gl;
+		this.#use(program, settings);
+		for (const { layout, count } of lists) {
+			gl.bindVertexArray(layout);
+			gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
 		}
 	}
 }

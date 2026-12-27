@@ -25,7 +25,11 @@ A file from before there was a list still works, and its map stays as it is. Whe
 
 People can search for players, for the names of markers in all layers of the open world, also in those that are switched off, and for coordinates such as `120 -40`.
 
-A corner of the map shows the coordinates under the mouse. On a phone they are those in the middle of the map. A click there copies them. A right-click on the map offers the coordinates of that place.
+The map shows the coordinates under the mouse, and on a phone those in the middle of the map. A click there copies them. A right-click on the map offers the coordinates of that place, and a click on a player or a marker shows theirs.
+
+## How the map opens
+
+In `settings.yml` each world can have a `start`: the place in the middle, how many blocks the window shows, and whether the view is flat, angled or 3D, which looks along the streets. Without it the whole world is shown from above. `icon-names` says whether the names of icons always show, or only under the mouse, and `icon-names-side` on which side of the icon.
 
 ## Markers
 
@@ -38,7 +42,7 @@ Players on the map and everything about other plugins are modules: small jars th
 | Jar | Needs | What it adds |
 | --- | --- | --- |
 | `prettymap-players` | | Players with their names and faces, the list of players, and `/prettymap hide` and `show` |
-| `prettymap-realty` | Realty, WorldGuard | Plots for sale and plots for rent, both off at first. They say the price, never whose the plot is. With `listing` in its `config.yml` each links to its page on your website |
+| `prettymap-realty` | Realty, WorldGuard | Plots for sale and plots for rent, both off at first. They say the price, never whose the plot is. With `other-plots: true` in its `config.yml` all other plots are there as well, also off at first, so that the search finds every plot. With `listing` in its `config.yml` each links to its page on your website |
 | `prettymap-directions` | Directions, WorldGuard | Stations and bus stops, with the lines that stop there. Draw the lines themselves in `markers.yml` |
 | `prettymap-chunkyborder` | Chunky, ChunkyBorder | The border of each world. Its name, colour, width and whether it is shown at first come from `map-options` in ChunkyBorder's `config.yml`. The map ends at the border, unless `show-beyond` in the module's `config.yml` is `true`. Give each world in `settings.yml` the middle and radius of its border, or there is empty sky around the land |
 | `prettymap-chestshop` | ChestShop and Treasury of [hibernia-economy](https://github.com/ParadauxIO/hibernia-economy) | Every shop with its item, prices, stock and owner, off at first. The search finds an item in all shops and lists the cheapest first. Shops that their owner has hidden from `/find` are left out |
@@ -82,12 +86,13 @@ One world, a circle of 6 km across with a large city, drawn from nothing on the 
 | | PrettyMap | BlueMap 5.31 | squaremap 1.4.4 |
 | --- | --- | --- | --- |
 | View | 3D | 3D | Flat |
-| Time | 1 min 27 s | 1 h 16 min | 20 s |
-| Processor time | 1.3 min | 153 min | 1.1 min |
-| Space on disk | 66 MB | 2.2 GB | 16 MB |
+| Time | 58 s | 1 h 16 min | 15 s |
+| Processor time | 0.9 min | 153 min | 0.8 min |
+| Space on disk | 52 MB | 2.2 GB | 16 MB |
 
-- PrettyMap was allowed one whole processor core (`core-percent: 100`). Its default is half a core, which takes about twice as long. More cores make it faster: when we measured a later version, 100 took 1 min 18 s, 200 took 33 s and 400 took 21 s.
-- BlueMap used its default of one thread. Other work ran on the computer at the same time, so its time would be somewhat shorter on a quiet one. Processor time is the fairer figure.
+- PrettyMap was allowed one whole processor core (`core-percent: 100`). Its default is half a core, which takes about twice as long. More cores make it faster: 200 took 29 s and 400 took 17 s.
+- Right after drawing, PrettyMap's map takes 83 MB. It is packed to 52 MB while there is nothing to draw, which took another 0.3 min of processor time.
+- BlueMap used its default of one thread. We measured it once, while other work ran on the computer, so its time would be somewhat shorter on a quiet one. Processor time is the fairer figure. The other two are the mean of two runs each on a quiet computer.
 - squaremap used several cores, which is its default.
 - Pl3xMap ran out of memory with 3 GB, and we did not try it with more. We did not measure dynmap.
 - We measured this ourselves on one world. Yours will give other figures.
@@ -110,7 +115,7 @@ The other columns come from each project's own documentation and files. Tell us 
 ### When another one suits you better
 
 - **BlueMap** if you need another platform than Paper, an older Minecraft version, a night view, or the map in an SQL database.
-- **squaremap** if a flat map is enough. It draws faster and takes less space.
+- **squaremap** if a flat map is enough. It takes a little less work to draw, and less space.
 - **dynmap** if you need an older Minecraft version or storage in S3.
 
 ## How it works

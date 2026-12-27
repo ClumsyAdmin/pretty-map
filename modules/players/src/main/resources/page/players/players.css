@@ -1,8 +1,11 @@
 /* The names on the map, and the faces beside them, in the list and in the search. Loaded after map.css of PrettyMap */
-#panel li img {
-	width: 20px;
-	height: 20px;
-	margin-right: 10px;
+#panel li img,
+#card strong img {
+	/* A face has 8 by 8 pixels, so 16 shows all of them equally large */
+	width: 16px;
+	height: 16px;
+	margin: 2px 10px 2px 0;
+	vertical-align: top;
 	image-rendering: pixelated;
 }
 

@@ -1,11 +1,11 @@
-// The one panel of the page: a row of buttons, and under it whatever is open. Only one thing is open at a time, and the
-// same button, the cross, Escape or a click on an empty place of the map closes it.
+// The one panel of the page: the field of the search and a row of buttons, and under them whatever is open. Only one thing is
+// open at a time, and the same button, Escape or a click on an empty place of the map closes it.
 import { lead } from './lead.js';
 
 /** A hand that moved further, or stayed longer, did not click. In pixels and milliseconds. */
 const STILL = 6, BRIEF = 500;
 
-const box = document.querySelector('#panel'), closer = box.querySelector('#close');
+const box = document.querySelector('#panel');
 const openers = [...box.querySelectorAll('[aria-controls]')];
 const openerOf = part => openers.find(button => button.getAttribute('aria-controls') === part?.id);
 let current = null;
@@ -31,7 +31,7 @@ export const panel = {
 		if (!isThere && part === current) this.close();
 	},
 
-	/** Adds a part of a module, and its button behind that of the search. */
+	/** Adds a part of a module, and its button behind the search. */
 	add(name, part) {
 		const button = document.createElement('button'), before = openerOf(document.querySelector('#worlds'));
 		part.hidden = true;
@@ -51,7 +51,6 @@ function change(part) {
 	current = part;
 	if (part) part.hidden = false;
 	box.classList.toggle('open', part !== null);
-	closer.hidden = !part;
 	for (const button of openers) button.setAttribute('aria-expanded', button === openerOf(part));
 	panel.listeners.forEach(tell => tell(part));
 }
@@ -61,8 +60,7 @@ function listen(button) {
 	button.onclick = () => (part === current ? panel.close() : panel.open(part));
 }
 
-openers.forEach(listen);
-closer.onclick = () => panel.close();
+openers.filter(({ tagName }) => tagName === 'BUTTON').forEach(listen);
 document.querySelector('#worlds').addEventListener('click', event => {
 	// Not when the world went into a tab of its own
 	if (event.defaultPrevented) panel.close();
@@ -75,7 +73,7 @@ box.addEventListener('keydown', event => {
 	// Otherwise the map would move too
 	event.stopPropagation();
 	event.preventDefault();
-	const stops = [...current.querySelectorAll('input, button, a')].filter(stop => stop.offsetParent);
+	const stops = [openerOf(current), ...current.querySelectorAll('button, a')].filter(stop => stop?.offsetParent);
 	stops[Math.max(0, stops.indexOf(document.activeElement) + steps)]?.focus();
 });
 

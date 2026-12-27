@@ -7,7 +7,6 @@ import { MarkerPainter } from './marker-painter.js';
 import { cutShape } from './marker-shapes.js';
 import { pick } from './marker-pick.js';
 import { Signs } from './marker-signs.js';
-import { panel } from './panel.js';
 import { touch } from './redraw.js';
 import { lead } from './lead.js';
 import { parts } from './parts.js';
@@ -24,8 +23,14 @@ const NEAR = 250, AROUND = 3, LEAST = 120;
 const GUEST = 'found', SPOT = 'spot';
 
 const { canvas, gl } = view;
-const painter = new MarkerPainter(gl), signs = new Signs(gl);
-const card = new Card(), part = document.querySelector('#card');
+const painter = new MarkerPainter(gl), signs = new Signs(gl, view.about);
+/** Something found leaves the map with its card. */
+const card = new Card(() => {
+	touch();
+	if (!guest) return;
+	guest = null;
+	showLayers();
+});
 /** Ids of layers whose lines and areas have to be made before they can be seen. */
 const unmade = new Set();
 let shownLayers = [], camera, hand, lastClick, guest = null;
@@ -104,11 +109,15 @@ function refreshCard() {
 	if (!now) return card.hide();
 	if (now === marker) return;
 	if (guest) guest = now;
-	card.show(now, now.point ?? card.place, spotOf(now, card.place));
+	show(now, now.point ?? card.place);
 }
 
 /** The x and z that a card tells. */
 const spotOf = ({ point, line }, place) => line ? null : point ? [point[0], point[2]] : [place[0], place[2]];
+
+function show(marker, place) {
+	card.show(marker, place, card.layer === SPOT ? 'Coordinates' : book.layers.get(card.layer)?.name ?? '', spotOf(marker, place));
+}
 
 /** Shows a marker of any layer that somebody searched for, and goes there. */
 export function showFound(layer, id) {
@@ -137,7 +146,7 @@ function arrive(marker) {
 	const { point, shape, nearest = 0, farthest = Infinity } = marker, now = view.cam;
 	const [x, y, z, size] = point ?? [shape.reach[0] + middle()[0], shape.reach[1], shape.reach[2] + middle()[1], shape.reach[3]];
 	const wanted = point ? Math.min(now.d, NEAR) : Math.max(LEAST, size * AROUND);
-	card.show(marker, [x, y, z], spotOf(marker, [x, y, z]));
+	show(marker, [x, y, z]);
 	card.focus();
 	lead.stop();
 	travel.to(x, z, Math.max(nearest * 1.2, Math.min(farthest * .6, wanted)));
@@ -150,7 +159,7 @@ function open(marker, place) {
 		showLayers();
 		card.layer = shownLayers.find(({ markers }) => markers.get(marker.id) === marker).id;
 	}
-	card.show(marker, marker.point ?? place, spotOf(marker, place));
+	show(marker, marker.point ?? place);
 	card.uncover(camera);
 	touch();
 }
@@ -172,6 +181,14 @@ function click(x, y, slack) {
 	return true;
 }
 
+/** The name of a point under the mouse shows. */
+function hover(point) {
+	if (point === signs.hovered) return;
+	signs.hovered = point;
+	canvas.style.cursor = point ? 'pointer' : '';
+	touch();
+}
+
 canvas.addEventListener('pointerdown', event => {
 	hand = event.isPrimary && event.button === 0 ? { x: event.clientX, y: event.clientY, since: event.timeStamp } : null;
 });
@@ -187,10 +204,11 @@ canvas.addEventListener('pointerup', event => {
 });
 canvas.addEventListener('pointermove', event => {
 	if (event.buttons || event.pointerType === 'touch' || !camera) return;
-	const isOverPoint = pick(event.clientX, event.clientY, MOUSE, { signs: signs.shown, shapes: [], camera, middle: middle(),
-		canvas }).some(hasSomethingToSay);
-	canvas.style.cursor = isOverPoint ? 'pointer' : '';
+	const [point = null] = pick(event.clientX, event.clientY, MOUSE, { signs: signs.shown, shapes: [], camera, middle: middle(),
+		canvas }).filter(hasSomethingToSay);
+	hover(point);
 });
+canvas.addEventListener('pointerleave', () => hover(null));
 addEventListener('keydown', event => {
 	if (event.key !== 'Enter' || event.target.closest('button, a, input, textarea')) return;
 	const x = innerWidth / 2, y = innerHeight / 2;
@@ -213,15 +231,5 @@ view.overlay = {
 		card.mark();
 	},
 };
-// The marker that is open has a line around it
-let wasOpen = false;
-panel.listeners.push(open => {
-	if (wasOpen || open === part) touch();
-	const isOver = wasOpen && open !== part && guest;
-	wasOpen = open === part;
-	if (!isOver) return;
-	guest = null;
-	showLayers();
-});
 book.onChange = take;
 take(null);

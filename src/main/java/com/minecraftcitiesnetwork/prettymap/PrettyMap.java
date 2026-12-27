@@ -10,6 +10,7 @@ import com.minecraftcitiesnetwork.prettymap.build.MapWorld;
 import com.minecraftcitiesnetwork.prettymap.build.PropFiles;
 import com.minecraftcitiesnetwork.prettymap.build.ShapeFiles;
 import com.minecraftcitiesnetwork.prettymap.settings.PrettyMapSettings;
+import com.minecraftcitiesnetwork.prettymap.settings.WorldSettings;
 import com.minecraftcitiesnetwork.prettymap.shape.Packs;
 import com.minecraftcitiesnetwork.prettymap.store.GroundMap;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
@@ -207,11 +208,23 @@ public final class PrettyMap implements AutoCloseable {
     /** What the page has to know before anything else. */
     private @NotNull String about() {
         JsonObject json = new JsonObject();
-        json.addProperty("title", this.settings.get().title());
+        PrettyMapSettings now = this.settings.get();
+        json.addProperty("title", now.title());
+        json.addProperty("iconNames", now.iconNames());
+        json.addProperty("iconNamesSide", now.iconNamesSide());
         addVersions(json);
         JsonArray list = new JsonArray();
-        this.worlds.values().stream().filter(shown -> shown.files.get() != null)
-                .forEach(shown -> list.add(about(shown)));
+        this.worlds.forEach((place, shown) -> {
+            if (shown.files.get() != null) {
+                JsonObject world = about(shown);
+                // Other worlds need a restart, so the list may be shorter than it was
+                if (place < now.worlds().size()) {
+                    WorldSettings wanted = now.worlds().get(place);
+                    world.add("start", new Gson().toJsonTree(wanted.start().numbers(wanted)));
+                }
+                list.add(world);
+            }
+        });
         json.add("worlds", list);
         return json.toString();
     }

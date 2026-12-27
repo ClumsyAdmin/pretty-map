@@ -1,15 +1,22 @@
 // Mouse, fingers, keys and buttons.
-import { FARTHEST, NEAREST } from './camera.js';
+import { NEAREST } from './camera.js';
 import { touch } from './redraw.js';
+import { shareOf, zoomTowards } from './travel.js';
 import { TwoFingers } from './two-fingers.js';
 
 const STEEPEST = 86;
 const DEGREES_PER_PIXEL = .3;
 /** How many blocks a held key moves per millisecond, for each block of distance. */
 const KEY_SPEED = .0012, KEY_TURN = .08;
+/** The keys that do the same as the buttons, and how fast both zoom, in milliseconds. */
+const ZOOM_KEYS = { '+': .5, '=': .5, '-': 2 }, ZOOM_PACE = 90;
 const KEYS = { forward: ['w', 'arrowup'], back: ['s', 'arrowdown'], left: ['a', 'arrowleft'], right: ['d', 'arrowright'] };
 /** A finger that only taps slips about this far, in pixels. */
 const SLIP = 6;
+/** How far the camera leans, in degrees: 3D begins ANGLED, and the same button again goes down to LOW. */
+const ANGLED = 48, LOW = 72;
+/** Up to so many degrees it is flat, and up to so many more or less ANGLED. */
+const FLAT_TO = 15, ANGLED_TO = 60;
 const between = (value, least, most) => Math.min(most, Math.max(least, value));
 
 /**
@@ -29,13 +36,17 @@ function claimFingers(canvas) {
 export class Controls {
 	#canvas;
 	#camera;
-	#buttons = [...document.querySelectorAll('[data-p]')];
+	#flat = document.querySelector('#flat');
+	#solid = document.querySelector('#solid');
 	#keys = new Set();
 	#goal = null;
+	/** The distance that the buttons zoom to, or null. */
+	#distance = null;
 	#speed = [0, 0];
 	#lastMove = 0;
 	#dragged = 0;
 	#onPan;
+	#onRest;
 	#two = null;
 	/** Zooms towards the middle of the picture instead of the pointer. */
 	keepsMiddle = false;
@@ -50,12 +61,17 @@ export class Controls {
 		this.#canvas = canvas;
 		this.#camera = camera;
 		this.#onPan = onPan;
-		for (const button of this.#buttons) {
-			button.onclick = () => {
-				const pitch = +button.dataset.p;
-				this.#goal = { p: pitch, r: pitch ? camera.r || 30 : 0 };
-			};
-		}
+		this.#onRest = onRest;
+		const lean = (p, r) => {
+			this.#goal = { p, r };
+			touch();
+		};
+		this.#flat.onclick = () => lean(0, 0);
+		this.#solid.onclick = () => {
+			const now = this.#goal?.p ?? camera.p;
+			lean(now >= FLAT_TO && now < ANGLED_TO ? LOW : ANGLED, camera.r || 30);
+		};
+		for (const button of document.querySelectorAll('[data-zoom]')) button.onclick = () => this.#zoomBy(+button.dataset.zoom);
 		canvas.oncontextmenu = event => event.preventDefault();
 		claimFingers(canvas);
 		canvas.onpointerdown = event => this.#grab(event);
@@ -72,6 +88,7 @@ export class Controls {
 		}, { passive: false });
 		addEventListener('keydown', event => {
 			if (event.metaKey || event.ctrlKey || /INPUT|TEXTAREA/.test(event.target.tagName)) return;
+			if (ZOOM_KEYS[event.key]) this.#zoomBy(ZOOM_KEYS[event.key]);
 			this.#keys.add(event.key.toLowerCase());
 		});
 		addEventListener('keyup', event => this.#keys.delete(event.key.toLowerCase()));
@@ -81,18 +98,21 @@ export class Controls {
 
 	/** Marks the button that fits the camera. */
 	showPitch() {
-		const now = this.#camera.p < 15 ? 0 : this.#camera.p < 60 ? 1 : 2;
-		this.#buttons.forEach((button, i) => button.setAttribute('aria-pressed', i === now));
+		const isFlat = this.#camera.p < FLAT_TO;
+		if (this.#flat.ariaPressed === String(isFlat)) return;
+		this.#flat.ariaPressed = isFlat;
+		this.#solid.ariaPressed = !isFlat;
 	}
 
 	stop() {
-		this.#goal = null;
+		this.#goal = this.#distance = null;
 		this.#speed = [0, 0];
 	}
 
 	/** Goes on with whatever is moving. */
 	move(dt) {
 		if (this.#goal) this.#approach(dt);
+		if (this.#distance) this.#comeCloser(dt);
 		this.#moveByKeys(dt);
 		if (!this.hands.size && Math.hypot(...this.#speed) > .01) {
 			this.#slide(this.#speed[0] * dt, this.#speed[1] * dt);
@@ -111,6 +131,20 @@ export class Controls {
 		}
 		touch();
 		this.showPitch();
+	}
+
+	/** Zooms towards the middle of the picture. Several clicks add up. */
+	#zoomBy(factor) {
+		const camera = this.#camera;
+		this.#distance = between((this.#distance ?? camera.d) * factor, NEAREST, camera.farthest);
+		touch();
+	}
+
+	#comeCloser(dt) {
+		touch();
+		if (!zoomTowards(this.#camera, this.#distance, shareOf(dt, ZOOM_PACE))) return;
+		this.#distance = null;
+		this.#onRest();
 	}
 
 	#moveByKeys(dt) {
@@ -145,7 +179,8 @@ export class Controls {
 	/** Changes the distance, while the place under the pointer stays under it. */
 	zoom(factor, clientX, clientY) {
 		const camera = this.#camera, before = this.ground(clientX, clientY);
-		camera.d = between(camera.d * factor, NEAREST, FARTHEST);
+		camera.d = between(camera.d * factor, NEAREST, camera.farthest);
+		this.#distance = null;
 		const after = this.ground(clientX, clientY);
 		if (before && after && !this.keepsMiddle) {
 			const x = before[0] - after[0], z = before[1] - after[1];

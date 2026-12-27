@@ -187,6 +187,7 @@ function frame(now) {
 	controls.move(dt);
 	lead.move(camera, dt, now);
 	travel.move(camera, dt);
+	camera.keepInside();
 	camera.stand(dt);
 	pieces.unpack();
 	fitCanvas();

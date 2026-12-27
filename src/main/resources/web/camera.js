@@ -4,7 +4,11 @@ import { touch } from './redraw.js';
 
 /** Where the camera looks between islands, until it has been over one. */
 const ISLANDS = 64;
-export const NEAREST = 12, FARTHEST = 9000;
+export const NEAREST = 12;
+/** Nobody comes farther away than this, and at least so far there is something to see. */
+const FARTHEST = 30000, HORIZON = 9000;
+/** All of a world fits into the window with this much room to spare. */
+const SPARE = 1.15;
 /** Half of what the lens takes in from top to bottom, in radians. */
 const LENS = .42;
 /** Below this many degrees the view turns more and more into a flat map. */
@@ -13,9 +17,6 @@ const FLAT_BELOW = 40;
 const LEAST_PITCH = 20;
 
 const radians = degrees => degrees * Math.PI / 180;
-
-/** The place from which all of a world is in the picture: x, z, distance, pitch, turn. */
-export const homeOf = ({ middle, radius }) => [...middle, Math.min(FARTHEST, radius * 1.6), 48, 0];
 
 export class Camera {
 	#city;
@@ -26,7 +27,7 @@ export class Camera {
 		this.home();
 	}
 
-	/** Goes where all of the open world is in the picture. */
+	/** Goes where the open world is looked at first. */
 	home() {
 		const { sea, kind } = this.#city.about;
 		[this.x, this.z, this.d, this.p, this.r] = homeOf(this.#city.about);
@@ -35,6 +36,25 @@ export class Camera {
 		this.lookUp = null;
 		/** The pitch it really has: it looks more steeply where a building would be in the way. */
 		this.shownPitch = undefined;
+	}
+
+	/** The distance from which all of the open world is in the picture. There is nothing to see from farther away. */
+	get farthest() {
+		const narrow = Math.min(1, innerWidth / innerHeight);
+		return Math.min(FARTHEST, this.#city.about.radius * SPARE / Math.tan(LENS) / narrow);
+	}
+
+	/** The nearest place of the open world. */
+	within(x, z) {
+		const { middle, radius } = this.#city.about, [dx, dz] = [x - middle[0], z - middle[1]];
+		const share = Math.min(1, radius / Math.hypot(dx, dz));
+		return share < 1 ? [middle[0] + dx * share, middle[1] + dz * share] : [x, z];
+	}
+
+	/** Nobody gets lost in the sea around the world. */
+	keepInside() {
+		[this.x, this.z] = this.within(this.x, this.z);
+		this.d = Math.min(this.farthest, Math.max(NEAREST, this.d));
 	}
 
 	/** Follows the ground, and stays above ground and roofs. */
@@ -93,7 +113,7 @@ export class Camera {
 		this.reach = away + (this.d - away) * angled * angled * (3 - 2 * angled);
 		this.zoom = this.reach / this.d / Math.tan(LENS);
 		const near = Math.max(.4, this.d * .02, (this.reach - this.d) * .9 - 320);
-		const far = Math.max(FARTHEST, this.d * 6) + this.reach;
+		const far = Math.max(HORIZON, this.d * 6) + this.reach;
 
 		const back = [Math.sin(pitch) * -Math.sin(turn), Math.cos(pitch), Math.sin(pitch) * Math.cos(turn)];
 		const right = [Math.cos(turn), 0, Math.sin(turn)];

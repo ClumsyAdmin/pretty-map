@@ -1,20 +1,19 @@
 // Shows what a marker says, in the panel.
+import { card } from './card.js';
 import { lead } from './lead.js';
-import { panel } from './panel.js';
 import { readText } from './marker-text.js';
 import { travel } from './travel.js';
 
 const ZERO = 64;
 /** A place that the panel would cover comes this far out from under it, in pixels. */
 const CLEAR = 40;
-/** How long it says that the coordinates are copied, in milliseconds. */
-const SAID = 1500;
 /** Space between a point and the frame around it. */
 const AROUND = 5;
-const card = document.querySelector('#card'), box = document.querySelector('#panel');
-const frame = document.querySelector('#chosen'), coordinates = card.querySelector('#place');
+const box = document.querySelector('#panel'), frame = document.querySelector('#chosen');
 
 export class Card {
+	/** Called when it closes. */
+	closed;
 	#marker = null;
 	/** Where the marker was clicked: a place in the world. */
 	place;
@@ -22,30 +21,31 @@ export class Card {
 	layer;
 	#frameSize = '';
 
-	/** Null while something else, or nothing, is open. */
-	get marker() {
-		return card.hidden ? null : this.#marker;
+	constructor(closed) {
+		this.closed = closed;
 	}
 
-	/** @param spot the x and z to be shown and copied. Null for a line, which is in many places */
-	show(marker, place, spot) {
+	/** Null while something else, or nothing, is open. */
+	get marker() {
+		return card.isOf(this) ? this.#marker : null;
+	}
+
+	/**
+	 * @param name what to call it when it has no label
+	 * @param spot the x and z to be shown and copied. Null for a line, which is in many places
+	 */
+	show(marker, place, name, spot) {
 		this.#marker = marker;
 		this.place = place;
-		const [name, detail] = card.querySelectorAll('strong, p');
-		name.textContent = marker.label ?? '';
-		name.hidden = !marker.label;
-		detail.replaceChildren(readText(marker.detail ?? ''));
-		detail.hidden = !marker.detail;
-		showCoordinates(spot);
-		panel.open(card);
+		card.show(this, marker.label ?? name, marker.detail && readText(marker.detail), spot);
 	}
 
 	hide() {
-		if (this.marker) panel.close();
+		card.hide(this);
 	}
 
 	focus() {
-		card.focus({ preventScroll: true });
+		card.focus();
 	}
 
 	/** Makes the map move if the panel lies over the place. */
@@ -79,20 +79,4 @@ export class Card {
 		}
 		frame.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
 	}
-}
-
-function showCoordinates(spot) {
-	const [text, action] = coordinates.children;
-	coordinates.hidden = !spot;
-	if (!spot) return;
-	const [x, z] = spot.map(Math.floor);
-	text.textContent = `${x}, ${z}`;
-	action.textContent = navigator.clipboard ? 'Copy' : '';
-	// Browsers let only pages with https copy
-	coordinates.disabled = !navigator.clipboard;
-	coordinates.onclick = async () => {
-		const isCopied = await navigator.clipboard.writeText(`${x} ${z}`).then(() => true, () => false);
-		action.textContent = isCopied ? 'Copied' : 'Not copied';
-		setTimeout(() => { action.textContent = 'Copy'; }, SAID);
-	};
 }
