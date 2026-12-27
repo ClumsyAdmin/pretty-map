@@ -62,7 +62,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   the very same bytes. Raise the number in `PieceStore.PACKING` when files should be packed in another way.
 - `keep.js` is the only one that touches `localStorage` and `sessionStorage`: some browsers forbid both. When the page cannot start,
   `sorry` in `index.html` says why, so it never just stays empty. Every script tag has `data-cfasync="false"`, or Cloudflare's
-  Rocket Loader holds it back.
+  Rocket Loader holds it back. The page also knows its own scripts by that, and opens again when one of them did not come. Never do
+  that for others: web servers in front add some, and browsers block those.
 - The page sleeps while nothing changes. Call `touch()` when the picture is another one, `wake()` when it may soon be.
 - Memory: give large arrays back with `free()` when done. Shaders hand as little as possible from corners to pixels,
   since the graphics chip keeps that for millions of corners. Upload a texture in one call.
