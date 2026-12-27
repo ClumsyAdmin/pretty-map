@@ -83,10 +83,20 @@ For levels 1 and 2 only the size was worked out: 64 and 72 %. The whole map woul
 | Chrome, slowed down four times | 2 ms | 35 ms, at worst 164 |
 | Safari's engine | 0.4 ms | 7 ms, at worst 33 |
 
-Why it was left out: a file gets 4 kB smaller on average, which a line of 4 Mbit/s brings in the 8 ms that reading it takes
-longer. On any faster line, or a slower computer, visitors would wait longer for the map. The server cannot unpack for them either, as
-that would take the same time for every file it sends. What would change this: a map so large that the disk matters more than the wait.
-WebAssembly was not tried, and would have to be several times faster.
+A lighter version keeps most of that. It remembers in three small tables what came last in the same surroundings, and each guess
+takes the average of two chances instead of weighing seven. It also gave back the same blocks:
+
+| Files of level 0 | Size | Time to read one, in Node on an M4 |
+| --- | --- | --- |
+| Now | 100 % | 0.4 ms |
+| The light one | 68 % | 2.8 ms |
+| The heavy one | 63 % | about 9 ms |
+
+With the same guesses, but gzip to write them down, files took 91 to 101 %.
+
+Why it was left out: a file gets 3 kB smaller on average. Worked out from that, one worker gains time only on lines slower than about
+12 Mbit/s, and four together on lines slower than about 50. Slower computers gain less. That is too close for a second packer in Java
+and JavaScript. What would change this: a much larger map, or reading that is twice as fast. WebAssembly was not tried.
 
 ## Leaving out buildings that others hide (December 2026)
 

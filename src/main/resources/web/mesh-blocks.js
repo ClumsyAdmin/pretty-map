@@ -65,13 +65,28 @@ function findFaces({ cells, height, filled }, shapes, skyline, shade) {
 		return Math.min(DEEPEST, deep / BLOCKS_PER_DEPTH | 0);
 	};
 
+	/** Whether nothing is seen of a block that has only its own kind around it, as deep in the sea or in a wall of glass. */
+	const hidesItself = block => {
+		for (let i = firstFace[block]; i < firstFace[block + 1]; i++) {
+			const side = facePlaces[i] & SIDE, isFlush = facePlaces[i] & FLUSH;
+			if (isFluid[block] && (isFlush || side === UP)) continue;
+			if (!isFlush || !isOpaque[block] && !joinsItself[block] && !shapes.hides(faceQuads[i], side, block)) return false;
+		}
+		return true;
+	};
+	const hidden = new Map(), row = WIDE * height;
+
 	for (let run = 0; run < filled.length; run += 3) {
 		const block = filled[run + 2];
 		if (block >= ROOM) continue;
 		const column = filled[run] / height | 0, x = column % WIDE, z = column / WIDE | 0;
 		if (x < 1 || x > SIZE || z < 1 || z > SIZE) continue;
 		const lastFace = firstFace[block + 1], isWet = isFluid[block], bottom = column * height;
-		for (let cell = filled[run]; cell < filled[run + 1]; cell++) {
+		if (!hidden.has(block)) hidden.set(block, hidesItself(block));
+		const canSkip = hidden.get(block), first = filled[run], last = filled[run + 1] - 1;
+		for (let cell = first; cell <= last; cell++) {
+			if (canSkip && cell > first && cell < last && cells[cell - height] === block && cells[cell + height] === block
+				&& cells[cell - row] === block && cells[cell + row] === block) continue;
 			const y = cell - bottom, depth = isWet ? waterDepth(cell) : 0;
 			let ownOutside = -1;
 			for (let i = firstFace[block]; i < lastFace; i++) {
