@@ -187,6 +187,10 @@ export class Painter {
 		gl.uniform3f(at.at, 0, sea + 61 - camera.eye[1], 0);
 		gl.uniform2f(at.middle, middle[0] - camera.eye[0], middle[1] - camera.eye[2]);
 		gl.uniform1f(at.land, radius - 20);
+		gl.uniform1i(at.isBehind, 0);
+		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+		// And where nobody has been yet, but never over a valley that lies lower than the sea
+		gl.uniform1i(at.isBehind, 1);
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 	}
 

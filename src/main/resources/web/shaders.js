@@ -228,23 +228,26 @@ void main() {
 }`,
 };
 
-/** The open sea around the map. */
+/** The open sea around the map, or, behind everything else, inside it. */
 export const SEA = {
 	vertex: START + `
+uniform bool isBehind;
 out vec3 place;
 
 void main() {
 	vec2 s = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1.;
 	place = vec3(s.x * 60000., at.y, -s.y * 60000.);
 	gl_Position = matrix * vec4(place, 1);
+	if (isBehind) gl_Position.z = gl_Position.w * .999999;
 }`,
 	fragment: FRAGMENT_START + `
 uniform vec2 middle;
 uniform float land;
+uniform bool isBehind;
 in vec3 place;
 
 void main() {
-	if (distance(place.xz, middle) < land) discard;
+	if ((distance(place.xz, middle) < land) != isBehind) discard;
 	result = vec4(fog(vec3(.145, .396, .439)), 1);
 }`,
 };
