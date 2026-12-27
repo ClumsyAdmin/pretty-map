@@ -19,6 +19,13 @@ const SETTLED = 10_000;
 const SMOOTH = .93, POOR = .75;
 /** Below these shares it goes down several steps at once. */
 const LEAPS = [[.15, 4], [.4, 2], [1, 1]];
+/**
+ * From above, what is coarse is about this many pixels of the screen large: screens with more pixels get finer pieces.
+ * Hardly any walls are in the picture then, so that costs little. The more the view leans, the less of this it gets.
+ */
+const PIXELS = 110, MOST_FROM_ABOVE = 20, ABOVE = 10, LEANING = 30;
+/** A computer that draws less than this gets nothing on top. */
+const STRONG = 5;
 /** Nobody needs more frames per second than this, even if the screen can show them. */
 const ENOUGH = 60;
 
@@ -37,6 +44,8 @@ export class Sharpness {
 	#restFrames = 0;
 	#restSince = 0;
 	#fixed = null;
+	/** Phones pay for what they load, and so does whoever asks to save data. */
+	#mayAdd = !matchMedia('(pointer: coarse)').matches && !navigator.connection?.saveData;
 	framesPerSecond = 0;
 
 	constructor() {
@@ -52,6 +61,18 @@ export class Sharpness {
 	/** What to draw now: { blocks, cells, density }. */
 	get detail() {
 		return this.#fixed ?? this.#steps[this.#at];
+	}
+
+	/**
+	 * The same for one picture, with more detail from above.
+	 * @param lean how many degrees from straight down, @param height of the picture in pixels
+	 */
+	detailFrom(lean, height) {
+		const { detail } = this, { cells } = detail;
+		if (!this.#mayAdd || cells < STRONG) return detail;
+		const share = Math.min(1, Math.max(0, (LEANING - lean) / (LEANING - ABOVE)));
+		const most = Math.max(cells, Math.min(MOST_FROM_ABOVE, height / PIXELS));
+		return { ...detail, cells: cells + (most - cells) * share };
 	}
 
 	/** For measuring. */

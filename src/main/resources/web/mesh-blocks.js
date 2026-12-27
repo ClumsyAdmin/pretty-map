@@ -48,7 +48,8 @@ function findFaces({ cells, height, filled }, shapes, skyline, shade) {
 	const at = (x, y, z) => y < 0 ? HIDDEN : y >= height ? AIR : cells[(z * WIDE + x) * height + y];
 	const isOutside = (x, y, z) => {
 		const block = at(x, y, z);
-		if (!block) return 1;
+		// Whoever looks at water sees what lies under it. Without a floor the sky would shine through
+		if (!block || isFluid[block]) return 1;
 		if (block >= ROOM || isOpaque[block]) return 0;
 		for (let side = 0; side < 6; side++) {
 			const nextX = x + SIDE_X[side], nextZ = z + SIDE_Z[side];

@@ -39,7 +39,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - The page starts in `web/view.js`, which puts the parts together. List every new part in `index.html`, or it loads late.
 - `choose.js` decides which pieces are drawn, `pieces.js` fetches only those and then what lies around the picture. Pieces
   of which only the underground is in the picture come last. `fade.js` lets fine pieces replace rough ones, and
-  `sharpness.js` picks how much detail a computer gets.
+  `sharpness.js` picks how much detail a computer gets. Screens with many pixels get more from above (`detailFrom`), but
+  only after the first picture.
 - `PageFiles` names the scripts by a folder that changes with any of them, so browsers keep them for good. It finds them by
   their names in quotes. It also writes into `index.html` what the page would have to ask first (`known`). Without that,
   as when the page comes straight from the sources, the page asks.

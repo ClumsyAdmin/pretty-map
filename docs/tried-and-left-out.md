@@ -75,3 +75,9 @@ buildings would be missing for a moment whenever somebody turns. Asking about a 
 appear later still.
 
 What would change this: WebGPU, where the chip can decide by itself what it draws.
+
+## Letting the canvas smooth edges
+
+A canvas made with `antialias` smooths edges by itself, so `film.js` would not be needed. On an M4 with 3200 x 1800 pixels that
+saved 0.3 to 1.2 of 7 to 15 ms for each picture. In two rough readings the browser then kept 220 to 450 MB more
+while the page sleeps. Going through a texture of the same kind first made no difference.
