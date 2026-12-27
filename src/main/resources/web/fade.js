@@ -79,7 +79,7 @@ export class Fader {
 
 	#isInPicture({ level, x, z }) {
 		const { eye } = this.#camera, width = widthOf(level);
-		return this.#camera.sees(x * width - eye[0], -eye[1], z * width - eye[2], width, TALLEST);
+		return this.#camera.sees(this.#camera.westOf(x * width, width), -eye[1], z * width - eye[2], width, TALLEST);
 	}
 }
 

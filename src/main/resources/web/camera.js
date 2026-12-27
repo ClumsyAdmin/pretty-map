@@ -1,5 +1,5 @@
 // Looks at a place on the ground from a distance, and works out what that means for the picture.
-import { Ball, radiusOf } from './globe.js';
+import { Ball, leanAt, radiusOf, wayAround } from './globe.js';
 import { BOTTOM, GROUND, ROOFS } from './heights.js';
 import { touch } from './redraw.js';
 
@@ -12,8 +12,8 @@ const FARTHEST = 30000, HORIZON = 9000;
 const SPARE = 1.15;
 /** The same for a world that is a ball by then. */
 const BALL_SPARE = 1.1;
-/** Nobody looks straight at a pole of a whole planet, where all of north and south is one point. */
-const POLE = .92;
+/** How near one gets to a pole of a whole planet. At the pole itself all of east and west is one point. */
+const POLE = .995;
 /** Half of what the lens takes in from top to bottom, in radians. */
 const LENS = .42;
 /** Below this many degrees the view turns more and more into a flat map. */
@@ -59,7 +59,7 @@ export class Camera {
 		const { middle, radius, half, globe } = this.#city.about, [dx, dz] = [x - middle[0], z - middle[1]];
 		if (half) {
 			const [wide, long] = half, inside = (value, most) => Math.min(most, Math.max(-most, value));
-			return [this.#isRound ? this.nearest(x, middle[0]) : middle[0] + inside(dx, wide),
+			return [globe === 'whole' ? this.nearest(x, middle[0]) : middle[0] + inside(dx, wide),
 				middle[1] + inside(dz, globe === 'whole' ? long * POLE : long)];
 		}
 		const share = Math.min(1, radius / Math.hypot(dx, dz));
@@ -75,7 +75,7 @@ export class Camera {
 	/** Follows the ground, and stays above ground and roofs. */
 	stand(dt) {
 		const [backX, backZ] = this.#behind(this.shownPitch ?? this.p);
-		this.#city.heights.keepAround([[this.x, this.z], [backX, backZ]]);
+		this.#city.heights.keepAround([[this.x, this.z], [this.#onMap(backX), backZ]]);
 		const ground = Math.max(this.#floor(), this.lookUp ?? BOTTOM) + 2;
 		const isFirst = this.shownPitch === undefined;
 		if (Math.abs(ground - this.y) > .05) {
@@ -111,18 +111,18 @@ export class Camera {
 
 	#isBlocked(degrees) {
 		const pitch = radians(degrees), [x, z] = this.#behind(degrees);
-		const lowest = Math.max(this.#groundAround(x, z) + 5, this.#city.heights.atLeast(x, z, ROOFS) + 3);
+		const lowest = Math.max(this.#groundAround(x, z) + 5, this.#city.heights.atLeast(this.#onMap(x), z, ROOFS) + 3);
 		return this.y + Math.cos(pitch) * this.d < lowest;
 	}
 
 	#groundAround(x, z) {
 		return Math.max(BOTTOM, ...[[0, 0], [-6, 0], [6, 0], [0, -6], [0, 6]].map(([dx, dz]) =>
-			this.#city.heights.atLeast(x + dx, z + dz, GROUND)));
+			this.#city.heights.atLeast(this.#onMap(x + dx), z + dz, GROUND)));
 	}
 
 	/** Works out the matrix, and what lies in the picture. Heights in here are counted from the bottom of the world. */
 	aim(width, height) {
-		const degrees = this.shownPitch ?? this.p, pitch = radians(degrees), turn = radians(this.r);
+		const degrees = (this.shownPitch ?? this.p) * leanAt(this, this.#city.about), pitch = radians(degrees), turn = radians(this.r);
 		// Seen from straight above, the camera goes far away and zooms in, so that towers do not lean
 		const angled = Math.min(1, degrees / FLAT_BELOW), away = Math.max(this.d * (12 - 9 * (this.ball?.amount ?? 0)), 900);
 		this.reach = away + (this.d - away) * angled * angled * (3 - 2 * angled);
@@ -134,10 +134,12 @@ export class Camera {
 		const right = [Math.cos(turn), 0, Math.sin(turn)];
 		const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2],
 			back[0] * right[1] - back[1] * right[0]];
+		/** How many degrees it leans in the picture. */
+		this.lean = degrees;
 		Object.assign(this, { back, right, up, forward: [Math.sin(turn), 0, -Math.cos(turn)] });
 
 		const eye = [this.x + back[0] * this.reach, this.y - BOTTOM + back[1] * this.reach, this.z + back[2] * this.reach];
-		eye[1] = Math.max(eye[1], this.#city.heights.atLeast(eye[0], eye[2], GROUND) - BOTTOM + 3);
+		eye[1] = Math.max(eye[1], this.#city.heights.atLeast(this.#onMap(eye[0]), eye[2], GROUND) - BOTTOM + 3);
 		this.eye = eye;
 		/** The world as a ball, or null while it is flat. */
 		this.ball = Ball.of(this, this.#city.about, this.#city.about.sea + 61, eye);
@@ -171,20 +173,29 @@ export class Camera {
 			+ e[2] * (e[2] > 0 ? z + size : z) + e[3] > 0);
 	}
 
-	/** Around a whole planet there is always a way on to the west and east. */
-	get #isRound() {
-		return Boolean(this.ball?.isWhole && this.ball.amount === 1);
+	get isPlanet() {
+		return this.#city.about.globe === 'whole';
 	}
 
 	/** The same x, but so many times around a whole planet that it is as near as can be to another one. */
 	nearest(x, to = this.x) {
-		const around = 2 * Math.PI * radiusOf(this.#city.about);
-		return this.#isRound ? x - Math.round((x - to) / around) * around : x;
+		const around = wayAround(this.#city.about);
+		return around ? x - Math.round((x - to) / around) * around : x;
+	}
+
+	/** Only there are its heights known. */
+	#onMap(x) {
+		return this.nearest(x, this.#city.about.middle[0]);
+	}
+
+	/** Where something that begins at an x and is so wide lies, relative to the eye: on that side of a planet that is nearer. */
+	westOf(x, width) {
+		return this.nearest(x + width / 2) - width / 2 - this.eye[0];
 	}
 
 	/** Where a place is relative to the eye. Its height counts from the bottom of the world. */
 	from(x, y, z) {
-		const [a, b, c] = [x - this.eye[0], y - this.eye[1], z - this.eye[2]];
+		const [a, b, c] = [this.westOf(x, 0), y - this.eye[1], z - this.eye[2]];
 		return this.ball ? this.ball.bend(a, b, c) : [a, b, c];
 	}
 

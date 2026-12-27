@@ -18,7 +18,7 @@ export function pick(x, y, slack, { signs, shapes, camera, middle, canvas }) {
 		if (line || !corners.length) {
 			const off = distanceToLine(parts, at, camera, x, y, width, height) - (marker.width ?? 0) / 2;
 			if (off <= slack) lines.push([marker, off]);
-		} else if (corners.length && ray && isHit(corners, order, over, ray)) {
+		} else if (corners.length && ray && isHit(corners, order, camera.ball ? over : [camera.westOf(cx + middle[0], 0) - cx, at[1], at[2]], ray)) {
 			areas.push([marker, r]);
 		}
 	}
@@ -30,7 +30,7 @@ function distanceToSign({ picture, label, box, labelBox }, x, y) {
 	return Math.min(picture && box ? away(box) : Infinity, label && labelBox ? away(labelBox) : Infinity);
 }
 
-const bent = ({ ball }, x, y, z) => ball ? ball.bend(x, y, z) : [x, y, z];
+const bent = (camera, x, y, z) => camera.from(x + camera.eye[0], y + camera.eye[1], z + camera.eye[2]);
 
 /** The line of sight, and from where to count places along it. On a ball it goes straight down at the place that was clicked. */
 function lookFrom(camera, at, x, y, width, height) {

@@ -7,6 +7,8 @@
 const SIZE = 1.25;
 /** It begins to curve at this share of the farthest distance, and is a ball at the other. */
 const FLAT_UNTIL = .2, ROUND_FROM = .72;
+/** The same for a whole planet, as shares of its radius. While it curves it is torn open at the poles, so that happens close by. */
+const PLANET_FLAT_UNTIL = .15, PLANET_ROUND_FROM = .7;
 /** Flatter than this nobody sees it. */
 const LEAST = 2e-6;
 /** What lies on the ball fades away towards its edge between these two: how much it faces the eye. */
@@ -21,6 +23,15 @@ export function radiusOf({ globe, radius, half }) {
 	const [wide, long] = half ?? [radius, radius];
 	return Math.max(wide / Math.PI, long * 2 / Math.PI);
 }
+
+/** After so many blocks to the west or east one is back at the same place. 0 where the world has an end. */
+export const wayAround = about => about.globe === 'whole' ? 2 * Math.PI * radiusOf(about) : 0;
+
+/** Seen from farther away than this share of the farthest distance the camera leans less and less, or the ball would leave the window. */
+const LEANS_UNTIL = .4, LEAST_LEAN = .3;
+
+/** How much of its lean the camera keeps at its distance. */
+export const leanAt = ({ d, farthest }, about) => about.globe ? 1 - (1 - LEAST_LEAN) * smooth(LEANS_UNTIL, 1, d / farthest) : 1;
 
 const smooth = (from, to, value) => {
 	const share = Math.min(1, Math.max(0, (value - from) / (to - from)));
@@ -45,13 +56,15 @@ export class Ball {
 		this.pole = [(this.isWhole ? focus[0] : middleX) - eye[0], base - eye[1], middleZ - eye[2]];
 		this.roll = this.isWhole ? tipped((focus[1] - middleZ) * this.curve)
 			: rolled(focus[0] - middleX, focus[1] - middleZ, this.curve);
-		/** How much narrower the land is at the place in the middle than on the flat map. */
-		this.narrow = this.isWhole ? Math.max(.1, Math.cos((focus[1] - middleZ) * this.curve)) : 1;
+		/** How much narrower the land is at the place in the middle than on the flat map. Not less, or the ball would whirl at the poles. */
+		this.narrow = this.isWhole ? Math.max(.35, Math.cos((focus[1] - middleZ) * this.curve)) : 1;
 	}
 
 	static of(camera, about, base, eye) {
 		if (!mayCurve || !about.globe) return null;
-		const amount = smooth(0, 1, Math.log(camera.d / camera.farthest / FLAT_UNTIL) / Math.log(ROUND_FROM / FLAT_UNTIL));
+		const isWhole = about.globe === 'whole', share = camera.d / (isWhole ? radiusOf(about) : camera.farthest);
+		const [flat, round] = isWhole ? [PLANET_FLAT_UNTIL, PLANET_ROUND_FROM] : [FLAT_UNTIL, ROUND_FROM];
+		const amount = smooth(0, 1, Math.log(share / flat) / Math.log(round / flat));
 		return amount / radiusOf(about) > LEAST ? new Ball(amount, about, base, [camera.x, camera.z], eye) : null;
 	}
 

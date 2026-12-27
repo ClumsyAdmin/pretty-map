@@ -1,5 +1,5 @@
 // Draws the markers into the picture of the city, so that buildings can stand before them.
-import { mayCurve, radiusOf, settingsOf } from './globe.js';
+import { mayCurve, radiusOf, settingsOf, wayAround } from './globe.js';
 import { makePrograms } from './graphics.js';
 import { FILLS, LINES, SIGNS } from './marker-shaders.js';
 import { LINE } from './marker-shapes.js';
@@ -149,7 +149,7 @@ export class MarkerPainter {
 		const common = {
 			matrix: new Float32Array(camera.matrix), at: [middle[0] - eye[0], HEIGHT_OF_ZERO - eye[1], middle[1] - eye[2]],
 			lens, density, pull: PULL * lens, picture: [gl.canvas.width, gl.canvas.height],
-			scale: camera.zoom * gl.canvas.height / 2, wider: 0, ...settingsOf(camera.ball),
+			scale: camera.zoom * gl.canvas.height / 2, wider: 0, ...settingsOf(camera.ball), around: wayAround(view.about),
 		};
 		const lists = layers.map(id => this.#layers.get(id)).filter(Boolean);
 		gl.enable(gl.BLEND);

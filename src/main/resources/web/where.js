@@ -21,13 +21,14 @@ let mouse = null, waiting = 0, pressed = null;
 function placeAt(clientX, clientY) {
 	const ground = view.ground(clientX, clientY);
 	// From so far away hills do not matter
-	if (!ground || view.cam.ball) return ground && [view.cam.nearest(ground[0], view.about.middle[0]), ground[1]];
+	const onMap = ([x, z]) => [view.cam.nearest(x, view.about.middle[0]), z];
+	if (!ground || view.cam.ball) return ground && onMap(ground);
 	const eye = view.eye(), to = [ground[0], view.cam.y - BOTTOM, ground[1]];
 	const at = share => eye.map((from, i) => from + (to[i] - from) * share);
 	const shareAt = height => (height - BOTTOM - eye[1]) / (to[1] - eye[1]);
 	const isInside = share => {
 		const [x, y, z] = at(share);
-		return y + BOTTOM < view.heightAt(x, z, GROUND);
+		return y + BOTTOM < view.heightAt(...onMap([x, z]), GROUND);
 	};
 	let above = Math.max(0, shareAt(HIGHEST)), step = (shareAt(BOTTOM) - above) / LOOKS;
 	for (let i = 0; i < LOOKS; i++, above += step) {
@@ -37,9 +38,9 @@ function placeAt(clientX, clientY) {
 			if (!isInside(above + step)) above += step;
 		}
 		const [x, , z] = at(above + step);
-		return [x, z];
+		return onMap([x, z]);
 	}
-	return ground;
+	return onMap(ground);
 }
 
 const shown = () => (mouse && placeAt(...mouse) || [view.cam.x, view.cam.z]).map(Math.floor);

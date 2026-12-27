@@ -105,7 +105,7 @@ export class Chooser {
 	/** Null when the place is not in the picture. */
 	#distanceTo(level, x, z) {
 		const { eye, d, reach, edges, wideEdges } = this.#camera, width = widthOf(level);
-		const fromX = x * width - eye[0], fromZ = z * width - eye[2];
+		const fromX = this.#camera.westOf(x * width, width), fromZ = z * width - eye[2];
 		// Whoever turns around finds the rough city there already
 		const isSeen = this.#isAhead ? level >= ROUGH || this.#camera.sees(fromX, -eye[1], fromZ, width, TALLEST, wideEdges)
 			: this.#camera.sees(fromX, -eye[1], fromZ, width, this.#pieces.topOf(level, x, z), edges);
@@ -123,7 +123,7 @@ export class Chooser {
 		// Without its rough city a place would fall back to a few big strokes
 		if (level >= ROUGH) return true;
 		const { eye } = this.#camera, width = widthOf(level), ground = this.#pieces.groundOf(level, x, z);
-		return this.#camera.sees(x * width - eye[0], ground - eye[1], z * width - eye[2], width,
+		return this.#camera.sees(this.#camera.westOf(x * width, width), ground - eye[1], z * width - eye[2], width,
 			this.#pieces.topOf(level, x, z) - ground);
 	}
 

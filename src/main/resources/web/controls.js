@@ -13,6 +13,8 @@ const ZOOM_KEYS = { '+': .5, '=': .5, '-': 2 }, ZOOM_PACE = 90;
 const KEYS = { forward: ['w', 'arrowup'], back: ['s', 'arrowdown'], left: ['a', 'arrowleft'], right: ['d', 'arrowright'] };
 /** A finger that only taps slips about this far, in pixels. */
 const SLIP = 6;
+/** How long the map glides on after a hand has thrown it, in milliseconds, and how much longer a ball does. */
+const GLIDE = 160, BALL_GLIDE = 440;
 /** How far the camera leans, in degrees: 3D begins ANGLED, and the same button again goes down to LOW. */
 const ANGLED = 48, LOW = 72;
 /** Up to so many degrees it is flat, and up to so many more or less ANGLED. */
@@ -116,7 +118,7 @@ export class Controls {
 		this.#moveByKeys(dt);
 		if (!this.hands.size && Math.hypot(...this.#speed) > .01) {
 			this.#slide(this.#speed[0] * dt, this.#speed[1] * dt);
-			this.#speed = this.#speed.map(speed => speed * Math.exp(-dt / 160));
+			this.#speed = this.#speed.map(speed => speed * Math.exp(-dt / (GLIDE + BALL_GLIDE * (this.#camera.ball?.amount ?? 0))));
 		}
 	}
 
@@ -197,7 +199,7 @@ export class Controls {
 		const camera = this.#camera;
 		this.#aim();
 		const across = 2 * camera.reach / camera.zoom / this.#canvas.clientHeight;
-		const along = across / Math.max(.3, Math.cos((camera.shownPitch ?? camera.p) * Math.PI / 180));
+		const along = across / Math.max(.3, Math.cos(camera.lean * Math.PI / 180));
 		// Near the poles of a whole planet it is a shorter way around
 		camera.x -= (camera.right[0] * dx * across - camera.forward[0] * dy * along) / (camera.ball?.narrow ?? 1);
 		camera.z -= camera.right[2] * dx * across - camera.forward[2] * dy * along;

@@ -9,6 +9,14 @@ uniform float lens;    // turns distances from the eye into those people think i
 uniform float pull;    // how far markers stand before walls and roofs they touch, for each block of distance
 uniform vec2 picture;  // its size in pixels
 ${BEND}
+uniform float around;  // so many blocks lead once around a planet, or 0
+
+/** Where a place is, on that side of a planet that is nearer to the eye. All corners of one thing give the same key. */
+vec3 put(vec3 place, vec3 key) {
+	place += at;
+	if (around > 0.) place.x -= round((key.x + at.x) / around) * around;
+	return bend(place);
+}
 /** How well a place on the ball can be seen, as in globe.js. */
 float visibility(vec3 place) {
 	return curve == 0. ? 1. : smoothstep(.03, .2, dot(normalize(place - centre), normalize(-place)));
@@ -20,7 +28,7 @@ layout(location = 5) in vec4 reach;    // the ball around the marker: middle and
 layout(location = 6) in vec2 limits;   // the nearest and farthest it is shown from
 
 bool isShown() {
-	float far = max(0., length(bend(reach.xyz + at)) - reach.w) * lens;
+	float far = max(0., length(put(reach.xyz, reach.xyz)) - reach.w) * lens;
 	return far >= limits.x && far <= limits.y;
 }
 `;
@@ -34,8 +42,8 @@ layout(location = 1) in vec4 colour;
 out vec4 shade;
 
 void main() {
-	shade = vec4(colour.rgb, colour.a * visibility(bend(place + at)));
-	gl_Position = matrix * vec4(bend(place + at), 1);
+	shade = vec4(colour.rgb, colour.a * visibility(put(place, reach.xyz)));
+	gl_Position = matrix * vec4(put(place, reach.xyz), 1);
 	gl_Position.z += matrix[3].z * pull;
 	if (!isShown()) ${NOWHERE}
 }`,
@@ -67,7 +75,7 @@ flat out vec4 shade;
 const float NEAR = .3;
 
 void main() {
-	vec3 first = bend(from + at), last = bend(to + at);
+	vec3 first = put(from, (from + to) / 2.), last = put(to, (from + to) / 2.);
 	vec4 a = matrix * vec4(first, 1), b = matrix * vec4(last, 1);
 	if (!isShown() || a.w < NEAR && b.w < NEAR) {
 		${NOWHERE}
@@ -78,7 +86,7 @@ void main() {
 	start = (a.xy / a.w * .5 + .5) * picture;
 	end = (b.xy / b.w * .5 + .5) * picture;
 	// Small areas far away would be all outline
-	float middle = max(NEAR, (matrix * vec4(bend(reach.xyz + at), 1)).w);
+	float middle = max(NEAR, (matrix * vec4(put(reach.xyz, reach.xyz), 1)).w);
 	float most = max(1., reach.w * scale / middle * .3);
 	half_ = (min(width * density, most) + wider * density) / 2.;
 	shade = vec4(colour.rgb, strength * visibility((first + last) / 2.));
@@ -124,7 +132,7 @@ void main() {
 	vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
 	uv = (from.xy + vec2(corner.x, 1. - corner.y) * from.zw) / vec2(textureSize(sheet, 0));
 	alpha = visible;
-	gl_Position = matrix * vec4(bend(point + at), 1);
+	gl_Position = matrix * vec4(put(point, point), 1);
 	// On whole pixels, so that text is sharp
 	vec2 pixel = round((gl_Position.xy / gl_Position.w * .5 + .5) * picture) + box.xy + corner * box.zw;
 	gl_Position.xy = (pixel / picture * 2. - 1.) * gl_Position.w;

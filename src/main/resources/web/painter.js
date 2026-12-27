@@ -91,7 +91,7 @@ export class Painter {
 	#isInPicture(piece, camera) {
 		if (this.all || piece.level > LAST_CELLS || piece.height === undefined) return true;
 		const width = widthOf(piece.level), cell = width / 64, { eye } = camera;
-		return camera.sees(piece.x * width - eye[0] - 2, piece.lowest * cell - eye[1] - 2, piece.z * width - eye[2] - 2,
+		return camera.sees(camera.westOf(piece.x * width, width) - 2, piece.lowest * cell - eye[1] - 2, piece.z * width - eye[2] - 2,
 			width + 4, piece.height * cell + 4);
 	}
 
@@ -194,7 +194,8 @@ export class Painter {
 	#drawSea(camera) {
 		const gl = this.#gl, at = this.#use(this.#sea, camera), { sea, middle, radius, half } = this.#city.about;
 		gl.uniform3f(at.at, 0, sea + 61 - camera.eye[1], 0);
-		gl.uniform2f(at.half_, ...half ?? [0, 0]);
+		// A planet has no end to the west and east
+		gl.uniform2f(at.half_, camera.isPlanet ? 1e9 : half?.[0] ?? 0, half?.[1] ?? 0);
 		gl.uniform2f(at.middle, middle[0] - camera.eye[0], middle[1] - camera.eye[2]);
 		gl.uniform1f(at.land, radius - 20);
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -216,7 +217,10 @@ export class Painter {
 		gl.enable(gl.BLEND);
 		gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 		gl.depthMask(false);
+		// Only where something was drawn, so mountains at the edge get their shade as well and the sky does not
+		gl.depthFunc(gl.GREATER);
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+		gl.depthFunc(gl.LEQUAL);
 		gl.depthMask(true);
 	}
 
@@ -237,18 +241,18 @@ export class Painter {
 		gl.depthMask(true);
 	}
 
-	#drawAll(piece, list, at, { eye }) {
-		const gl = this.#gl, width = widthOf(piece.level);
-		gl.uniform3f(at.at, piece.x * width - eye[0], -eye[1], piece.z * width - eye[2]);
+	#drawAll(piece, list, at, camera) {
+		const { eye } = camera, gl = this.#gl, width = widthOf(piece.level);
+		gl.uniform3f(at.at, camera.westOf(piece.x * width, width), -eye[1], piece.z * width - eye[2]);
 		gl.bindTexture(gl.TEXTURE_2D, list.texture);
 		drawFaces(gl, at.first, 0, list.count);
 		this.faces += list.count;
 	}
 
 	/** Leaves out the sides that face away from the eye, and draws the rest in as few calls as possible. */
-	#drawSides(piece, count, sides, at, { eye, ball }) {
-		const gl = this.#gl, width = widthOf(piece.level), cell = width / 64;
-		const x = piece.x * width - eye[0], z = piece.z * width - eye[2], bottom = piece.lowest * cell - eye[1];
+	#drawSides(piece, count, sides, at, camera) {
+		const { eye, ball } = camera, gl = this.#gl, width = widthOf(piece.level), cell = width / 64;
+		const x = camera.westOf(piece.x * width, width), z = piece.z * width - eye[2], bottom = piece.lowest * cell - eye[1];
 		const canBeSeen = [x + width > 0, x < 0, bottom + piece.height * cell > 0, bottom < 0, z + width > 0, z < 0, true];
 		gl.uniform3f(at.at, x, -eye[1], z);
 		gl.bindTexture(gl.TEXTURE_2D, piece.solid.texture);

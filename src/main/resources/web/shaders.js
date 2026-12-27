@@ -295,10 +295,10 @@ void main() {
 	float radius = 1. / curve, along = dot(ray, centre), past = length(centre - ray * along);
 	float edge = radius - past, covered = along > 0. ? clamp(edge / (along * lookAt.x) + .5, 0., 1.) : 0.;
 	vec3 place = ray * (along - sqrt(max(0., edge * (radius + past))));
-	gl_FragDepth = 0.;
 	if (shade > 0.) {
+		gl_FragDepth = 1.;
 		float away = 1. - clamp(dot(normalize(place - centre), -ray), 0., 1.);
-		result = vec4(mix(NIGHT, AIR, pow(away, 8.) * .5), covered * shade * away * away);
+		result = vec4(mix(NIGHT, AIR, pow(away, 8.) * .5), along > 0. ? shade * away * away : 0.);
 		return;
 	}
 	vec3 sky = mix(space, AIR, .42 * exp(min(edge, 0.) * curve * 40.) * step(0., along));
