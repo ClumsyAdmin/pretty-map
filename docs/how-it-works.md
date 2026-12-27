@@ -1,0 +1,10 @@
+# How it works
+
+- One thread for all worlds looks at the loaded chunks in the server's memory, five times a second. So it finds every change, whoever made it: players, commands, water, fire or other plugins. It draws only what the change can be seen in, and open pages get only the difference. A new block shows up in less than a second.
+- The same thread looks every 5 seconds which chunks the server has saved again. That finds what was built while the map was off.
+- While drawing rests to keep to `core-percent`, all of that goes on. A change does not wait because of new land: new land waits longer instead.
+- On a server that keeps its chunks in another way than Paper 26.3, the map uses Bukkit's events and copies of chunks instead. Changes by commands and by some plugins then take longer to show up.
+- With `core-percent` above 100, other threads read the saved chunks of new land, and two or more build it at once: two with 200, three with 400. Their work counts towards the limit too. Each needs about 100 MB of memory while there is new land, so there is one for every 512 MB that the server may use. With 100 or less there are none.
+- The main thread only looks up where players are, once a second and only while somebody has the map open.
+- It stops drawing while a tick takes more than 45 ms.
+- [Jetty](https://jetty.org) serves the page, inside the plugin. Files are packed already and browsers keep them for good, so a visit costs the server a few milliseconds.
