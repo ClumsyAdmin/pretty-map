@@ -1,11 +1,14 @@
 package com.minecraftcitiesnetwork.prettymap.web;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.eclipse.jetty.alpn.server.ALPNServerConnectionFactory;
@@ -41,6 +44,8 @@ final class WebServer implements AutoCloseable {
     /** Also ends requests that never get finished. Open pages hear something more often than that. */
     private static final Duration SILENCE = Duration.ofSeconds(30);
     private static final int DEFAULT_HTTPS_PORT = 443;
+    /** For how long a port that was just closed may still be taken. */
+    private static final Duration PATIENCE = Duration.ofSeconds(1);
 
     private record Door(@NotNull WebAddress address, @NotNull ServerConnector connector,
                         @Nullable SslContextFactory.Server https) {
@@ -112,6 +117,7 @@ final class WebServer implements AutoCloseable {
         boolean isSamePort = before != null && before.address.port() == wanted.port();
         if (isSamePort) {
             shut(before);
+            waitUntilFree(before.address);
         }
         try {
             open(next);
@@ -137,6 +143,20 @@ final class WebServer implements AutoCloseable {
             throw ex;
         }
         this.door = next;
+    }
+
+    /** Linux keeps a port for some milliseconds after it was closed, until the thread that waited there has noticed. */
+    private static void waitUntilFree(@NotNull WebAddress address) {
+        long end = System.nanoTime() + PATIENCE.toNanos();
+        while (System.nanoTime() < end) {
+            try (ServerSocket trial = new ServerSocket()) {
+                trial.setReuseAddress(true);
+                trial.bind(new InetSocketAddress(address.host(), address.port()));
+                return;
+            } catch (IOException ex) {
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+            }
+        }
     }
 
     private void shut(@NotNull Door old) {
