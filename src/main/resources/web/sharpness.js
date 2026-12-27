@@ -1,4 +1,6 @@
 // Finds out how much detail this computer can draw smoothly, and remembers it for the next visit.
+import { forGood } from './keep.js';
+
 const KEY = 'sharpness';
 /**
  * From the best to the least. `blocks` is how far real blocks reach, in pieces. `cells` is how far everything coarser
@@ -41,7 +43,7 @@ export class Sharpness {
 		const { blocks: most, cells } = matchMedia('(pointer: coarse)').matches ? MOST_ON_PHONES : STEPS[0];
 		const wanted = +(new URLSearchParams(location.search).get('sharp') ?? most);
 		this.#steps = stepsFor(Math.min(wanted, most), cells);
-		const kept = localStorage.getItem(KEY), start = this.#steps.findIndex(({ blocks }) => blocks <= START);
+		const kept = forGood.get(KEY), start = this.#steps.findIndex(({ blocks }) => blocks <= START);
 		this.#at = Math.min(this.#steps.length - 1, kept === null ? Math.max(0, start) : +kept);
 		// What was too much last time is tried again once, one step at a time
 		if (kept !== null) this.#best = Math.max(0, this.#at - 1);
@@ -101,7 +103,7 @@ export class Sharpness {
 	}
 
 	#remember() {
-		localStorage.setItem(KEY, this.#at);
+		forGood.set(KEY, this.#at);
 	}
 }
 

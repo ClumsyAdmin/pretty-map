@@ -81,7 +81,7 @@ final class PageFiles {
             part.files().keySet().stream().filter(file -> file.endsWith(".js") && !file.equals(part.script()))
                     .forEach(file -> styles.append("<link rel=\"modulepreload\" href=\"").append(own).append(file).append("\">\n"));
             styles.append("<link rel=\"stylesheet\" href=\"").append(own).append(part.style()).append("\">\n");
-            scripts.append("<script type=\"module\" src=\"").append(own).append(part.script()).append("\"></script>\n");
+            scripts.append("<script type=\"module\" data-cfasync=\"false\" src=\"").append(own).append(part.script()).append("\"></script>\n");
         }
         this.edition = new Edition(parts, version, SCRIPT.matcher(this.plain).replaceAll("$1" + folder + "$2$1")
                 .replace(STYLES + "\n", styles).replace(SCRIPTS + "\n", scripts));

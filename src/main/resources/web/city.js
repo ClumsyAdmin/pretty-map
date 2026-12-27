@@ -1,6 +1,7 @@
 // What the server knows about the city: its place, the shapes of blocks, which files there are, and how high it is.
 import { load, loadChange } from './file.js';
 import { BYTES, Heights, namesFor } from './heights.js';
+import { forNow } from './keep.js';
 import { PROPS } from './levels.js';
 import { touch } from './redraw.js';
 import { readAddress } from './worlds.js';
@@ -56,7 +57,7 @@ async function loadHeights(world, names) {
 /** The place from before the graphics were lost, as view.js wrote it down. */
 function keptPlace() {
 	try {
-		const { x, z, d, p, r } = JSON.parse(sessionStorage.back);
+		const { x, z, d, p, r } = JSON.parse(forNow.get('back'));
 		return [x, z, d, p, r];
 	} catch {
 		return null;

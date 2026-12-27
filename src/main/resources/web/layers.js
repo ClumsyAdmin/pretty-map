@@ -1,4 +1,5 @@
 // The list of layers, to switch each on and off: those of the markers, and of modules. The browser remembers what was chosen.
+import { forGood } from './keep.js';
 import { panel } from './panel.js';
 
 const KEY = 'layers';
@@ -8,7 +9,7 @@ const groups = new Map();
 
 const chosen = (() => {
 	try {
-		return JSON.parse(localStorage.getItem(KEY)) ?? {};
+		return JSON.parse(forGood.get(KEY)) ?? {};
 	} catch {
 		return {};
 	}
@@ -31,7 +32,7 @@ export function listLayers(group, layers, onSwitch) {
 		button.setAttribute('aria-pressed', isShown(layer));
 		button.onclick = () => {
 			chosen[layer.id] = !isShown(layer);
-			localStorage.setItem(KEY, JSON.stringify(chosen));
+			forGood.set(KEY, JSON.stringify(chosen));
 			button.setAttribute('aria-pressed', isShown(layer));
 			onSwitch();
 		};
