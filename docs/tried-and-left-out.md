@@ -55,7 +55,38 @@ Still open:
   level 1 hardly at all. That is 0.4 % of the map.
 - Each small file wastes part of a block of 4 kB on disk, about 6 MB for this city. Larger files would mean that pages load more
   than they show.
-- A packer that searches longer, like zopfli, was not tried, nor was a library in pure Java looked for.
+- Gzip that searches longer. Zopfli with 5 rounds made the files of level 0 and 1 6 % smaller, those of level 2 and 3 3 to 4 %,
+  about 2 MB of 43 for this city. Browsers read them as before. It took 0.2 to 0.4 seconds for each file in C, and the plugin
+  would need a packer of its own in Java. More rounds bring nearly nothing: 15 save 6.1 % at level 0 instead of 5.7 %.
+
+### A packer of our own that guesses each block
+
+Like the strongest packers, it guesses each block from those below and beside it, learns while it goes, and writes only how wrong it
+was. Stretches where nothing around changes take one guess, and a column like the one beside it takes one as well. A version
+in JavaScript packed and unpacked 110 files of level 0, chosen at random, and gave back the same blocks:
+
+| Files of level 0 | Size |
+| --- | --- |
+| Now | 100 % |
+| zstd, level 22 | 97 % |
+| Zopfli, 15 rounds | 94 % |
+| LZMA | 92 % |
+| Brotli, level 11 | 91 % |
+| Our own | 63 % |
+| Our own, one guess for every single block (worked out, not built) | 53 % |
+
+For levels 1 and 2 only the size was worked out: 64 and 72 %. The whole map would take about 29 MB instead of 43.
+
+| Time to read one file of level 0 on an M4 | Now | Our own |
+| --- | --- | --- |
+| Chrome | 0.5 ms | 9 ms, at worst 43 |
+| Chrome, slowed down four times | 2 ms | 35 ms, at worst 164 |
+| Safari's engine | 0.4 ms | 7 ms, at worst 33 |
+
+Why it was left out: a file gets 4 kB smaller on average, which a line of 4 Mbit/s brings in the 8 ms that reading it takes
+longer. On any faster line, or a slower computer, visitors would wait longer for the map. The server cannot unpack for them either, as
+that would take the same time for every file it sends. What would change this: a map so large that the disk matters more than the wait.
+WebAssembly was not tried, and would have to be several times faster.
 
 ## Leaving out buildings that others hide (December 2026)
 
