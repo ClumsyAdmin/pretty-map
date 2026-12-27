@@ -1,8 +1,12 @@
 // What a picture is drawn on before the canvas shows it. A canvas can smooth edges by itself, but then the browser
 // takes more memory for the depth of each point than it needs, and keeps it while nothing is drawn.
 
-/** How many points make one pixel, so that edges are smooth. Every browser can do this many. */
-const POINTS = 4;
+/**
+ * Chrome and its relatives empty the canvas before the first thing that is drawn after it was shown. In the middle of the
+ * film that makes the chip put all of the film away and fetch it again: a seventh of the time of a picture on an M4.
+ * So the page does it first. Safari does not need that, and would lose a little.
+ */
+const EMPTIES_LATE = 'chrome' in window;
 
 export class Film {
 	#gl;
@@ -10,23 +14,33 @@ export class Film {
 	#buffers = [];
 	#width = 0;
 	#height = 0;
+	#points = 0;
 
 	constructor(gl) {
 		this.#gl = gl;
 	}
 
-	/** From here on everything is drawn on the film. */
-	begin() {
+	/** From here on everything is drawn on the film. So many `points` make one pixel, up to 4: that smooths the edges. */
+	begin(points) {
 		const gl = this.#gl, { width, height } = gl.canvas;
-		if (!this.#frame || width !== this.#width || height !== this.#height) this.#make(width, height);
+		if (EMPTIES_LATE) this.#emptyCanvas();
+		if (!this.#frame || width !== this.#width || height !== this.#height || points !== this.#points) this.#make(width, height, points);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.#frame);
 	}
 
-	#make(width, height) {
+	#emptyCanvas() {
+		const gl = this.#gl;
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		gl.colorMask(true, true, true, true);
+		gl.clear(gl.COLOR_BUFFER_BIT);
+	}
+
+	#make(width, height, points) {
 		const gl = this.#gl;
 		this.#drop();
 		this.#width = width;
 		this.#height = height;
+		this.#points = points;
 		this.#frame = gl.createFramebuffer();
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.#frame);
 		this.#attach(gl.RGBA8, gl.COLOR_ATTACHMENT0);
@@ -36,7 +50,7 @@ export class Film {
 	#attach(format, place) {
 		const gl = this.#gl, buffer = gl.createRenderbuffer();
 		gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
-		gl.renderbufferStorageMultisample(gl.RENDERBUFFER, POINTS, format, this.#width, this.#height);
+		gl.renderbufferStorageMultisample(gl.RENDERBUFFER, this.#points, format, this.#width, this.#height);
 		gl.framebufferRenderbuffer(gl.FRAMEBUFFER, place, gl.RENDERBUFFER, buffer);
 		this.#buffers.push(buffer);
 	}

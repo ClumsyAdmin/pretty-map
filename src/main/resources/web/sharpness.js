@@ -1,15 +1,19 @@
 // Finds out how much detail this computer can draw smoothly, and remembers it for the next visit.
 import { forGood } from './keep.js';
+import { touch } from './redraw.js';
 
 const KEY = 'sharpness';
 /**
  * From the best to the least. `blocks` is how far real blocks reach, in pieces. `cells` is how far everything coarser
  * reaches, in widths of its own pieces. `density` is how many pixels the picture has per point of the page: fewer help
- * when the graphics chip is slow at filling them, the others when it is slow at everything else.
+ * when the graphics chip is slow at filling them, the others when it is slow at everything else. `points` is how many
+ * points make a pixel at the edges: 2 instead of 4 hardly shows, so that goes first.
  */
-const step = (blocks, cells, density) => ({ blocks, cells, density });
-const STEPS = [step(10, 8, 2), step(8, 8, 2), step(6.25, 8, 2), step(5, 7, 2), step(4, 6, 2), step(4, 5, 2), step(4, 4, 2), step(3.4, 4, 2), step(3, 4, 1.5),
+const step = (blocks, cells, density, points = 2) => ({ blocks, cells, density, points });
+const STEPS = [step(10, 8, 2, 4), step(8, 8, 2, 4), step(6.25, 8, 2, 4), step(5, 7, 2, 4), step(4, 6, 2, 4), step(4, 6, 2), step(4, 5, 2), step(4, 4, 2), step(3.4, 4, 2), step(3, 4, 1.5),
 	step(2.5, 4, 1.5), step(2, 4, 1.25), step(2, 4, 1), step(1.5, 3, 1), step(1.5, 2, .75), step(1, 1.5, .5)];
+/** Pictures with more pixels than this begin with fewer points: old computers can have large screens. */
+const MANY_PIXELS = 6e6;
 const START = 4, MOST_ON_PHONES = { blocks: 2, cells: 6 };
 /** Milliseconds between two looks, and the fewest frames that say anything. */
 const LOOK_EVERY = 500, FEWEST = 4;
@@ -28,6 +32,8 @@ const PIXELS = 110, MOST_FROM_ABOVE = 20, ABOVE = 10, LEANING = 30;
 const STRONG = 5;
 /** With more faces than this in such a picture, as where land fills all of it, there is no more of it on this visit. */
 const TOO_MANY = 2.5e6;
+/** Below this share of the frames that were possible before, the screen or the battery has a new limit. */
+const CAPPED = .7;
 /** Nobody needs more frames per second than this, even if the screen can show them. */
 const ENOUGH = 60;
 
@@ -45,6 +51,8 @@ export class Sharpness {
 	#possible = ENOUGH;
 	#restFrames = 0;
 	#restSince = 0;
+	/** The step at the last rest, and the one that was remembered then. */
+	#rested;
 	#fixed = null;
 	/** Phones pay for what they load, and so does whoever asks to save data. */
 	#mayAdd = !matchMedia('(pointer: coarse)').matches && !navigator.connection?.saveData;
@@ -56,10 +64,12 @@ export class Sharpness {
 		const { blocks: most, cells } = matchMedia('(pointer: coarse)').matches ? MOST_ON_PHONES : STEPS[0];
 		const wanted = +(new URLSearchParams(location.search).get('sharp') ?? most);
 		this.#steps = stepsFor(Math.min(wanted, most), cells);
-		const kept = forGood.get(KEY), start = this.#steps.findIndex(({ blocks }) => blocks <= START);
+		const kept = forGood.get(KEY), pixels = innerWidth * innerHeight * Math.min(devicePixelRatio, 2) ** 2;
+		const start = this.#steps.findIndex(({ blocks, points }) => blocks <= START && (pixels < MANY_PIXELS || points < 4));
 		this.#at = Math.min(this.#steps.length - 1, kept === null ? Math.max(0, start) : +kept);
 		// What was too much last time is tried again once, one step at a time
 		if (kept !== null) this.#best = Math.max(0, this.#at - 1);
+		this.#rested = [this.#at, this.#best];
 	}
 
 	/** What to draw now: { blocks, cells, density }. */
@@ -93,7 +103,15 @@ export class Sharpness {
 		if (!this.#restSince) this.#restSince = now;
 		this.#restFrames++;
 		if (now - this.#restSince < LOOK_EVERY) return;
-		this.#possible = Math.min(ENOUGH, (this.#restFrames - 1) * 1000 / (now - this.#restSince));
+		const possible = Math.min(ENOUGH, (this.#restFrames - 1) * 1000 / (now - this.#restSince));
+		// The battery allows fewer frames since the last rest. That looked like a slow computer, so what it cost comes back
+		if (possible < this.#possible * CAPPED && this.#at > this.#rested[0]) {
+			[this.#at, this.#best] = this.#rested;
+			this.#remember();
+			touch();
+		}
+		this.#possible = possible;
+		this.#rested = [this.#at, this.#best];
 		this.#restSince = this.#restFrames = 0;
 	}
 
@@ -115,8 +133,10 @@ export class Sharpness {
 
 	#adapt(isLoading) {
 		const share = this.framesPerSecond / this.#possible;
-		// While there is plenty of detail, every missing frame counts
-		this.#slow = share < (this.detail.blocks > 3 ? SMOOTH : POOR) ? this.#slow + 1 : 0;
+		const { blocks, cells } = this.detail, next = this.#steps[this.#at + 1];
+		// Every missing frame counts while there is plenty of detail, or while fewer pixels may help
+		const isCheap = blocks > 3 || next?.blocks === blocks && next.cells === cells;
+		this.#slow = share < (isCheap ? SMOOTH : POOR) ? this.#slow + 1 : 0;
 		this.#quick = share > SMOOTH && !isLoading ? this.#quick + 1 : 0;
 		if (this.#slow > 1) {
 			const [, leap] = LEAPS.find(([below]) => share < below) ?? LEAPS.at(-1);
@@ -138,8 +158,8 @@ export class Sharpness {
 /** Leaves out steps that make no difference on this screen. */
 function stepsFor(most, mostCells) {
 	const seen = new Set();
-	return STEPS.map(({ blocks, cells, density }) =>
-		step(Math.min(blocks, most), Math.min(cells, mostCells), Math.min(density, devicePixelRatio)))
+	return STEPS.map(({ blocks, cells, density, points }) =>
+		step(Math.min(blocks, most), Math.min(cells, mostCells), Math.min(density, devicePixelRatio), points))
 		.filter(each => {
 			const look = Object.values(each).join(), isNew = !seen.has(look);
 			seen.add(look);
