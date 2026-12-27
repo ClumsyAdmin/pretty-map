@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.ToIntFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -45,6 +46,8 @@ public final class PieceStore {
     private static final Pattern LOOSE = Pattern.compile("(\\d)/(-?\\d+)_(-?\\d+)");
     /** After the server was killed, versions go on this much higher, in case some were given out that nobody noted. */
     private static final int LEAP = 1000;
+    /** Pages multiply versions by 16, and are quicker as long as that fits into 31 bits. */
+    private static final int HIGHEST_START = 1 << 26;
 
     /** Which file: its level and place. Four pieces lie in it, at twice that place and one further. */
     public record Key(int level, int x, int z) {
@@ -125,6 +128,10 @@ public final class PieceStore {
         }
         if (!notes.isEmpty()) {
             this.version += LEAP;
+        }
+        if (this.version == 0) {
+            // Somebody may have deleted the map that was here, and browsers still keep its files under their versions
+            this.version = ThreadLocalRandom.current().nextInt(1, HIGHEST_START);
         }
         this.settled = this.version;
         if (!notes.isEmpty()) {

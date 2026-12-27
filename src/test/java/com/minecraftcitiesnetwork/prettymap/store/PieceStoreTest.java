@@ -60,8 +60,9 @@ class PieceStoreTest {
         PieceStore store = new PieceStore(this.folder);
         store.put(patch(-2, 6, 1));
         store.put(patch(2, -4, 1));
-        Assertions.assertEquals("{\"version\":4,\"files\":{\"0\":[[-4,8],[12,-20],[1,1],[1,2]],"
-                + "\"2\":[[-1,2],[3,-5],[1,1],[2,2]]}}", new String(Pack.unzip(store.list()), StandardCharsets.UTF_8));
+        int version = store.version();
+        Assertions.assertEquals("{\"version\":" + version + ",\"files\":{\"0\":[[-4,8],[12,-20],[1,1],[" + (version - 3)
+                + ",2]],\"2\":[[-1,2],[3,-5],[1,1],[" + (version - 2) + ",2]]}}", new String(Pack.unzip(store.list()), StandardCharsets.UTF_8));
         store.save();
         PieceStore again = new PieceStore(this.folder);
         for (int level : new int[] {0, 2}) {
@@ -88,6 +89,15 @@ class PieceStoreTest {
         Assertions.assertEquals(7, store.version());
         store.put(patch(0, 0, 1));
         Assertions.assertTrue(store.stateOf(NEAR).version() > 7);
+    }
+
+    @Test
+    void aMapThatWasDeletedAndDrawnAgainHasOtherVersions(@TempDir Path other) throws IOException {
+        PieceStore store = new PieceStore(this.folder);
+        store.put(patch(0, 0, 1));
+        PieceStore again = new PieceStore(other);
+        again.put(patch(0, 0, 2));
+        Assertions.assertNotEquals(store.stateOf(NEAR).version(), again.stateOf(NEAR).version());
     }
 
     @Test

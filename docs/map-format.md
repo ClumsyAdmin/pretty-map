@@ -17,7 +17,8 @@ They never load `tops.gz`, which has 2 MB for a small world and 134 MB for the l
 `map/` itself holds the shapes that all worlds share, and the map of the first world that was ever drawn; `world.txt`
 says which one that is. Every other world has a folder of its own, `map/worlds/<name>/`, with the same files. A world
 is named after its key: `the_nether`, or `plugin.arena` for `plugin:arena`. `map.json` lists the worlds in the order of
-the settings, with the `folder` of each and its `kind`:
+the settings, with the `folder` of each, how it looks at `start` (x, z, blocks across the shorter side of the window, and
+how far the camera leans in degrees) and its `kind`:
 
 - `land`: land and sea under an open sky
 - `roofed`: drawn as if the roof were lifted off
@@ -169,7 +170,8 @@ for each file: x, z, which of its four pieces there are (one bit each), and its 
 as the difference to the file before, starting from 0, since that packs far smaller and pages read it faster.
 
 The version goes into the address of the file, so browsers keep every file until it changes. A version never stands for
-two contents, so none is used again. Older maps have a list without `files`; the plugin reads it and writes a new one.
+two contents, so none is used again, and a new map begins at a random one, as browsers may still have files of a map that
+was deleted. Older maps have a list without `files`; the plugin reads it and writes a new one.
 
 ## Changes
 
