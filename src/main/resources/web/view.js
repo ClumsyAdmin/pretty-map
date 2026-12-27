@@ -232,7 +232,7 @@ function draw(dt, now) {
 	if (mayLoadShapes && chooser.isNearBlocks && !city.shapes) loadShapes();
 	hasLookedAhead = false;
 	if (pieces.frame % LOOK_AHEAD_EVERY === 0) lookAhead();
-	film.begin();
+	film.begin(sharpness.detail.points);
 	const near = painter.draw(items, camera);
 	window.view.overlay?.draw(camera, dt);
 	film.end();
@@ -324,3 +324,5 @@ if (!app) {
 	});
 }
 run(frame, () => film.free());
+// Browsers draw nothing for a page that nobody sees, so it would not even fall asleep, and keep all of the film
+document.addEventListener('visibilitychange', () => document.hidden && film.free());
