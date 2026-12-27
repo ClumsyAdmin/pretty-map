@@ -114,7 +114,24 @@ function open() {
 		touch();
 	});
 	farthest = camera.farthest;
+	coverPoles();
 	stopListening = listen(city, renew, openNewPage);
+}
+
+/** At its poles a planet runs together in one point. */
+async function coverPoles() {
+	const { about } = city;
+	painter.poles = null;
+	if (about.globe !== 'whole' || !about.half) return;
+	try {
+		const { coloursAtPoles } = await import('./poles.js'), [north, south] = await coloursAtPoles(city);
+		if (city.about !== about || !north && !south) return;
+		painter.poles = [north ?? south, south ?? north];
+		touch();
+	} catch (error) {
+		// It only looks less nice without
+		console.warn(error);
+	}
 }
 
 /** The scripts of this page are from before an update, and may not understand the files of today. */

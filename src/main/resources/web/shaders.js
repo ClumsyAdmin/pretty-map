@@ -289,6 +289,10 @@ uniform vec3 centre;
 uniform float curve;
 uniform vec3 space;
 uniform float shade;  // 0 for sea and sky, and otherwise how dark the edge of the ball gets
+uniform mat3 roll;
+uniform vec3 patches; // how solid those at the poles are, and between which angles from the equator they begin
+uniform vec3 north;
+uniform vec3 south;
 
 const vec3 WATER = vec3(.145, .396, .439), AIR = vec3(.42, .66, .88), NIGHT = vec3(.02, .05, .12);
 
@@ -299,8 +303,16 @@ void main() {
 	vec3 place = ray * (along - sqrt(max(0., edge * (radius + past))));
 	if (shade > 0.) {
 		gl_FragDepth = 1.;
-		float away = 1. - clamp(dot(normalize(place - centre), -ray), 0., 1.);
-		result = vec4(mix(NIGHT, AIR, pow(away, 8.) * .5), along > 0. ? shade * away * away : 0.);
+		vec3 up = normalize(place - centre);
+		float away = 1. - clamp(dot(up, -ray), 0., 1.), dark = along > 0. ? shade * away * away : 0.;
+		vec3 night = mix(NIGHT, AIR, pow(away, 8.) * .5);
+		result = vec4(night, dark);
+		if (patches.x > 0.) {
+			// Below the shade lies the patch
+			float toSouth = dot(up, roll[2]), hides = patches.x * covered * smoothstep(patches.y, patches.z, asin(min(1., abs(toSouth))));
+			float both = 1. - (1. - hides) * (1. - dark);
+			result = vec4(((toSouth < 0. ? north : south) * daylight * hides * (1. - dark) + night * dark) / max(both, .001), both);
+		}
 		return;
 	}
 	vec3 sky = mix(space, AIR, .42 * exp(min(edge, 0.) * curve * 40.) * step(0., along));

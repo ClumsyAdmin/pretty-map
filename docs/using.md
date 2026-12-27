@@ -32,6 +32,8 @@ worlds:
     globe: whole
 ```
 
+With `whole`, everything runs together in one point at the top and bottom of the ball. A round patch in the colour of the land or sea around it covers that, and hides what is built there until one zooms in.
+
 Visitors who prefer a flat map can switch the globe off under Layers.
 
 ## Only from above

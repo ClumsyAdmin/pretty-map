@@ -14,6 +14,10 @@ const TRY_AGAIN = 5000;
 const SPACE = [.035, .06, .12];
 /** How dark the edge of the ball is. */
 const SHADE = .85;
+/** The patches at the poles of a planet begin and are solid at these parts of the way there from the equator. */
+const PATCH_FROM = .915, PATCH_SOLID = .945;
+/** They come while the ball gets round, between these two. Up close everything that is built there can be seen. */
+const PATCH_FADES = .55, PATCH_THERE = .85;
 
 /** Long before the first picture: these take the graphics chip a while. */
 export const startPainter = gl => startPrograms(gl, BLOCK_SHADERS, CELLS, COLUMNS, SEA, ...mayCurve ? [BALL] : []);
@@ -33,6 +37,8 @@ export class Painter {
 	#props;
 	/** Faces in the last picture. */
 	faces = 0;
+	/** The colours of the patches at the poles, or null without any. */
+	poles = null;
 	/** For measuring: 'near' or 'far' draws only those pieces, and `all` also what lies outside the picture. */
 	only = null;
 	all = false;
@@ -214,6 +220,13 @@ export class Painter {
 		const gl = this.#gl, at = this.#use(this.#ball, camera);
 		gl.uniformMatrix3fv(at.turn, false, [...camera.right, ...camera.up, ...camera.back]);
 		gl.uniform1f(at.shade, SHADE * camera.ball.amount);
+		const { poles } = this, end = poles ? this.#city.about.half[1] * camera.ball.curve : 0;
+		const there = Math.min(1, Math.max(0, (camera.ball.amount - PATCH_FADES) / (PATCH_THERE - PATCH_FADES)));
+		gl.uniform3f(at.patches, poles ? there : 0, end * PATCH_FROM, end * PATCH_SOLID);
+		if (poles) {
+			gl.uniform3fv(at.north, poles[0]);
+			gl.uniform3fv(at.south, poles[1]);
+		}
 		gl.enable(gl.BLEND);
 		gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 		gl.depthMask(false);
