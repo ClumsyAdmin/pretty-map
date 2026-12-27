@@ -106,6 +106,8 @@ flat in vec2 start;
 flat in vec2 end;
 flat in float half_;
 flat in vec4 shade;
+uniform float lens;
+uniform float until;   // from how far away on it fades, and at twice that it is gone
 out vec4 result;
 
 void main() {
@@ -113,7 +115,8 @@ void main() {
 	float share = clamp(dot(here, along) / max(dot(along, along), 1e-6), 0., 1.);
 	float cover = clamp(half_ + .5 - length(here - along * share), 0., 1.);
 	if (cover == 0.) discard;
-	result = vec4(shade.rgb, shade.a * cover);
+	float far = lens / gl_FragCoord.w;
+	result = vec4(shade.rgb, shade.a * cover * (1. - smoothstep(until, until * 2., far)));
 }`,
 };
 

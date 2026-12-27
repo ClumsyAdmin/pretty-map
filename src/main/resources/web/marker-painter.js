@@ -9,6 +9,11 @@ const BYTES = 4, HEIGHT_OF_ZERO = 64;
 const PULL = .01;
 /** How strongly outlines behind buildings shine through. */
 const LINES_BEHIND = .18;
+/**
+ * They do so up to this many times as far away as what one looks at, and some blocks more. Without an end the border of
+ * the world would run across every house in a street.
+ */
+const BEHIND_REACH = 3, BEHIND_MORE = 200, NO_END = 1e9;
 /** How many pixels are added to the line around the chosen marker. */
 const CHOSEN = 3;
 /** The numbers of a point: place 3, box 4, place in the sheet 4, how visible 1. */
@@ -165,7 +170,7 @@ export class MarkerPainter {
 			gl.drawElements(gl.TRIANGLES, fills.count, gl.UNSIGNED_INT, 0);
 		}
 		const lines = lists.map(list => list.lines);
-		this.#drawTwice(this.#lines, common, lines, LINES_BEHIND);
+		this.#drawTwice(this.#lines, common, lines, LINES_BEHIND, camera.d * BEHIND_REACH + BEHIND_MORE);
 		if (chosen?.shape) {
 			const outline = follow(chosen.shape.lines);
 			this.#fill(this.#chosen, outline, outline.length / LINE, gl.STREAM_DRAW);
@@ -196,12 +201,13 @@ export class MarkerPainter {
 	}
 
 	/** Once what is in front, and once faintly what is behind something. */
-	#drawTwice(program, settings, lists, behind) {
+	#drawTwice(program, settings, lists, behind, reach = NO_END) {
 		const gl = this.#gl;
 		if (!lists.some(({ count }) => count)) return;
-		for (const [compare, strength] of settings.curve ? [[gl.ALWAYS, 1]] : [[gl.GREATER, behind], [gl.LEQUAL, 1]]) {
+		for (const [compare, strength, until] of settings.curve ? [[gl.ALWAYS, 1, NO_END]]
+			: [[gl.GREATER, behind, reach], [gl.LEQUAL, 1, NO_END]]) {
 			gl.depthFunc(compare);
-			this.#drawAll(program, { ...settings, strength }, lists);
+			this.#drawAll(program, { ...settings, strength, until }, lists);
 		}
 	}
 

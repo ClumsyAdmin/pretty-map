@@ -137,7 +137,8 @@ flat in uint kind;
 const vec3 PANE = vec3(.47, .60, .70), DEEP = vec3(.145, .408, .447), SKY = vec3(.663, .804, .918);
 
 void main() {
-	if (clear == 0. && grain() >= amount) discard;
+	// Glass and water as well: laid over what stands in for them they would be there twice, and too bright
+	if (grain() >= amount) discard;
 	vec4 colour = texture(pictures, vec3(uv, float(kind & 65535u)));
 	vec3 light = tints[kind >> 16 & 7u] * lightOf(int(kind >> 19 & 7u), open, float(kind >> 22 & 7u) / 6.);
 	float depth = float(kind >> 25 & 7u) / 7., glass = float(kind >> 28);
@@ -163,7 +164,6 @@ void main() {
 	if (clear == 1.) {
 		// The clearer glass and water are, the more of the sky they reflect. CoarseCells has the same colours for afar
 		shown += SKY * (1. - colour.a);
-		colour.a *= amount;
 	}
 	result = vec4(fog(shown), colour.a);
 }`,
