@@ -14,6 +14,8 @@ const TRY_AGAIN = 5000;
 const SPACE = [.035, .06, .12];
 /** How dark the edge of the ball is. */
 const SHADE = .85;
+/** How much farther away its sea is taken to be: on a planet, which has land or water everywhere, by this share of its radius. */
+const BELOW_PLANET = .012, BELOW = 3;
 /** The patches at the poles of a planet begin and are solid at these parts of the way there from the equator. */
 const PATCH_FROM = .915, PATCH_SOLID = .945;
 /** They come while the ball gets round, between these two. Up close everything that is built there can be seen. */
@@ -211,6 +213,7 @@ export class Painter {
 		const gl = this.#gl, at = this.#use(this.#ball, camera), { amount } = camera.ball;
 		gl.uniformMatrix3fv(at.turn, false, [...camera.right, ...camera.up, ...camera.back]);
 		gl.uniform1f(at.shade, 0);
+		gl.uniform1f(at.below, camera.isPlanet ? camera.ball.radius * BELOW_PLANET : BELOW);
 		gl.uniform3fv(at.space, this.#look.sky.map((value, i) => value + (SPACE[i] - value) * amount));
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 	}

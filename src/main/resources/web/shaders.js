@@ -6,6 +6,7 @@ export const BEND = `
 // globe.js says what these are. All places are relative to the eye
 uniform float curve;     // 1 through the radius of the ball, or 0 while the world is flat
 uniform float isWhole;
+uniform float relief;    // how much of their height mountains keep
 uniform vec3 pole;
 uniform vec3 centre;
 uniform mat3 roll;
@@ -22,7 +23,7 @@ vec3 bend(vec3 place) {
 		float share = 1. - far / 6. * (1. - far / 20. * (1. - far / 42. * (1. - far / 72.)));
 		up = vec3(angle * share, 1. - far / 2. * (1. - far / 12. * (1. - far / 30. * (1. - far / 56. * (1. - far / 90.))))).xzy;
 	}
-	return centre + roll * up * (1. / curve + from.y);
+	return centre + roll * up * (1. / curve + from.y * relief);
 }
 `;
 
@@ -288,6 +289,7 @@ uniform mat3 turn;    // from the picture into the world
 uniform vec3 centre;
 uniform float curve;
 uniform vec3 space;
+uniform float below;   // the sea lies so much farther away than it looks, as large flat faces dip into the ball
 uniform float shade;  // 0 for sea and sky, and otherwise how dark the edge of the ball gets
 uniform mat3 roll;
 uniform vec3 patches; // how solid those at the poles are, and between which angles from the equator they begin
@@ -316,8 +318,10 @@ void main() {
 		return;
 	}
 	vec3 sky = mix(space, AIR, .42 * exp(min(edge, 0.) * curve * 40.) * step(0., along));
-	result = vec4(mix(sky, WATER, covered), 1);
-	vec4 at = matrix * vec4(place, 1);
+	// The same haze as in fog(), or one would see where the sea of the map ends
+	vec3 water = mix(WATER * daylight, skyColour, clamp((length(place) - fogFrom) / fogFrom, 0., 1.) * .85);
+	result = vec4(mix(sky, water, covered), 1);
+	vec4 at = matrix * vec4(place + ray * below, 1);
 	gl_FragDepth = covered > 0. ? clamp(at.z / at.w * .5 + .5, 0., 1.) : 1.;
 }`,
 };

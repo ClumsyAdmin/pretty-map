@@ -13,6 +13,8 @@ const FLAT_UNTIL = .2, ROUND_FROM = .72;
 const PLANET_FLAT_UNTIL = .15, PLANET_ROUND_FROM = .7;
 /** Flatter than this nobody sees it. */
 const LEAST = 2e-6;
+/** Mountains of so many blocks stand out by this share of the radius at most, or the edge of a small ball looks torn. */
+const MOUNTAIN = 100, STANDS_OUT = .006;
 /** What lies on the ball fades away towards its edge between these two: how much it faces the eye. */
 const HIDDEN = .03, SEEN = .2;
 
@@ -57,6 +59,8 @@ export class Ball {
 		this.isWhole = about.globe === 'whole';
 		this.curve = amount / radiusOf(about);
 		this.radius = 1 / this.curve;
+		/** How much of their height mountains and houses keep. */
+		this.relief = 1 - amount * (1 - Math.min(1, radiusOf(about) * STANDS_OUT / MOUNTAIN));
 		this.centre = [focus[0] - eye[0], base - eye[1] - this.radius, focus[1] - eye[2]];
 		const [middleX, middleZ] = about.middle;
 		/** From where places are counted, relative to the eye on the flat map. */
@@ -79,7 +83,7 @@ export class Ball {
 	bend(x, y, z) {
 		// Hundreds of times in each picture, so without lists in between
 		const { pole, roll, centre, curve } = this, east = (x - pole[0]) * curve, south = (z - pole[2]) * curve;
-		const high = this.radius + y - pole[1];
+		const high = this.radius + (y - pole[1]) * this.relief;
 		let a, b, c;
 		if (this.isWhole) {
 			const along = Math.cos(south);
@@ -99,7 +103,7 @@ export class Ball {
 
 	/** Which x and z a ray from the eye meets, relative to the eye on the flat map. Null when it passes by. */
 	meet(ray, lift) {
-		const { centre, roll, pole, radius } = this, long = Math.hypot(...ray), along = ray.map(v => v / long), size = radius + lift;
+		const { centre, roll, pole, radius } = this, long = Math.hypot(...ray), along = ray.map(v => v / long), size = radius + lift * this.relief;
 		const middle = along[0] * centre[0] + along[1] * centre[1] + along[2] * centre[2];
 		const inside = size * size - (centre[0] ** 2 + centre[1] ** 2 + centre[2] ** 2 - middle * middle);
 		if (inside < 0) return null;
@@ -165,7 +169,7 @@ function tipped(angle) {
 }
 
 /** What the shaders have to know, by name. Everything is there when the world is flat as well. */
-export const settingsOf = ball => ball ? { curve: ball.curve, isWhole: ball.isWhole ? 1 : 0, pole: ball.pole, centre: ball.centre, roll: ball.roll }
+export const settingsOf = ball => ball ? { curve: ball.curve, relief: ball.relief, isWhole: ball.isWhole ? 1 : 0, pole: ball.pole, centre: ball.centre, roll: ball.roll }
 	: { curve: 0 };
 
 export function setBall(gl, at, ball) {
