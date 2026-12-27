@@ -27,8 +27,18 @@ class SettingsLoaderTest {
         Assertions.assertFalse(settings.acceptMojangDownload());
         Assertions.assertEquals(3000, settings.worlds().getFirst().radius());
         Assertions.assertEquals(new WebAddress("0.0.0.0", 8110, null), settings.webAddress());
-        Assertions.assertEquals(1, settings.resourcePacks().size());
+        Assertions.assertEquals(List.of(), settings.resourcePacks());
         Assertions.assertEquals(List.of("map"), settings.aliases());
+    }
+
+    @Test
+    void theFirstFileHasTheWorldOfTheServer() throws IOException {
+        SettingsLoader loader = new SettingsLoader(this.folder, Logger.getLogger("test"));
+        loader.writeFirst("it's $1", -40, 200, 1500);
+        Assertions.assertEquals(List.of(new WorldSettings("it's $1", "Overworld", -40, 200, 1500, null)), loader.load().worlds());
+        Assertions.assertTrue(Files.readString(this.folder.resolve("settings.yml")).contains("# To show the Nether"));
+        loader.writeFirst("other", 0, 0, 10);
+        Assertions.assertEquals("it's $1", loader.load().worlds().getFirst().world(), "a file that is there stays");
     }
 
     @Test

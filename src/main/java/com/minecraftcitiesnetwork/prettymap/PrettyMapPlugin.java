@@ -57,6 +57,8 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
     private volatile PrettyMap map;
     private volatile boolean isBusy;
     private volatile boolean isStopped;
+    /** Main thread only. */
+    private boolean hasBegun;
     private SettingsLoader loader;
     private BlockDefaults defaults;
     private MarkerService markers;
@@ -80,6 +82,9 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
     public void onEnable() {
         this.loader = new SettingsLoader(getDataFolder().toPath(), getLogger());
         try {
+            World first = getServer().getWorlds().getFirst();
+            int[] area = Worlds.firstArea(first);
+            this.loader.writeFirst(first.getName(), area[0], area[1], area[2]);
             this.settings.set(this.loader.load());
         } catch (IOException ex) {
             getLogger().log(Level.SEVERE, "Could not read settings.yml; disabling.", ex);
@@ -93,12 +98,18 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         PrettyMapCommand command = new PrettyMapCommand(() -> this.map, () -> this.settings.get().link(), this::reload);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS,
                 event -> register(event.registrar(), command.root()));
-        PrettyMapSettings now = this.settings.get();
-        if (!now.acceptMojangDownload()) {
-            getLogger().warning("The map needs Minecraft's textures. Set accept-mojang-download to true in"
-                    + " plugins/PrettyMap/settings.yml if your server may download them from Mojang, and restart.");
-            return;
+        if (this.settings.get().acceptMojangDownload()) {
+            begin();
+        } else {
+            getLogger().warning("The map needs Minecraft's textures. If your server may download them from Mojang, set"
+                    + " accept-mojang-download to true in plugins/PrettyMap/settings.yml, and use /prettymap reload.");
         }
+    }
+
+    /** Starts the map, once the owner has agreed to the download. Main thread only. */
+    private void begin() {
+        this.hasBegun = true;
+        PrettyMapSettings now = this.settings.get();
         for (int i = 0; i < now.worlds().size(); i++) {
             this.missing.put(i, now.worlds().get(i));
         }
@@ -241,7 +252,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
                 this.map = started;
             }
             if (started.port() >= 0) {
-                getLogger().info("The map is open: " + this.settings.get().webAddress() + ".");
+                getLogger().info(this.settings.get().webAddress().toOpen());
             }
             // The server runs this after all plugins have started, so the worlds they make are there by then
             getServer().getScheduler().runTask(this, () -> {
@@ -315,11 +326,20 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskAsynchronously(this, () -> {
             List<String> said = new ArrayList<>();
             boolean isRead = readSettings(said);
+            boolean isAgreed = this.settings.get().acceptMojangDownload();
             if (!isEnabled()) {
                 return;
             }
             getServer().getScheduler().runTask(this, () -> {
                 said.forEach(answer);
+                if (!this.hasBegun) {
+                    answer.accept(isAgreed ? "The map starts now. The server's log says where it can be opened."
+                            : "The map is not running, as accept-mojang-download is not true in settings.yml.");
+                    if (isAgreed) {
+                        begin();
+                    }
+                    return;
+                }
                 if (isRead) {
                     this.markers.readFiles(problems -> answer.accept(aboutMarkers(problems)));
                     if (this.modules != null) {
@@ -339,14 +359,15 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
             said.add("Could not read settings.yml, so the old settings and markers stay. The server's log says why.");
             return false;
         }
-        said.add("Read the settings again. Worlds, packs and aliases change with the next restart.");
         PrettyMap running = this.map;
         if (running == null) {
+            said.add("Read the settings again.");
             return true;
         }
+        said.add("Read the settings again. Worlds, packs and aliases change with the next restart.");
         try {
             if (running.moveToSettings()) {
-                said.add("The map is open now at " + this.settings.get().webAddress() + ".");
+                said.add(this.settings.get().webAddress().toOpen());
             }
         } catch (IOException ex) {
             getLogger().log(Level.WARNING, "Could not open the map at its new address.", ex);

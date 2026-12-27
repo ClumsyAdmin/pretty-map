@@ -4,9 +4,11 @@ import com.minecraftcitiesnetwork.prettymap.build.MapArea;
 import com.minecraftcitiesnetwork.prettymap.build.MapWorld;
 import com.minecraftcitiesnetwork.prettymap.city.WorldKind;
 import com.minecraftcitiesnetwork.prettymap.settings.WorldSettings;
+import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Server;
 import org.bukkit.World;
+import org.bukkit.WorldBorder;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -27,6 +29,17 @@ final class Worlds {
         MapArea area = new MapArea(settings.middleX(), settings.middleZ(), settings.radius(), world.getSeaLevel());
         return new MapWorld(idOf(world), settings.title(),
                 world.getWorldPath().resolve("region"), area, kind(world));
+    }
+
+    /** The middle and the radius that a new map of a world begins with: its border when it has one, or else its spawn. */
+    static int @NotNull [] firstArea(@NotNull World world) {
+        WorldBorder border = world.getWorldBorder();
+        double radius = border.getSize() / 2;
+        if (radius <= WorldSettings.LARGEST_RADIUS) {
+            return new int[] {border.getCenter().getBlockX(), border.getCenter().getBlockZ(), (int) Math.ceil(radius)};
+        }
+        Location spawn = world.getSpawnLocation();
+        return new int[] {spawn.getBlockX(), spawn.getBlockZ(), WorldSettings.DEFAULT_RADIUS};
     }
 
     static @NotNull String idOf(@NotNull World world) {

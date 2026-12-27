@@ -11,13 +11,14 @@ worlds:
     middle-z: 0
     radius: 3000
     # How it looks when somebody opens it. x and z are in the middle of the window, blocks is how many of them fit
-    # across the shorter side of the window, and view is flat, angled or 3d. Without these lines the whole world is shown from above.
+    # across the shorter side of the window, and view is flat, angled or 3d. Without these lines the whole world
+    # is shown from above, or what is there of a new one.
 #    start:
 #      x: 0
 #      z: 0
 #      blocks: 1500
 #      view: flat
-#  - world: world_nether
+#  - world: minecraft:the_nether
 #    title: Nether
 #    middle-x: 0
 #    middle-z: 0
@@ -48,8 +49,9 @@ certificate-key: ''
 core-percent: 50
 
 # Packs with your own textures, as folders or zips, from the server's folder. The first one wins.
-resource-packs:
-  - plugins/Nexo/pack/pack.zip
+# resource-packs:
+#   - packs/city.zip
+resource-packs: []
 
 # Other names for the command /prettymap. With map, /map does the same. Use [] for none. Changes with the next restart.
 aliases:

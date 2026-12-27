@@ -11,6 +11,7 @@ import com.minecraftcitiesnetwork.prettymap.build.PropFiles;
 import com.minecraftcitiesnetwork.prettymap.build.ShapeFiles;
 import com.minecraftcitiesnetwork.prettymap.city.Patch;
 import com.minecraftcitiesnetwork.prettymap.settings.PrettyMapSettings;
+import com.minecraftcitiesnetwork.prettymap.settings.StartSettings;
 import com.minecraftcitiesnetwork.prettymap.settings.WorldSettings;
 import com.minecraftcitiesnetwork.prettymap.shape.Packs;
 import com.minecraftcitiesnetwork.prettymap.store.GroundMap;
@@ -22,10 +23,12 @@ import com.minecraftcitiesnetwork.prettymap.web.MapServer;
 import com.minecraftcitiesnetwork.prettymap.web.PagePart;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.BindException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.IntSummaryStatistics;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -54,6 +57,10 @@ public final class PrettyMap implements AutoCloseable {
     /** The level that a page loads before all others, and the most files of it that index.html names. */
     private static final int COARSEST = 6;
     private static final int MOST_COARSE = 300;
+    /** The level that tells how much of a world is there, how many blocks wide its files are, and what still is little. */
+    private static final int LITTLE = 1;
+    private static final int LITTLE_BLOCKS = 256;
+    private static final int MOST_LITTLE = 200;
     /** index.html brings files of the first world along, but no more bytes than this. */
     private static final int MOST_BROUGHT = 40_000;
     /** So many bits of x and z tell where in its file of exact heights a block is. */
@@ -112,8 +119,12 @@ public final class PrettyMap implements AutoCloseable {
             this.server.moveTo(now.webAddress());
         } catch (IOException ex) {
             // It can draw all the same, and be opened as soon as the settings are right
-            logger.log(Level.SEVERE, "Nobody can open the map: " + ex.getMessage()
-                    + ". Change settings.yml and use /prettymap reload.", ex);
+            boolean isTaken = ex instanceof BindException || ex.getCause() instanceof BindException;
+            logger.log(Level.SEVERE, isTaken ? "Nobody can open the map: port " + now.webAddress().port() + " on "
+                    + now.webAddress().host() + " cannot be used. Mostly another program has it. Set another port in"
+                    + " settings.yml and use /prettymap reload."
+                    : "Nobody can open the map: " + ex.getMessage() + ". Change settings.yml and use /prettymap reload.",
+                    isTaken ? null : ex);
         }
         this.thread = Thread.ofPlatform().name("PrettyMap").priority(Thread.MIN_PRIORITY).daemon()
                 .unstarted(this.worker);
@@ -225,14 +236,31 @@ public final class PrettyMap implements AutoCloseable {
                 JsonObject world = about(shown);
                 // Other worlds need a restart, so the list may be shorter than it was
                 if (place < now.worlds().size()) {
-                    WorldSettings wanted = now.worlds().get(place);
-                    world.add("start", new Gson().toJsonTree(wanted.start().numbers(wanted)));
+                    world.add("start", new Gson().toJsonTree(startOf(shown, now.worlds().get(place))));
                 }
                 list.add(world);
             }
         });
         json.add("worlds", list);
         return json.toString();
+    }
+
+    /** How a world looks at first. Without a wish of its owner, a world of which little is there yet shows that. */
+    private static int @NotNull [] startOf(@NotNull Shown shown, @NotNull WorldSettings wanted) {
+        int[] start = wanted.start().numbers(wanted);
+        Opened files = shown.files.get();
+        if (!wanted.start().equals(StartSettings.WHOLE_WORLD) || files == null) {
+            return start;
+        }
+        List<PieceStore.Key> drawn = files.store.filesOf(LITTLE).stream().limit(MOST_LITTLE + 1).map(PieceStore.State::key).toList();
+        if (drawn.isEmpty() || drawn.size() > MOST_LITTLE) {
+            return start;
+        }
+        IntSummaryStatistics x = drawn.stream().mapToInt(PieceStore.Key::x).summaryStatistics();
+        IntSummaryStatistics z = drawn.stream().mapToInt(PieceStore.Key::z).summaryStatistics();
+        int blocks = (Math.max(x.getMax() - x.getMin(), z.getMax() - z.getMin()) + 1) * LITTLE_BLOCKS;
+        return blocks > start[2] / 2 ? start : new int[] {(x.getMin() + x.getMax() + 1) * LITTLE_BLOCKS / 2,
+                (z.getMin() + z.getMax() + 1) * LITTLE_BLOCKS / 2, blocks, start[3]};
     }
 
     /** What index.html brings along: the same, and for each folder the files of the coarsest level. */
@@ -264,7 +292,7 @@ public final class PrettyMap implements AutoCloseable {
         }
         MapArea area = shown.world.area();
         WorldSettings wanted = now.worlds().isEmpty() ? null : now.worlds().getFirst();
-        int[] start = wanted == null ? new int[] {area.middleX(), area.middleZ()} : wanted.start().numbers(wanted);
+        int[] start = wanted == null ? new int[] {area.middleX(), area.middleZ()} : startOf(shown, wanted);
         int x = Math.clamp(start[0], area.west(), area.west() + area.size() * Patch.Ground.SPOT - 1) >> PLACE_BITS;
         int z = Math.clamp(start[1], area.north(), area.north() + area.size() * Patch.Ground.SPOT - 1) >> PLACE_BITS;
         // The list first: heights that are newer than it do no harm, older ones would stay

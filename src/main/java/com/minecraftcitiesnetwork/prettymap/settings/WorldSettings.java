@@ -17,8 +17,8 @@ public record WorldSettings(
         @Setting("start") @Nullable StartSettings start
 ) {
 
-    private static final int DEFAULT_RADIUS = 3000;
-    private static final int LARGEST_RADIUS = 30_000;
+    public static final int DEFAULT_RADIUS = 3000;
+    public static final int LARGEST_RADIUS = 30_000;
 
     public WorldSettings {
         title = title == null ? world : title;
