@@ -5,8 +5,19 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Map</title>
 <link rel="icon" href="data:,">
+<!-- data-cfasync keeps Cloudflare's Rocket Loader away. It would start all scripts late, and never where a browser blocks it -->
 <!-- Everything the first picture needs is sent for at once, not one file after the other -->
-<script>
+<script data-cfasync="false">
+// Says why there is no map, instead of staying empty. Only the first reason counts
+const sorry = text => {
+	if (window.view || document.querySelector('#sorry')) return;
+	const line = document.createElement('p');
+	line.id = 'sorry';
+	line.textContent = text;
+	(document.body ?? document.documentElement).append(line);
+};
+addEventListener('error', ({ message }) => message && sorry(`The map could not start: ${message}`));
+addEventListener('unhandledrejection', ({ reason }) => sorry(`The map could not start: ${reason?.message ?? reason}`));
 // What map.json says, and the files of the coarsest level of each world. The server writes it here
 const known = null;
 // No preload links for these: Safari would load them twice. city.js and pieces.js take them from here
@@ -62,7 +73,7 @@ addEventListener('error', ({ target }) => target.tagName === 'SCRIPT' && openAga
 // An error with a message is one in the script itself
 for (const worker of workers) worker.addEventListener('error', ({ message }) => message || openAgain());
 </script>
-<script type="module" src="city.js"></script>
+<script type="module" data-cfasync="false" src="city.js"></script>
 <link rel="modulepreload" href="view.js">
 <link rel="modulepreload" href="camera.js">
 <link rel="modulepreload" href="card.js">
@@ -75,6 +86,7 @@ for (const worker of workers) worker.addEventListener('error', ({ message }) => 
 <link rel="modulepreload" href="free.js">
 <link rel="modulepreload" href="graphics.js">
 <link rel="modulepreload" href="heights.js">
+<link rel="modulepreload" href="keep.js">
 <link rel="modulepreload" href="layers.js">
 <link rel="modulepreload" href="lead.js">
 <link rel="modulepreload" href="levels.js">
@@ -123,8 +135,8 @@ for (const worker of workers) worker.addEventListener('error', ({ message }) => 
 		<button type="button" id="place" class="copies"><span></span></button>
 	</section>
 </div>
-<script type="module" src="panel.js"></script>
-<script type="module" src="where.js"></script>
+<script type="module" data-cfasync="false" src="panel.js"></script>
+<script type="module" data-cfasync="false" src="where.js"></script>
 <!-- scripts of modules -->
-<script type="module" src="search.js"></script>
+<script type="module" data-cfasync="false" src="search.js"></script>
 </html>

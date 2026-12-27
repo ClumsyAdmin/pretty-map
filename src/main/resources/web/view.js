@@ -6,6 +6,7 @@ import { Controls } from './controls.js';
 import { Fader } from './fade.js';
 import { Film } from './film.js';
 import { openGraphics, reopenWhenLost, whenSeen } from './graphics.js';
+import { forNow } from './keep.js';
 import { lead } from './lead.js';
 import { listen } from './news.js';
 import { Painter, startPainter } from './painter.js';
@@ -27,7 +28,7 @@ const LOOK_AHEAD_EVERY = 8;
 
 let hasDrawn = false;
 const rememberPlace = () => {
-	if (hasDrawn) sessionStorage.back = JSON.stringify(Object.fromEntries(PLACE.map(key => [key, camera[key]])));
+	if (hasDrawn) forNow.set('back', JSON.stringify(Object.fromEntries(PLACE.map(key => [key, camera[key]]))));
 };
 reopenWhenLost(canvas, rememberPlace);
 
@@ -110,9 +111,10 @@ function open() {
 /** The scripts of this page are from before an update, and may not understand the files of today. */
 function openNewPage(version) {
 	// Only once, in case something in between still hands out the old page
-	if (sessionStorage.page === version) return;
+	if (forNow.get('page') === version) return;
 	whenSeen(() => {
-		sessionStorage.page = version;
+		// Without a memory it might open again and again
+		if (!forNow.set('page', version)) return;
 		rememberPlace();
 		location.reload();
 	});
@@ -120,8 +122,8 @@ function openNewPage(version) {
 
 /** The place from before the graphics were lost. */
 function takeBack() {
-	const kept = sessionStorage.back;
-	sessionStorage.removeItem('back');
+	const kept = forNow.get('back');
+	forNow.remove('back');
 	try {
 		return JSON.parse(kept ?? 'null');
 	} catch {

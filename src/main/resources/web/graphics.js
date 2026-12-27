@@ -1,5 +1,6 @@
 // Talks to the graphics chip: programs, textures, and lists of faces.
 import { free } from './free.js';
+import { forNow } from './keep.js';
 import { PIXELS, QUADS_IN_ROW } from './quad-table.js';
 
 /** A browser can take the graphics chip away. After this many times in a minute the page waits before it tries again. */
@@ -17,9 +18,13 @@ export const SKIN_UNIT = 3;
 export function openGraphics(canvas) {
 	// film.js does the smoothing, and has a depth of its own
 	const gl = canvas.getContext('webgl2', { antialias: false, depth: false, powerPreference: 'high-performance' });
+	if (!gl) {
+		sorry('This browser does not let the map use 3D graphics (WebGL 2). Switch on graphics acceleration in its settings, and allow WebGL for this page, or try another browser.');
+		throw new Error('No WebGL 2');
+	}
 	// All corners of a face carry the same `flat` numbers. Without this, browsers on Metal and Direct3D reorder the corners
 	// of every single draw, only to take those numbers from the last corner instead of the first
-	const order = gl?.getExtension('WEBGL_provoking_vertex');
+	const order = gl.getExtension('WEBGL_provoking_vertex');
 	order?.provokingVertexWEBGL(order.FIRST_VERTEX_CONVENTION_WEBGL);
 	return gl;
 }
@@ -34,10 +39,10 @@ export function whenSeen(action) {
 export function reopenWhenLost(canvas, remember) {
 	canvas.addEventListener('webglcontextlost', () => {
 		const now = Date.now();
-		const times = JSON.parse(sessionStorage.lost || '[]').filter(time => now - time < MINUTE);
+		const times = JSON.parse(forNow.get('lost') || '[]').filter(time => now - time < MINUTE);
 		remember();
 		setTimeout(() => whenSeen(() => {
-			sessionStorage.lost = JSON.stringify([...times, Date.now()]);
+			forNow.set('lost', JSON.stringify([...times, Date.now()]));
 			location.reload();
 		}), times.length < TRIES ? 500 : MINUTE);
 	});
