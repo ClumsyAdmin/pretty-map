@@ -3,6 +3,8 @@
 // with sea on all other sides, and `whole` wraps a map of a whole planet around it, west to east and pole to pole.
 // The same is done for corners in shaders.js.
 
+import { isShown } from './layers.js';
+
 /** With `part` the ball has so many times the radius of the land: the smaller, the rounder. */
 const SIZE = 1.25;
 /** It begins to curve at this share of the farthest distance, and is a ball at the other. */
@@ -31,12 +33,17 @@ export const wayAround = about => about.globe === 'whole' ? 2 * Math.PI * radius
 const LEANS_UNTIL = .4, LEAST_LEAN = .3;
 
 /** How much of its lean the camera keeps at its distance. */
-export const leanAt = ({ d, farthest }, about) => about.globe ? 1 - (1 - LEAST_LEAN) * smooth(LEANS_UNTIL, 1, d / farthest) : 1;
+export const leanAt = ({ d, farthest }, about) => isBall(about) ? 1 - (1 - LEAST_LEAN) * smooth(LEANS_UNTIL, 1, d / farthest) : 1;
 
 const smooth = (from, to, value) => {
 	const share = Math.min(1, Math.max(0, (value - from) / (to - from)));
 	return share * share * (3 - 2 * share);
 };
+
+/** People who want no ball switch it off in the list of layers. */
+export const GLOBE = { id: 'page:globe', name: 'Globe', shown: true, order: Infinity };
+/** Whether a world becomes a ball from afar. */
+export const isBall = about => Boolean(about.globe) && isShown(GLOBE);
 
 export class Ball {
 	/**
@@ -61,7 +68,7 @@ export class Ball {
 	}
 
 	static of(camera, about, base, eye) {
-		if (!mayCurve || !about.globe) return null;
+		if (!mayCurve || !isBall(about)) return null;
 		const isWhole = about.globe === 'whole', share = camera.d / (isWhole ? radiusOf(about) : camera.farthest);
 		const [flat, round] = isWhole ? [PLANET_FLAT_UNTIL, PLANET_ROUND_FROM] : [FLAT_UNTIL, ROUND_FROM];
 		const amount = smooth(0, 1, Math.log(share / flat) / Math.log(round / flat));

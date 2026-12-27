@@ -1,5 +1,5 @@
 // Looks at a place on the ground from a distance, and works out what that means for the picture.
-import { Ball, leanAt, radiusOf, wayAround } from './globe.js';
+import { Ball, isBall, leanAt, radiusOf, wayAround } from './globe.js';
 import { BOTTOM, GROUND, ROOFS } from './heights.js';
 import { touch } from './redraw.js';
 
@@ -37,8 +37,8 @@ export class Camera {
 		const { sea, kind } = this.#city.about;
 		[this.x, this.z, this.d, this.p, this.r] = homeOf(this.#city.about);
 		// Without another wish the page opens with all of the ball
-		const { globe, radius, start } = this.#city.about;
-		if (globe && start[2] >= radius * 2) this.d = this.farthest;
+		const { radius, start } = this.#city.about;
+		if (isBall(this.#city.about) && start[2] >= radius * 2) this.d = this.farthest;
 		this.y = kind === 'floating' ? ISLANDS : sea + 3;
 		/** The height of what it looks at when that is above the ground, or null. */
 		this.lookUp = null;
@@ -49,7 +49,7 @@ export class Camera {
 	/** The distance from which all of the open world is in the picture. There is nothing to see from farther away. */
 	get farthest() {
 		const { about } = this.#city, narrow = Math.min(1, innerWidth / innerHeight);
-		if (about.globe) return radiusOf(about) * BALL_SPARE / Math.tan(LENS) / narrow;
+		if (isBall(about)) return radiusOf(about) * BALL_SPARE / Math.tan(LENS) / narrow;
 		const most = about.half ? Math.max(about.half[1], about.half[0] * innerHeight / innerWidth) : about.radius / narrow;
 		return Math.min(FARTHEST, most * SPARE / Math.tan(LENS));
 	}
@@ -66,10 +66,11 @@ export class Camera {
 		return share < 1 ? [middle[0] + dx * share, middle[1] + dz * share] : [x, z];
 	}
 
-	/** Nobody gets lost in the sea around the world. */
+	/** Nobody gets lost in the sea around the world, and nobody tilts a map that is only flat. */
 	keepInside() {
 		[this.x, this.z] = this.within(this.x, this.z);
 		this.d = Math.min(this.farthest, Math.max(NEAREST, this.d));
+		if (this.isOnlyFlat) this.p = this.r = 0;
 	}
 
 	/** Follows the ground, and stays above ground and roofs. */
@@ -171,6 +172,10 @@ export class Camera {
 		}
 		return edges.every(e => e[0] * (e[0] > 0 ? x + size : x) + e[1] * (e[1] > 0 ? y + height : y)
 			+ e[2] * (e[2] > 0 ? z + size : z) + e[3] > 0);
+	}
+
+	get isOnlyFlat() {
+		return Boolean(this.#city.about.onlyFlat);
 	}
 
 	get isPlanet() {

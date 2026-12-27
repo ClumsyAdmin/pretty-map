@@ -31,6 +31,9 @@ worlds:
 # The name in the browser's tab.
 title: Map
 
+# With true the map is only seen from straight above: nobody can tilt or turn it, and the buttons 2D and 3D are gone.
+only-flat: false
+
 # The names of icons: hover shows them while the mouse is on the icon, and always shows as many as there is room for.
 # Their side is above, below, left or right. Names without an icon, such as those of towns, always show.
 icon-names: hover

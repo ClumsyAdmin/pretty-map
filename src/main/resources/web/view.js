@@ -5,8 +5,10 @@ import { City } from './city.js';
 import { Controls } from './controls.js';
 import { Fader } from './fade.js';
 import { Film } from './film.js';
+import { GLOBE } from './globe.js';
 import { openGraphics, reopenWhenLost, whenSeen } from './graphics.js';
 import { forNow } from './keep.js';
+import { listLayers } from './layers.js';
 import { lead } from './lead.js';
 import { listen } from './news.js';
 import { Painter, startPainter } from './painter.js';
@@ -75,7 +77,7 @@ lead.listeners.push(() => {
 });
 
 const markWorld = listWorlds(city.worlds, id => enter(id).then(writeAddress));
-let wanted, stopListening;
+let wanted, stopListening, farthest;
 
 /** Opens a world, at a place or where it was looked at last. */
 async function enter(id, place) {
@@ -105,6 +107,13 @@ async function enter(id, place) {
 function open() {
 	markWorld(city.about.id);
 	document.body.style.background = `rgb(${LOOKS[city.about.kind].sky.map(value => Math.round(value * 255))})`;
+	// Whoever sees all of the world goes on seeing all of it
+	listLayers('globe', city.about.globe ? [GLOBE] : [], () => {
+		if (camera.d >= farthest * .9) camera.d = camera.farthest;
+		farthest = camera.farthest;
+		touch();
+	});
+	farthest = camera.farthest;
 	stopListening = listen(city, renew, openNewPage);
 }
 

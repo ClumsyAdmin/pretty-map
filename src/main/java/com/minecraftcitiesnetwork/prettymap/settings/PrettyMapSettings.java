@@ -21,6 +21,7 @@ public record PrettyMapSettings(
         @Setting("link") @Nullable String link,
         @Setting("certificate") @Nullable String certificate,
         @Setting("certificate-key") @Nullable String certificateKey,
+        @Setting("only-flat") boolean onlyFlat,
         @Setting("icon-names") @Nullable String iconNames,
         @Setting("icon-names-side") @Nullable String iconNamesSide,
         @Setting("core-percent") int corePercent,

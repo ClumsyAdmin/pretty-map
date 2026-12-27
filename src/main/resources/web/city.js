@@ -139,7 +139,7 @@ export class City {
 
 	show({ world, list, heights }) {
 		/** What the server says about the open world: where it lies, and what kind it is. */
-		this.about = { ...this.about, ...world };
+		this.about = { ...this.about, half: undefined, globe: undefined, ...world };
 		this.heights = heights;
 		this.#files = Array.from({ length: PROPS + 1 }, () => new Map());
 		this.version = list.version ?? 0;

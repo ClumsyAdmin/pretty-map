@@ -49,6 +49,12 @@ worlds:
     globe: whole
 ```
 
+Visitors who prefer a flat map can switch the globe off under Layers.
+
+## Only from above
+
+With `only-flat: true` in `settings.yml` nobody can tilt or turn the map, and its buttons for 2D and 3D are gone.
+
 ## Markers
 
 Plugins can put points, lines and areas on the map, and `markers.yml` takes your own without a plugin. See [docs/markers.md](docs/markers.md).

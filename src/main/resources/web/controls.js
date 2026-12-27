@@ -97,6 +97,7 @@ export class Controls {
 		});
 		addEventListener('keyup', event => this.#keys.delete(event.key.toLowerCase()));
 		addEventListener('blur', () => this.#keys.clear());
+		this.#flat.hidden = this.#solid.hidden = camera.isOnlyFlat;
 		this.showPitch();
 	}
 
@@ -163,7 +164,7 @@ export class Controls {
 			touch();
 		}
 		const turn = this.#keys.has('e') - this.#keys.has('q');
-		if (turn) {
+		if (turn && !camera.isOnlyFlat) {
 			camera.r += turn * dt * KEY_TURN;
 			touch();
 		}
@@ -209,6 +210,7 @@ export class Controls {
 	}
 
 	#swing(dx, dy) {
+		if (this.#camera.isOnlyFlat) return;
 		this.#camera.r += dx * DEGREES_PER_PIXEL;
 		this.#camera.p = between(this.#camera.p - dy * DEGREES_PER_PIXEL, 0, STEEPEST);
 		this.#goal = null;
@@ -232,7 +234,7 @@ export class Controls {
 		this.hands.set(event.pointerId, is);
 		if (this.#two) {
 			this.#moveByTwo();
-		} else if (event.buttons & 2 || event.ctrlKey || event.shiftKey) {
+		} else if (!this.#camera.isOnlyFlat && (event.buttons & 2 || event.ctrlKey || event.shiftKey)) {
 			this.#swing(dx, dy);
 		} else {
 			this.#dragged += Math.hypot(dx, dy);
@@ -251,7 +253,7 @@ export class Controls {
 	#moveByTwo() {
 		const done = this.#two.move([...this.hands.values()]);
 		if (!done) return;
-		if (done.tilt !== undefined) return this.#swing(0, done.tilt);
+		if (done.tilt !== undefined) return this.#camera.isOnlyFlat ? this.#slide(0, done.tilt) : this.#swing(0, done.tilt);
 		const { from, to, zoom, turn } = done;
 		if (!this.keepsMiddle) this.#slide(to[0] - from[0], to[1] - from[1]);
 		this.zoom(zoom, ...to);
