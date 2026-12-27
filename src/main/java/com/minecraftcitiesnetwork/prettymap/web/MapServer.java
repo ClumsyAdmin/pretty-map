@@ -3,6 +3,7 @@ package com.minecraftcitiesnetwork.prettymap.web;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
 import com.minecraftcitiesnetwork.prettymap.store.Pack;
 import java.io.IOException;
+import java.net.URLDecoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -40,7 +41,7 @@ public final class MapServer implements AutoCloseable {
     private static final Pattern PICTURE = Pattern.compile("/data/parts/([a-z0-9-]+)/([a-z0-9-]+)\\.png");
     private static final Pattern ICON = Pattern.compile("/icons/([a-z0-9_.-]{1,130})\\.png");
     private static final Pattern VERSION = Pattern.compile("v=(\\d{1,18})(?:&from=(\\d{1,18}))?");
-    private static final Pattern WORLD = Pattern.compile("world=([a-z0-9_.-]*)");
+    private static final Pattern WORLD = Pattern.compile("world=([a-z0-9_.-]*)(?:&layer=((?:[^%&]|%[0-9A-Fa-f]{2}){1,900}))?");
     private static final Map<String, String> TYPES = Map.of("js", "text/javascript", "css", "text/css", "html",
             "text/html; charset=utf-8", "woff2", "font/woff2", "png", "image/png", "webp", "image/webp", "svg",
             "image/svg+xml", "json", "application/json", "gz", "application/octet-stream");
@@ -58,17 +59,26 @@ public final class MapServer implements AutoCloseable {
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
     private final MapFiles files;
     private final Supplier<String> about;
-    private final Supplier<String> known;
+    private final Supplier<Known> known;
     private final Function<String, LiveFeed> feeds;
     private final Logger logger;
     private final Extras extras;
     private final PageFiles pageFiles = new PageFiles();
 
+    /**
+     * What index.html brings along.
+     *
+     * @param about JSON that the page needs before anything else
+     * @param files packed files that the first picture needs, by their addresses. They have to be small
+     */
+    public record Known(@NotNull String about, @NotNull Map<String, byte[]> files) {
+    }
+
     /** What comes from the memory of the plugin and not from files. */
     public interface Extras {
 
-        /** All markers of a world, as packed JSON. */
-        byte @NotNull [] markers(@NotNull String worldId) throws IOException;
+        /** The markers of a world that pages need at first, or all of one layer, as packed JSON. */
+        byte @NotNull [] markers(@NotNull String worldId, @Nullable String layerId) throws IOException;
 
         /** The PNG file with this name, or null. */
         byte @Nullable [] icon(@NotNull String name);
@@ -83,7 +93,7 @@ public final class MapServer implements AutoCloseable {
      * @param feeds   finds the news of a world by its name, which is empty when the page did not name one
      */
     public MapServer(@NotNull MapFiles files, @NotNull Supplier<String> about,
-                     @NotNull Supplier<String> known, @NotNull Function<String, LiveFeed> feeds, @NotNull Extras extras,
+                     @NotNull Supplier<Known> known, @NotNull Function<String, LiveFeed> feeds, @NotNull Extras extras,
                      @NotNull Logger logger) throws IOException {
         this.files = files;
         this.about = about;
@@ -162,7 +172,7 @@ public final class MapServer implements AutoCloseable {
         } else if (path.equals("/map.json")) {
             send(exchange, this.about.get().getBytes(StandardCharsets.UTF_8), "json", ASK);
         } else if (path.equals("/markers.json")) {
-            send(exchange, this.extras.markers(world(exchange)), "gz", ASK);
+            send(exchange, this.extras.markers(world(exchange), layer(exchange)), "gz", ASK);
         } else if (ICON.matcher(path).matches()) {
             icon(exchange, path.substring("/icons/".length(), path.length() - ".png".length()));
         } else if (DATA.matcher(path).matches()) {
@@ -209,6 +219,11 @@ public final class MapServer implements AutoCloseable {
     private static @NotNull String world(@NotNull Exchange exchange) {
         Matcher named = WORLD.matcher(exchange.query());
         return named.matches() ? named.group(1) : "";
+    }
+
+    private static @Nullable String layer(@NotNull Exchange exchange) {
+        Matcher named = WORLD.matcher(exchange.query());
+        return named.matches() && named.group(2) != null ? URLDecoder.decode(named.group(2), StandardCharsets.UTF_8) : null;
     }
 
     private void data(@NotNull Exchange exchange, @NotNull String path) throws IOException {

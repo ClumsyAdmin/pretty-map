@@ -9,6 +9,7 @@ import com.minecraftcitiesnetwork.prettymap.build.MapWorker;
 import com.minecraftcitiesnetwork.prettymap.build.MapWorld;
 import com.minecraftcitiesnetwork.prettymap.build.PropFiles;
 import com.minecraftcitiesnetwork.prettymap.build.ShapeFiles;
+import com.minecraftcitiesnetwork.prettymap.city.Patch;
 import com.minecraftcitiesnetwork.prettymap.settings.PrettyMapSettings;
 import com.minecraftcitiesnetwork.prettymap.settings.WorldSettings;
 import com.minecraftcitiesnetwork.prettymap.shape.Packs;
@@ -24,6 +25,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -52,6 +54,10 @@ public final class PrettyMap implements AutoCloseable {
     /** The level that a page loads before all others, and the most files of it that index.html names. */
     private static final int COARSEST = 6;
     private static final int MOST_COARSE = 300;
+    /** index.html brings files of the first world along, but no more bytes than this. */
+    private static final int MOST_BROUGHT = 40_000;
+    /** So many bits of x and z tell where in its file of exact heights a block is. */
+    private static final int PLACE_BITS = 9;
 
     /**
      * @param path   where its map lies in the folder
@@ -230,7 +236,7 @@ public final class PrettyMap implements AutoCloseable {
     }
 
     /** What index.html brings along: the same, and for each folder the files of the coarsest level. */
-    private @NotNull String known() {
+    private @NotNull MapServer.Known known() {
         // Asked first: a world that comes in the meantime may lack in there, but not in the files
         String about = about();
         JsonObject rough = new JsonObject();
@@ -244,7 +250,37 @@ public final class PrettyMap implements AutoCloseable {
                     IntStream.of(file.key().x(), file.key().z(), file.version()).forEach(numbers::add));
             rough.add(shown.path, numbers);
         }
-        return "{\"about\":" + about + ",\"rough\":" + rough + "}";
+        Map<String, byte[]> brought = brought();
+        return new MapServer.Known("{\"about\":" + about + ",\"rough\":" + rough + ",\"brought\":"
+                + new Gson().toJson(brought.keySet()) + "}", brought);
+    }
+
+    /** The files that the first picture of the first world needs, by their addresses. None when they are large. */
+    private @NotNull Map<String, byte[]> brought() {
+        PrettyMapSettings now = this.settings.get();
+        Shown shown = this.worlds.values().stream().filter(world -> world.files.get() != null).findFirst().orElse(null);
+        if (shown == null) {
+            return Map.of();
+        }
+        MapArea area = shown.world.area();
+        WorldSettings wanted = now.worlds().isEmpty() ? null : now.worlds().getFirst();
+        int[] start = wanted == null ? new int[] {area.middleX(), area.middleZ()} : wanted.start().numbers(wanted);
+        int x = Math.clamp(start[0], area.west(), area.west() + area.size() * Patch.Ground.SPOT - 1) >> PLACE_BITS;
+        int z = Math.clamp(start[1], area.north(), area.north() + area.size() * Patch.Ground.SPOT - 1) >> PLACE_BITS;
+        // The list first: heights that are newer than it do no harm, older ones would stay
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        try {
+            for (String name : new String[] {"list.gz", "rough.gz", "tops/" + x + "_" + z + ".gz"}) {
+                MapFile file = read(shown.path + name, -1, -1);
+                if (file != null) {
+                    files.put("data/" + shown.path + name, file.packed());
+                }
+            }
+        } catch (IOException ex) {
+            this.logger.log(Level.WARNING, "The page has to ask for the first files of the map by itself.", ex);
+            return Map.of();
+        }
+        return files.values().stream().mapToInt(file -> file.length).sum() > MOST_BROUGHT ? Map.of() : files;
     }
 
     private static @NotNull JsonObject about(@NotNull Shown shown) {

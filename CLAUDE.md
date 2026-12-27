@@ -14,6 +14,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - A `PatchBuilder` uses the memory of its pieces again, so it gets its next patch only after `land`.
 - `api` is what other plugins use: change it only so that they keep working. `marker` keeps what they add and tells pages
   the difference. On the page `web/marker-book.js` follows that, and loads `web/markers.js` once there are markers.
+- A layer that is hidden at first and has more than 100 markers comes without them (`MarkerNews.FEW`). `book.bring` sends for
+  them once somebody switches it on or searches; until then `isHere` is false and `markers` is empty.
 - `memory` finds out what is built. `ServerSections` is the only class that knows the insides of the server; without it
   `EventWatch` does the same with Bukkit alone. `-Dprettymap.api-only=true` forces that.
 - `Unseen` lists what changes about blocks without being seen, such as the age of sugar cane. `ChunkSection` leaves it out, or
@@ -47,7 +49,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   (`WEARS_SKIN` in `web/mesh-cells.js`), so streets stay sharp from afar without more faces.
 - The page behind the canvas shines through wherever the canvas is not opaque, so `painter.js` never writes alpha.
 - What the first picture needs comes before all else on the line: `index.html` sends for the coarsest pieces and a few
-  heights, and the shapes of blocks wait until a worker has begun. Nothing large may be asked for before that.
+  heights. Small files come at the end of `index.html` itself (`PrettyMap.brought`), so that nobody waits for a second answer.
+  The shapes of blocks are sent for once real blocks are close to being drawn (`Chooser.isNearBlocks`).
 - `heights.js` knows exact heights only of some places. `at` gives null and sends for them when they are not here, `atLeast`
   something lower, and `when` waits for all that a marker needs. Never ask for all heights: large worlds have 134 MB.
 - The page never gives up: whatever does not come is asked for again. After an update of the plugin, open pages load anew

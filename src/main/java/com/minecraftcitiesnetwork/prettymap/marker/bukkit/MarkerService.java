@@ -139,8 +139,8 @@ public final class MarkerService implements PrettyMapApi, MapServer.Extras, List
     }
 
     @Override
-    public byte @NotNull [] markers(@NotNull String worldId) throws IOException {
-        return this.news.all(worldId);
+    public byte @NotNull [] markers(@NotNull String worldId, @Nullable String layerId) throws IOException {
+        return layerId == null ? this.news.all(worldId) : this.news.layer(worldId, layerId);
     }
 
     @Override

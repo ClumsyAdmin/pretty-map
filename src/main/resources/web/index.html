@@ -55,7 +55,8 @@ if (world) {
 	}
 }
 for (const url of ['map.json', `${folder}list.gz`, `${folder}rough.gz`, ...world ? [`${folder}tops/${earlyTops}.gz`] : []]) {
-	early[url] = fetch(url).catch(() => null);
+	// Some come at the end of this page
+	if (!known?.brought.includes(url)) early[url] = fetch(url).catch(() => null);
 }
 // They turn files into faces. Started here, they are ready by the time the first files are asked for. pieces.js takes them
 const workers = Array.from({ length: Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 4) - 2)) },
@@ -135,6 +136,11 @@ for (const worker of workers) worker.addEventListener('error', ({ message }) => 
 		<button type="button" id="place" class="copies"><span></span></button>
 	</section>
 </div>
+<script data-cfasync="false">
+// Small files that the first picture needs, so that it need not wait for another answer. The server writes them here
+const files = {};
+for (const [url, text] of Object.entries(files)) early[url] ??= new Response(Uint8Array.from(atob(text), letter => letter.charCodeAt()));
+</script>
 <script type="module" data-cfasync="false" src="panel.js"></script>
 <script type="module" data-cfasync="false" src="where.js"></script>
 <!-- scripts of modules -->

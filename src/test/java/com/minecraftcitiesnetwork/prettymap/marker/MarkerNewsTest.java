@@ -126,6 +126,37 @@ class MarkerNewsTest {
                 .contains("\"layers\":[]"));
     }
 
+    private static @NotNull JsonObject read(byte @NotNull [] packed) throws IOException {
+        return JsonParser.parseString(new String(Pack.unzip(packed), StandardCharsets.UTF_8)).getAsJsonObject();
+    }
+
+    @Test
+    void largeHiddenLayersComeWhenSomebodyAsks() throws IOException {
+        IntStream.range(0, 200).forEach(i -> this.shops.put(CITY, "m" + i, marker(i)));
+        this.news.run();
+        Assertions.assertEquals(201, ids(onlyLayer(read(this.news.all("overworld"))), "put").size());
+        this.shops.setShownAtFirst(false);
+        this.news.run();
+        JsonObject head = onlyLayer(read(this.news.all("overworld")));
+        Assertions.assertEquals(List.of(), ids(head, "put"));
+        Assertions.assertEquals(201, head.get("count").getAsInt());
+        Assertions.assertEquals(201, ids(onlyLayer(read(this.news.layer("overworld", "test:shops"))), "put").size());
+        this.shops.remove(CITY, "a");
+        JsonObject change = changes().getLast();
+        Assertions.assertEquals(200, onlyLayer(change).get("count").getAsInt());
+        JsonObject whole = read(this.news.layer("overworld", "test:shops"));
+        Assertions.assertEquals(200, ids(onlyLayer(whole), "put").size(), "not the one from before the change");
+        Assertions.assertEquals(change.get("to"), whole.get("to"));
+        Assertions.assertEquals(List.of("test:shops"), ids(read(this.news.layer("the_nether", "test:shops")), "goneLayers"));
+    }
+
+    @Test
+    void smallHiddenLayersComeAtOnce() throws IOException {
+        this.shops.setShownAtFirst(false);
+        this.news.run();
+        Assertions.assertEquals(List.of("a"), ids(onlyLayer(read(this.news.all("overworld"))), "put"));
+    }
+
     @Test
     void aCrowdOfChangesIsLoadedAndNotSent() {
         IntStream.range(0, 2_000).forEach(i -> this.shops.put(CITY, "m" + i, marker(i)));

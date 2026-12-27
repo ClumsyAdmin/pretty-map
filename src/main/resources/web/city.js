@@ -94,6 +94,8 @@ const placeOf = (x, z) => (x & 0x7fff) << 15 | z & 0x7fff;
 const start = loadAbout().then(async ({ worlds, ...about }) => {
 	const { world, place } = readAddress(worlds), names = namesFor(world, keptPlace() ?? place ?? homeOf(world));
 	const [list, heights] = await Promise.all([loadList(world), loadHeights(world, names)]);
+	// What nobody took is of no use later on, as it may be old by then
+	for (const url in early) if (url !== 'map.json') delete early[url];
 	return { worlds, about, world, list, heights };
 });
 
@@ -108,7 +110,7 @@ async function loadAbout() {
 }
 
 export class City {
-	/** Promises the shapes, which only the workers read, and the pictures of blocks. The first picture does without them. */
+	/** Promises the shapes, which only the workers read, and the pictures of blocks. Undefined until somebody comes near them. */
 	shapes;
 	/** Of each level, by place: sixteen times the version of the file, and which of its four pieces there are. */
 	#files;
@@ -122,7 +124,6 @@ export class City {
 	static async load() {
 		const city = new City(), { world, list, heights, ...rest } = await start;
 		Object.assign(city, rest);
-		shapesAddresses(city.about.shapes).forEach(url => city.firstAddress(url));
 		city.show({ world, list, heights });
 		return city;
 	}
@@ -180,13 +181,18 @@ export class City {
 		return new URL(`data/${this.about.folder}${level}/${x}_${z}.gz?v=${this.#versionOf(level, x, z)}`, location).href;
 	}
 
-	/** They are large, and the first picture does without them. Has to follow once that has all it needs. */
+	/** They are large, and nobody needs them who only looks from afar. */
 	loadShapes() {
+		shapesAddresses(this.about.shapes).forEach(url => this.firstAddress(url));
 		this.shapes = loadShapes(this.about.shapes);
 	}
 
-	/** Returns whether the shapes are others than before. */
+	/** Returns whether the shapes that are here are others than before. */
 	async refresh(shapesVersion) {
+		if (!this.shapes) {
+			this.about.shapes = shapesVersion;
+			return false;
+		}
 		const isOther = shapesVersion !== this.about.shapes;
 		if (isOther) {
 			const addresses = shapesAddresses(shapesVersion);
