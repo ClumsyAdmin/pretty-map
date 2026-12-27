@@ -79,5 +79,23 @@ What would change this: WebGPU, where the chip can decide by itself what it draw
 ## Letting the canvas smooth edges
 
 A canvas made with `antialias` smooths edges by itself, so `film.js` would not be needed. On an M4 with 3200 x 1800 pixels that
-saved 0.3 to 1.2 of 7 to 15 ms for each picture. In two rough readings the browser then kept 220 to 450 MB more
-while the page sleeps. Going through a texture of the same kind first made no difference.
+saved 0.3 to 1.2 of 7 to 15 ms for each picture when each one was waited for, as `view.bench` does. With pictures in a row it
+saved 1.3 to 4 of 6 to 13 ms, so it may help computers that cannot keep up. In rough readings the browser then kept 220 to
+450 MB more while the page sleeps, which is why it was left out. What would change this: measurements on a slow computer.
+
+## WebGPU
+
+A trial drew blocks and cells in small groups of faces, and the chip itself left out the hidden ones. On the same M4, only with
+those two:
+
+| View | WebGL now | WebGL, smoothed by the canvas | WebGPU | WebGPU, without what is hidden |
+| --- | --- | --- | --- | --- |
+| Down in a street, 120 blocks away | 11.9 ms | 7.9 ms | 8.0 ms | 5.9 ms |
+| At an angle, 400 blocks away | 13.3 ms | 9.3 ms | 10.1 ms | 10.7 ms |
+| Along the roofs, 400 blocks away | 12.4 ms | 8.6 ms | 9.0 ms | 7.1 ms |
+| The city, 1500 blocks away | 10.2 ms | 7.9 ms | 7.1 ms | 7.8 ms |
+| From straight above, 1500 blocks away | 5.8 ms | 4.5 ms | 3.5 ms | 3.9 ms |
+
+These are pictures in a row. Why it was left out: the page took 2.0 instead of 0.85 seconds to load, leaving out what is hidden
+made small holes, and WebGL would have to stay for browsers without WebGPU, so everything would have to be written twice. What
+would change this: a clear gain on a weak laptop or a phone, where it has not been tried.
