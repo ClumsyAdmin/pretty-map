@@ -10,18 +10,24 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /** What somebody who wants a plot has to know. It never says whose the plot is. */
-record Offer(boolean isRent, @NotNull String text) {
+record Offer(@NotNull Kind kind, @NotNull String text) {
+
+    /** Each has a layer of its own. */
+    enum Kind { SALE, RENT, NONE }
+
+    /** For a plot that nobody can have right now. */
+    static final Offer NONE = new Offer(Kind.NONE, "Not on offer");
 
     /** Null when the plot cannot be bought. */
     static @Nullable Offer sale(@Nullable Double price, boolean isAuction) {
         if (isAuction) {
-            return new Offer(false, "**Up for auction**");
+            return new Offer(Kind.SALE, "**Up for auction**");
         }
-        return price == null ? null : new Offer(false, "**For sale:** " + money(price));
+        return price == null ? null : new Offer(Kind.SALE, "**For sale:** " + money(price));
     }
 
     static @NotNull Offer rent(double price, long seconds) {
-        return new Offer(true, "**For rent:** " + money(price) + " for " + time(Duration.ofSeconds(seconds)));
+        return new Offer(Kind.RENT, "**For rent:** " + money(price) + " for " + time(Duration.ofSeconds(seconds)));
     }
 
     private static @NotNull String money(double price) {

@@ -11,6 +11,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import org.bukkit.scheduler.BukkitScheduler;
 import org.jetbrains.annotations.NotNull;
+import org.spongepowered.configurate.ConfigurationNode;
 
 /**
  * Shows the plots that Realty has for sale and for rent. Names nothing of Realty or WorldGuard itself, as it is loaded
@@ -18,7 +19,7 @@ import org.jetbrains.annotations.NotNull;
  */
 public final class RealtyModule extends SimplePluginModule<PrettyMapPlugin> {
 
-    private final AtomicReference<Listing> listing = new AtomicReference<>();
+    private final AtomicReference<RealtySettings> settings = new AtomicReference<>();
     private RealtyMap shown;
 
     public RealtyModule() {
@@ -27,7 +28,7 @@ public final class RealtyModule extends SimplePluginModule<PrettyMapPlugin> {
     @Override
     public void initialize(@NotNull PrettyMapPlugin plugin, @NotNull Path dataFolder) {
         super.initialize(plugin, dataFolder);
-        this.listing.set(read(plugin, dataFolder));
+        this.settings.set(read(plugin, dataFolder));
         // Realty stops itself when it has no database, and then its classes are gone as well
         for (String needed : List.of("WorldGuard", "Realty")) {
             if (!plugin.getServer().getPluginManager().isPluginEnabled(needed)) {
@@ -36,7 +37,7 @@ public final class RealtyModule extends SimplePluginModule<PrettyMapPlugin> {
             }
         }
         try {
-            this.shown = RealtyMap.start(plugin, this.listing::get);
+            this.shown = RealtyMap.start(plugin, this.settings.get());
         } catch (LinkageError error) {
             throw new IllegalStateException("This version of Realty or WorldGuard does not fit the module", error);
         }
@@ -50,18 +51,20 @@ public final class RealtyModule extends SimplePluginModule<PrettyMapPlugin> {
         return CompletableFuture.supplyAsync(() -> read(plugin, folder),
                         work -> scheduler.runTaskAsynchronously(plugin, work))
                 .thenAcceptAsync(now -> {
-                    boolean isOther = !now.equals(this.listing.getAndSet(now));
+                    boolean isOther = !now.equals(this.settings.getAndSet(now));
                     if (isOther && this.shown != null) {
-                        this.shown.showAll();
+                        this.shown.close();
+                        this.shown = RealtyMap.start(plugin, now);
                     }
                 }, scheduler.getMainThreadExecutor(plugin));
     }
 
-    private static @NotNull Listing read(@NotNull PrettyMapPlugin plugin, @NotNull Path folder) {
+    private static @NotNull RealtySettings read(@NotNull PrettyMapPlugin plugin, @NotNull Path folder) {
         try {
-            return new Listing(new SettingsFile(folder, "config.yml",
-                    () -> RealtyModule.class.getResourceAsStream("/config.yml"), plugin.getLogger())
-                    .read().node("listing").getString(""));
+            ConfigurationNode file = new SettingsFile(folder, "config.yml",
+                    () -> RealtyModule.class.getResourceAsStream("/config.yml"), plugin.getLogger()).read();
+            return new RealtySettings(new Listing(file.node("listing").getString("")),
+                    file.node("other-plots").getBoolean(false));
         } catch (IOException ex) {
             throw new UncheckedIOException("Could not read the module's config.yml", ex);
         }
