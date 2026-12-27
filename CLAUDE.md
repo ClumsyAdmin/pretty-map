@@ -1,6 +1,6 @@
 # PrettyMap
 
-Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prettymap`.
+Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `com.minecraftcitiesnetwork.prettymap`.
 
 - `./gradlew build` builds, tests and checks the style. The jar is `build/libs/prettymap-<version>.jar`.
 - `anvil` reads region files, `city` finds out what can be seen, `shape` reads models and textures, `store` writes the
@@ -60,6 +60,10 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   of level 0 to 2 in fewer bytes, and `Cuts` finds where gzip should use other codes. What they show and the version stay.
   Everything else, such as `Difference`, knows only plain pieces, and `Dense.widen` and `widen` in `web/runs.js` must give back
   the very same bytes. Raise the number in `PieceStore.PACKING` when files should be packed in another way.
+- `Choices` keeps what the owner chose by command, as nobody but the owner writes to `settings.yml`. `PrettyMapSettings.with` puts both together.
+- The map starts with `PrettyMapPlugin.begin`, again after each failure. What may happen only once stands in `beginOnce`. Jars of modules are read
+  before, or their commands would be missing.
+- `Visits` knows only whether somebody from outside opened the page. Never keep addresses.
 - `keep.js` is the only one that touches `localStorage` and `sessionStorage`: some browsers forbid both. When the page cannot start,
   `sorry` in `index.html` says why, so it never just stays empty. Every script tag has `data-cfasync="false"`, or Cloudflare's
   Rocket Loader holds it back. The page also knows its own scripts by that, and opens again when one of them did not come. Never do
@@ -90,7 +94,7 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   part is a button and an element in `index.html`, or `panel.add` from a module; nothing opens anywhere else. Whoever takes a click on the map calls
   `preventDefault()` on its `pointerup`, or the panel closes.
 - `modules/*` are modules of plugin-infrastructure, loaded from `plugins/PrettyMap/modules/`. `Modules` owns their lifecycle:
-  jars are read in `onEnable`, and start in the first tick, after commands are registered. PrettyMap knows nothing of them.
+  jars are read in `onEnable`, and start in the tick after the map begins. PrettyMap knows nothing of them.
   The entry class names no type of another plugin; a second class does. Their jars have to go through
   `prettymap-shared-relocation`, and the `-unshaded` jars are no use to anybody. Markers go through `api`.
 - `Land` says which columns of a world are drawn; a module gives it to `PrettyMapPlugin.showLand`. `LandCut` turns it into a
@@ -119,7 +123,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   Its last line stands for all that was drawn: it only changes when something looks different.
 - `docs/tried-and-left-out.md` says what was measured and did not go in, and why. Look there before trying it again.
 - Release: set the version in `gradle.properties` without `-SNAPSHOT`, commit, push, and wait for `Build` on GitHub. Then publish a
-  GitHub release with the bare version as its tag, and the plugin and all modules attached. `Deploy Maven` publishes the API.
+  GitHub release with the bare version as its tag, with the plugin, all modules and the zip of
+  `bundle` attached. `Deploy Maven` publishes the API.
   Afterwards open the next `-SNAPSHOT`. A new library in the jar needs its licence in `META-INF/licenses`.
 - `README.md` is for somebody who has never seen the map: pictures, install, comparison. Details go into `docs/`.
 - Never commit textures, models or worlds.

@@ -59,6 +59,8 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: jars-${{ github.sha }}
-          path: jars/*.jar
+          path: |
+            jars/*.jar
+            build/distributions/*-with-players.zip
           if-no-files-found: error
           retention-days: 14

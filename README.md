@@ -22,17 +22,21 @@ A fast 3D web map of your Minecraft world, for Paper
 
 ## Install
 
-You need Paper 26.3 and Java 25.
+You need Paper 26.2, 26.3 or 26.4.1, and Java 25.
 
-1. Put `prettymap-<version>.jar` from the [releases page](https://github.com/MCCitiesNetwork/pretty-map/releases) into `plugins/`, and start the server.
-2. In `plugins/PrettyMap/settings.yml`, set `accept-mojang-download` to `true`. The map needs Minecraft's textures. They belong to Mojang, so your server downloads its own copy.
-3. Use `/prettymap reload`. The server's log says where to open the map, which is on port 8110. It fills up from the middle outwards.
+1. Download `prettymap-<version>-with-players.zip` from the [releases page](https://github.com/MCCitiesNetwork/pretty-map/releases), unpack it into `plugins/`, and start the server.
+2. Join as an operator and click `/prettymap accept` in the chat, or type it into the console. The map needs Minecraft's textures. They belong to Mojang, so your server downloads its own copy.
+3. Type `/map` and click the address. When it opens, one more click gives it to all your players. The map fills up from the middle outwards.
+
+**The address does not open?** The map is on port 8110, and a firewall or your host has to let that through. A rented server mostly needs a second port: ask for one in the panel of your host, write it at `port` in `plugins/PrettyMap/settings.yml`, and use `/prettymap reload`. `/prettymap status` says whether somebody from outside got in.
+
+Everybody who can reach that port sees the map, and with the module players also who is on it. Take `prettymap-players-<version>.jar` out of `plugins/PrettyMap/modules/` if you do not want that.
 
 Then, as you like:
 
-- **Players on the map:** put `prettymap-players-<version>.jar` into `plugins/PrettyMap/modules/` and restart. There are [more modules](#modules).
+- **More on the map:** the zip has [more modules](#modules) in `plugins/PrettyMap/more-modules/`. Move those you want into `modules/` and restart.
 - **A larger map or more worlds:** change `worlds` in `settings.yml` and restart. It begins with your main world, up to its border or 3000 blocks around its spawn.
-- **An address of your own with https:** see [docs/https.md](docs/https.md). The map loads faster then, and Safari runs it several times slower without. Set `link` in `settings.yml`, and `/map` gives players that address.
+- **An address of your own with https:** see [docs/https.md](docs/https.md). The map loads faster then, and Safari runs it several times slower without. `/prettymap link https://map.example.com` gives players that address.
 
 ## Compared with other maps
 
@@ -55,7 +59,7 @@ PrettyMap was allowed one processor core here, and BlueMap had its default of on
 | Follow a player | Yes | Yes | Yes | Yes | Not checked |
 | Search | Players, places, coordinates, items in shops with a module | Markers | No | No | Not checked |
 | Markers from plugins | Yes | Yes | Yes | Yes | Yes |
-| Runs on | Paper 26.3 | Paper, Folia, Spigot, Fabric, Forge, NeoForge, Sponge, or without a server | Paper, Fabric, NeoForge, Sponge | Paper, Spigot, Fabric | Paper, Spigot, Fabric, Forge |
+| Runs on | Paper 26.2 to 26.4.1 | Paper, Folia, Spigot, Fabric, Forge, NeoForge, Sponge, or without a server | Paper, Fabric, NeoForge, Sponge | Paper, Spigot, Fabric | Paper, Spigot, Fabric, Forge |
 | Stores the map in | Files | Files or SQL | Files | Files | Files, SQL or S3 |
 
 The other columns come from each project's own documentation and files. Tell us if something is wrong or out of date.

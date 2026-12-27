@@ -27,7 +27,7 @@ final class Modules {
         this.manager = new ModuleLifecycleManager<>(plugin, new ModuleLoader(this.folder));
     }
 
-    /** Reads the jars. They start in the server's first tick: after their commands, and after all plugins. */
+    /** Reads the jars, so that their commands are there whenever the map starts. */
     void load() {
         try {
             Files.createDirectories(this.folder);
@@ -35,8 +35,11 @@ final class Modules {
         } catch (IOException | LinkageError ex) {
             // The map is worth more than what a module adds to it
             this.plugin.getLogger().log(Level.SEVERE, "Could not read the modules.", ex);
-            return;
         }
+    }
+
+    /** Starts them in the server's next tick: after their commands, and after all plugins. */
+    void start() {
         this.plugin.getServer().getScheduler().runTask(this.plugin, () -> {
             try {
                 this.manager.initializeLoaded();

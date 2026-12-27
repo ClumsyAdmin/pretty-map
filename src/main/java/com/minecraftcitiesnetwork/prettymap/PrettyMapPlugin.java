@@ -4,10 +4,12 @@ import com.minecraftcitiesnetwork.prettymap.build.LiveChunks;
 import com.minecraftcitiesnetwork.prettymap.build.Land;
 import com.minecraftcitiesnetwork.prettymap.build.MapWorld;
 import com.minecraftcitiesnetwork.prettymap.build.Props;
+import com.minecraftcitiesnetwork.prettymap.command.MapOwner;
 import com.minecraftcitiesnetwork.prettymap.command.PrettyMapCommand;
 import com.minecraftcitiesnetwork.prettymap.marker.bukkit.MarkerService;
 import com.minecraftcitiesnetwork.prettymap.memory.BlockDefaults;
 import com.minecraftcitiesnetwork.prettymap.memory.WorldWatch;
+import com.minecraftcitiesnetwork.prettymap.settings.Choices;
 import com.minecraftcitiesnetwork.prettymap.settings.PrettyMapSettings;
 import com.minecraftcitiesnetwork.prettymap.settings.SettingsLoader;
 import com.minecraftcitiesnetwork.prettymap.settings.WorldSettings;
@@ -19,6 +21,8 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -33,17 +37,20 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.logging.Level;
+import net.kyori.adventure.text.Component;
 import org.apache.logging.log4j.core.config.Configurator;
 import org.bukkit.World;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerLinksSendEvent;
 import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.eclipse.jetty.util.Jetty;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-public final class PrettyMapPlugin extends JavaPlugin implements Listener {
+public final class PrettyMapPlugin extends JavaPlugin implements Listener, MapOwner {
 
     /** All its packages begin like this one, wherever the jar has put them. */
     private static final String JETTY = Jetty.class.getPackageName().replaceFirst("\\.util$", "");
@@ -59,10 +66,11 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
     private volatile boolean isStopped;
     /** Main thread only. */
     private boolean hasBegun;
+    private boolean isStarting;
     private SettingsLoader loader;
+    private Choices choices;
     private BlockDefaults defaults;
     private MarkerService markers;
-    /** Null while there is no map for them to show anything on. */
     private Modules modules;
     /** The worlds of the settings that are not on the map, by their place in the list. Main thread only. */
     private final Map<Integer, WorldSettings> missing = new TreeMap<>();
@@ -85,9 +93,10 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
             World first = getServer().getWorlds().getFirst();
             int[] area = Worlds.firstArea(first);
             this.loader.writeFirst(first.getName(), area[0], area[1], area[2]);
-            this.settings.set(this.loader.load());
+            this.choices = new Choices(getDataFolder().toPath());
+            this.settings.set(this.loader.load().with(this.choices));
         } catch (IOException ex) {
-            getLogger().log(Level.SEVERE, "Could not read settings.yml; disabling.", ex);
+            getLogger().log(Level.SEVERE, "Could not read the settings; disabling.", ex);
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
@@ -95,40 +104,144 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         Configurator.setLevel(JETTY, org.apache.logging.log4j.Level.WARN);
         this.markers = new MarkerService(this);
         this.markers.start();
-        PrettyMapCommand command = new PrettyMapCommand(() -> this.map, () -> this.settings.get().link(), this::reload);
+        this.modules = new Modules(this);
+        this.modules.load();
+        PrettyMapCommand command = new PrettyMapCommand(this);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS,
                 event -> register(event.registrar(), command.root()));
+        getServer().getPluginManager().registerEvents(this, this);
         if (this.settings.get().acceptMojangDownload()) {
-            begin();
+            begin(isRunning -> { });
         } else {
-            getLogger().warning("The map needs Minecraft's textures. If your server may download them from Mojang, set"
-                    + " accept-mojang-download to true in plugins/PrettyMap/settings.yml, and use /prettymap reload.");
+            getServer().getConsoleSender().sendMessage(PrettyMapCommand.askToAccept(this.settings.get().port()));
         }
     }
 
-    /** Starts the map, once the owner has agreed to the download. Main thread only. */
-    private void begin() {
-        this.hasBegun = true;
+    /**
+     * Starts the map, once the owner has agreed to the download. After a failure it can be tried again. Main thread only.
+     *
+     * @param done hears whether the map runs now, on the main thread
+     */
+    private void begin(@NotNull Consumer<Boolean> done) {
+        this.isStarting = true;
         PrettyMapSettings now = this.settings.get();
+        this.missing.clear();
         for (int i = 0; i < now.worlds().size(); i++) {
             this.missing.put(i, now.worlds().get(i));
         }
+        String minecraft = getServer().getMinecraftVersion();
+        if (!this.hasBegun) {
+            this.hasBegun = true;
+            beginOnce();
+        }
+        // Downloading takes seconds, which the server must not wait for
+        getServer().getScheduler().runTaskAsynchronously(this, () -> start(minecraft, done));
+    }
+
+    private void beginOnce() {
         getServer().getScheduler().runTaskTimer(this,
                 () -> this.isBusy = getServer().getAverageTickTime() > BUSY, SECOND, SECOND);
-        getServer().getPluginManager().registerEvents(this, this);
         this.defaults = BlockDefaults.ofServer();
-        String minecraft = getServer().getMinecraftVersion();
         // Before the map, so that it knows from the beginning what modules want
-        this.modules = new Modules(this);
-        this.modules.load();
-        // Downloading takes seconds, which the server must not wait for
-        getServer().getScheduler().runTaskAsynchronously(this, () -> start(minecraft));
+        this.modules.start();
+    }
+
+    @Override
+    public @NotNull State state() {
+        return this.map != null ? State.RUNNING : this.isStarting ? State.STARTING
+                : this.settings.get().acceptMojangDownload() ? State.FAILED : State.NOT_ACCEPTED;
+    }
+
+    @Override
+    public @Nullable PrettyMap map() {
+        return this.map;
+    }
+
+    @Override
+    public @NotNull PrettyMapSettings settings() {
+        return this.settings.get();
+    }
+
+    @Override
+    public void accept(@NotNull Consumer<Boolean> done) {
+        this.isStarting = true;
+        getServer().getScheduler().runTaskAsynchronously(this, () -> {
+            boolean isKept = keep(Choices::acceptDownload);
+            onMainThread(() -> {
+                this.isStarting = false;
+                if (isKept) {
+                    begin(done);
+                } else {
+                    done.accept(false);
+                }
+            });
+        });
+    }
+
+    @Override
+    public void chooseLink(@NotNull String link, @NotNull Consumer<String> answer) {
+        getServer().getScheduler().runTaskAsynchronously(this, () -> {
+            boolean isAddress = isAddress(link);
+            boolean isKept = isAddress && keep(choices -> choices.chooseLink(link));
+            String now = this.settings.get().link();
+            onMainThread(() -> answer.accept(!isAddress ? "That is no address. It looks like https://map.example.com."
+                    : isKept && now.contains(link) ? "Players get this address with /prettymap now: " + now
+                    : isKept ? "Players still get " + now + ", as that is the link in settings.yml."
+                    : "Could not keep that. The server's log says why."));
+        });
+    }
+
+    private static boolean isAddress(@NotNull String link) {
+        try {
+            URI address = new URI(link.matches("(?i)https?://.*") ? link : "https://" + link);
+            return address.getHost() != null;
+        } catch (URISyntaxException ex) {
+            return false;
+        }
+    }
+
+    @FunctionalInterface
+    private interface Choosing {
+        void in(@NotNull Choices choices) throws IOException;
+    }
+
+    /** One at a time with {@link #readSettings}. */
+    private synchronized boolean keep(@NotNull Choosing choosing) {
+        try {
+            choosing.in(this.choices);
+            this.settings.set(this.loader.load().with(this.choices));
+            return true;
+        } catch (IOException ex) {
+            getLogger().log(Level.SEVERE, "Could not keep what was chosen.", ex);
+            return false;
+        }
+    }
+
+    private void onMainThread(@NotNull Runnable action) {
+        if (isEnabled()) {
+            getServer().getScheduler().runTask(this, action);
+        }
+    }
+
+    /** Whoever can agree to the download should not have to find that in the log. */
+    @EventHandler
+    public void onJoin(@NotNull PlayerJoinEvent event) {
+        if (state() == State.NOT_ACCEPTED && event.getPlayer().hasPermission(PrettyMapCommand.PERMISSION)) {
+            event.getPlayer().sendMessage(PrettyMapCommand.askToAccept(this.settings.get().port()));
+        }
+    }
+
+    /** Puts the map into the game's menu. */
+    @EventHandler
+    public void onLinks(@NotNull PlayerLinksSendEvent event) {
+        PrettyMapSettings now = this.settings.get();
+        if (this.map != null && !now.link().isEmpty() && isAddress(now.link())) {
+            event.getLinks().addLink(Component.text(now.title()), URI.create(now.link()));
+        }
     }
 
     private void register(@NotNull Commands registrar, @NotNull LiteralArgumentBuilder<CommandSourceStack> root) {
-        if (this.modules != null) {
-            this.modules.addCommands(registrar, root);
-        }
+        this.modules.addCommands(registrar, root);
         registrar.register(root.build(), "Looks after the web map", this.settings.get().aliases());
     }
 
@@ -230,7 +343,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    private void start(@NotNull String minecraft) {
+    private void start(@NotNull String minecraft, @NotNull Consumer<Boolean> done) {
         try {
             Path folder = getDataFolder().toPath();
             List<Path> packs = new ArrayList<>();
@@ -268,15 +381,24 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
                 this.markers.readFiles(problems -> { });
                 this.missing.forEach((place, wanted) -> getLogger().severe("There is no world named " + wanted.world()
                         + " yet. If that stays so, change it in settings.yml."));
+                this.isStarting = false;
+                done.accept(true);
             });
         } catch (IOException | RuntimeException ex) {
             getLogger().log(Level.SEVERE, "The map could not start.", ex);
+            onMainThread(() -> {
+                this.isStarting = false;
+                done.accept(false);
+            });
         }
     }
 
     /** Some plugins make their worlds late. */
     @EventHandler
     public void onWorldLoad(@NotNull WorldLoadEvent event) {
+        if (this.map == null) {
+            return;
+        }
         addWorlds();
         this.markers.readFiles(problems -> { });
     }
@@ -321,7 +443,8 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
     }
 
     /** @param answer hears of the settings and the address first, and of the markers when they are read */
-    private void reload(@NotNull Consumer<String> answer) {
+    @Override
+    public void reload(@NotNull Consumer<String> answer) {
         // Reading files and opening a port may take long, which the server must not wait for
         getServer().getScheduler().runTaskAsynchronously(this, () -> {
             List<String> said = new ArrayList<>();
@@ -332,19 +455,17 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
             }
             getServer().getScheduler().runTask(this, () -> {
                 said.forEach(answer);
-                if (!this.hasBegun) {
-                    answer.accept(isAgreed ? "The map starts now. The server's log says where it can be opened."
-                            : "The map is not running, as accept-mojang-download is not true in settings.yml.");
-                    if (isAgreed) {
-                        begin();
+                if (this.map == null) {
+                    if (isAgreed && !this.isStarting) {
+                        begin(isRunning -> answer.accept(isRunning ? "The map runs now."
+                                : "The map could not start. The server's log says why."));
                     }
+                    answer.accept(isAgreed ? "The map is starting." : "The map waits for you to agree with /prettymap accept.");
                     return;
                 }
                 if (isRead) {
                     this.markers.readFiles(problems -> answer.accept(aboutMarkers(problems)));
-                    if (this.modules != null) {
-                        this.modules.reload(answer);
-                    }
+                    this.modules.reload(answer);
                 }
             });
         });
@@ -353,7 +474,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
     /** One at a time, or an older address could win. */
     private synchronized boolean readSettings(@NotNull List<String> said) {
         try {
-            this.settings.set(this.loader.load());
+            this.settings.set(this.loader.load().with(this.choices));
         } catch (IOException ex) {
             getLogger().log(Level.WARNING, "Could not read settings.yml; keeping the old settings.", ex);
             said.add("Could not read settings.yml, so the old settings and markers stay. The server's log says why.");

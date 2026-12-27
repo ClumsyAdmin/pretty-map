@@ -24,18 +24,29 @@ People can switch the players off for themselves under Layers. A player they fol
 
 For the faces your server gets the skins of players on the map from `textures.minecraft.net`, once for each skin, and keeps the 8 x 8 dots of the face in `plugins/PrettyMap/modules/players/faces/`. The browsers of visitors only ever ask your server. `faces: false` in the module's `config.yml` turns this off.
 
+## Finding the map
+
+Once the map has a link, `/map` gives it to everybody. It also stands in the game's pause menu, for players who join from then on.
+
+A link in a chat such as Discord shows the `title` of `settings.yml`. Put a picture named `preview.png` into `plugins/PrettyMap/`, and it shows that as well. The browser's tab has the `server-icon.png` of your server.
+
 ## Commands
 
 | Command | What it does | Permission |
 | --- | --- | --- |
 | `/prettymap` | Gives a link to the map | Everybody |
-| `/prettymap status` | Says how much is left to draw and how many pages are open | `prettymap.admin` |
+| `/prettymap here` | Gives a link to the place where you stand. Only you see it | Everybody |
+| `/prettymap accept` | Agrees to the download of Minecraft's textures and starts the map; tries again when that went wrong | `prettymap.admin` |
+| `/prettymap link <address>` | Says where players can open the map | `prettymap.admin` |
+| `/prettymap status` | Says how much is left to draw, how many pages are open, and whether somebody from outside could open the map | `prettymap.admin` |
 | `/prettymap redraw` | Draws everything again; the old map stays on show | `prettymap.admin` |
 | `/prettymap reload` | Reads the title, the link, the drawing speed, the address, port and certificate, `markers.yml`, the icons and the settings of modules again; worlds, packs and aliases need a restart | `prettymap.admin` |
 | `/prettymap hide` | Takes you off the map, also after a restart. Needs the module players | `prettymap.hide` |
 | `/prettymap show` | Brings you back. Needs the module players | `prettymap.hide` |
 
 `/map` does the same as `/prettymap`. `aliases` in `settings.yml` changes that name or adds more.
+
+What you choose with `accept` and `link` is kept in `plugins/PrettyMap/by-command.properties`. `settings.yml` is never changed, and a link in there counts more.
 
 Operators have `prettymap.admin`, everybody has `prettymap.hide`.
 
