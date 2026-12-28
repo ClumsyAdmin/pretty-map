@@ -1,0 +1,86 @@
+package com.minecraftcitiesnetwork.prettymap.griefprevention;
+
+import com.minecraftcitiesnetwork.prettymap.api.Marker;
+import com.minecraftcitiesnetwork.prettymap.api.Shape;
+import java.util.DoubleSummaryStatistics;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.ToDoubleFunction;
+import java.util.stream.Collectors;
+import org.jetbrains.annotations.NotNull;
+
+/** Turns claims into markers. For one thread only. */
+final class ClaimMarkers {
+
+    private static final int CORNERS_OF_BOX = 4;
+    /** Of those who may do the same thing. A marker has room for only so much text. */
+    private static final int MOST_NAMES = 20;
+
+    private final ClaimSettings settings;
+    private final Names names;
+
+    ClaimMarkers(@NotNull ClaimSettings settings, @NotNull Names names) {
+        this.settings = settings;
+        this.names = names;
+    }
+
+    /** @param worlds all names of the world that the claims are in, the usual one first */
+    @NotNull Map<String, Marker> of(@NotNull List<String> worlds, @NotNull List<Land> claims) {
+        Map<String, Marker> markers = new HashMap<>();
+        for (Land claim : claims) {
+            if ((claim.owner() != null || this.settings.showsAdminClaims())
+                    && this.settings.filter().shows(worlds, claim.owner(), this.names)) {
+                markers.put(claim.key(), marker(worlds.getFirst(), claim));
+            }
+        }
+        return markers;
+    }
+
+    private @NotNull Marker marker(@NotNull String world, @NotNull Land claim) {
+        Map<String, String> values = values(world, claim);
+        int colour = this.settings.colours().of(claim, this.names);
+        Marker.Builder marker = claim.hasHeights() || this.settings.hasWalls()
+                ? Marker.area(claim.corners(), claim.low(), claim.high() + 1.0) : Marker.ground(claim.corners());
+        return marker.label(this.settings.texts().title(claim, values))
+                .detail(this.settings.texts().details(claim, values, Marker::plain))
+                .colour(colour).fill(colour, this.settings.opacity()).width(this.settings.width())
+                .distance(0, this.settings.farthest()).build();
+    }
+
+    /** What is empty or must not be shown is not in it. */
+    private @NotNull Map<String, String> values(@NotNull String world, @NotNull Land claim) {
+        long width = Math.round(length(claim.corners(), Shape.Corner::x));
+        long height = Math.round(length(claim.corners(), Shape.Corner::z));
+        String upTo = claim.corners().size() == CORNERS_OF_BOX ? "" : "up to ";
+        Map<String, String> values = new HashMap<>(Map.of("id", claim.id(), "world", world,
+                "area", String.format(Locale.ROOT, "%,d", Outline.area(claim.corners())),
+                "width", String.valueOf(width), "height", String.valueOf(height),
+                "size", upTo + width + " x " + height + " blocks",
+                "subdivisions", claim.parts() == 0 ? "" : String.valueOf(claim.parts())));
+        if (this.settings.showsOwners() && claim.owner() != null) {
+            this.names.of(claim.owner()).ifPresent(name -> values.put("owner", name));
+        }
+        if (this.settings.showsTrusted()) {
+            values.put("managers", list(claim.trust().managers()));
+            values.put("builders", list(claim.trust().builders()));
+            values.put("containers", list(claim.trust().containers()));
+            values.put("accessors", list(claim.trust().accessors()));
+            // Those who are trusted in a whole claim are mostly trusted in its parts as well
+            values.put("nobody", claim.trust().isEmpty() && !claim.isPart() ? "nobody" : "");
+        }
+        return values;
+    }
+
+    private static double length(@NotNull List<Shape.Corner> corners, @NotNull ToDoubleFunction<Shape.Corner> along) {
+        DoubleSummaryStatistics all = corners.stream().mapToDouble(along).summaryStatistics();
+        return all.getMax() - all.getMin();
+    }
+
+    private @NotNull String list(@NotNull List<String> trusted) {
+        String names = trusted.stream().map(this.names::ofTrusted).sorted(String.CASE_INSENSITIVE_ORDER).limit(MOST_NAMES)
+                .collect(Collectors.joining(", "));
+        return trusted.size() > MOST_NAMES ? names + " and " + (trusted.size() - MOST_NAMES) + " more" : names;
+    }
+}

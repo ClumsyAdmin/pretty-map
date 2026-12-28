@@ -1,0 +1,5 @@
+module-name: griefprevention
+entry-class: com.minecraftcitiesnetwork.prettymap.griefprevention.GriefPreventionModule
+author: MCCitiesNetwork
+expected-plugin-class: com.minecraftcitiesnetwork.prettymap.PrettyMapPlugin
+reloadable: true
