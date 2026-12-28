@@ -103,6 +103,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - `Packs` can change while the map runs (`PrettyMapPlugin.usePack`). `MapWorker` then reads all shapes again, and draws anew
   only when blocks look different. `PackLayers` picks the files for this version of the game, `Sprites` makes the pictures
   that have no file of their own.
+- `CardText` and `SettingReader` are for modules whose texts, lists and colours the owner of the server can choose. A line of a
+  card is left out when something in it is missing, so what must not be shown is simply not given to it.
 - The module `nexo` works at most about a millisecond in each tick (`FurnitureMap`). Nexo answers only questions about
   entities in a world, so `FurnitureLooks` asks with a stand-in, and `Notes` leaves out what changes without being seen.
 - Ask other plugins only for what is shown: Realty's lists look up the names of all owners.
