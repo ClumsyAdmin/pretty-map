@@ -1,4 +1,4 @@
-/* The names on the map, and the faces beside them, in the list and in the search. Loaded after map.css of PrettyMap */
+/* The names and faces on the map, and the faces in the list and in the search. Loaded after map.css of PrettyMap */
 #panel li img,
 #card strong img {
 	/* A face has 8 by 8 pixels, so 16 shows all of them equally large */
@@ -16,48 +16,93 @@
 	pointer-events: none;
 }
 
+/* A name, a face on a pin below it, or one of them. Its lower edge is at the head of the player */
 #names b {
 	position: absolute;
 	left: 0;
 	top: 0;
-	height: 20px;
-	padding: 0 6px;
-	border-radius: 4px;
-	background: #000a;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+}
+
+#names b[hidden],
+#names b:not(.named) span,
+#names b:not(.pinned) :is(u, i) {
+	display: none;
+}
+
+#names .named {
+	z-index: 1;
+}
+
+#names span {
+	padding: 0 3px;
 	color: #fff;
 	font-size: 13px;
-	line-height: 20px;
+	line-height: 18px;
+	text-shadow: 0 0 2px #000, 0 1px 3px #000c, 0 0 6px #0008;
 	white-space: nowrap;
 }
 
+#names u {
+	--edge: #fff;
+	border: 2px solid var(--edge);
+	border-radius: 5px;
+	background: var(--edge);
+	box-shadow: 0 1px 3px #0009;
+}
+
 #names img {
-	float: left;
-	width: 16px;
-	height: 16px;
-	margin: 2px 6px 2px -4px;
+	display: block;
+	width: 24px;
+	height: 24px;
+	border-radius: 3px;
 	image-rendering: pixelated;
 }
 
-/* Only the face, where there is no room for the name */
-#names .small {
-	width: 20px;
-	padding: 0;
-	overflow: hidden;
-	color: transparent;
+/* The map shows no faces */
+#names u:empty {
+	width: 6px;
+	height: 6px;
+	margin-top: 18px;
+	border-width: 3px;
+	border-radius: 50%;
 }
 
-#names .small img {
-	margin: 2px;
+#names .followed u {
+	--edge: #0063c0;
 }
 
-/* A dot when the map shows no faces */
-#names .small:not(:has(img)) {
-	width: 8px;
-	height: 8px;
+/* The tip of the pin, or a line where the pin had to move aside */
+#names i {
+	position: relative;
+	height: 6px;
+	border: 5px solid transparent;
+	border-top: 6px solid #fff;
+	border-bottom: 0;
+	box-sizing: border-box;
 }
 
-#names .followed {
-	background: #0063c0;
+#names .followed i {
+	border-top-color: #0063c0;
+}
+
+#names .aside i {
+	border-color: transparent;
+}
+
+#names .aside i::before {
+	content: '';
+	position: absolute;
+	left: -1px;
+	top: -6px;
+	width: 2px;
+	height: var(--long);
+	background: #fff;
+	box-shadow: 0 0 2px #0009;
+	transform: rotate(var(--turn));
+	transform-origin: top;
 }
 
 .on-name:not(:active) {
