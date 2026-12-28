@@ -80,16 +80,16 @@ class WebApiTest {
                 + "{\"id\":\"a:many\",\"name\":\"Many\",\"order\":2,\"shown\":false,\"count\":900,\"gone\":[],\"put\":[]}]}")
                 .getBytes(StandardCharsets.UTF_8));
         MapArea area = new MapArea(0, 0, 100, 63);
-        GroundMap ground = new GroundMap(this.folder.resolve("ground.gz"), area.west(), area.north(), area.steps());
+        GroundMap ground = new GroundMap(new PieceStore(this.folder.resolve("world")), area.west(), area.north(), area.steps());
         short[] heights = new short[Patch.Ground.SPOTS * Patch.Ground.SPOTS];
         Arrays.fill(heights, (short) 128);
         // One house, 64 to 71 blocks east and south of the corner
         heights[8 * Patch.Ground.SPOTS + 8] = 151;
         ground.put(0, 0, new Patch.Ground(0, 0, Patch.Ground.SPOTS, heights, new int[heights.length], new long[heights.length]));
-        ground.draw(new PieceStore(this.folder));
+        ground.draw();
         List<WebApi.Shown> worlds = List.of(new WebApi.Shown(world("overworld", area, WorldKind.LAND), ground, this.feed),
                 new WebApi.Shown(world("the_end", new MapArea(0, 0, 50, 100, 63), WorldKind.FLOATING),
-                        new GroundMap(this.folder.resolve("end.gz"), area.west(), area.north(), area.steps()), new LiveFeed()));
+                        new GroundMap(new PieceStore(this.folder.resolve("end")), area.west(), area.north(), area.steps()), new LiveFeed()));
         this.api = new WebApi(() -> this.isOn, () -> worlds, new SomeExtras(), () -> this.now);
         this.server = new MapServer((path, wanted, has) -> null, () -> "Map", () -> "{}",
                 () -> new MapServer.Known("{}", Map.of(), new MapServer.Card("Map", "", false, false)),

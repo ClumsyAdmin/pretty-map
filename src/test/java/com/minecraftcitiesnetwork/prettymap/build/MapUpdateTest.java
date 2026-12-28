@@ -71,6 +71,8 @@ class MapUpdateTest {
     private final ReadThreads threads = new ReadThreads();
     private final RandomProps props = new RandomProps(this.random, EDGE);
     private PropFiles models;
+    /** What the settings say of the map. */
+    private MapArea area = new MapArea(0, 0, 250, 63);
     /** What is drawn of the world. Null: all of it. */
     private @Nullable Land land;
 
@@ -102,7 +104,7 @@ class MapUpdateTest {
         if (this.models == null) {
             this.models = new PropFiles(this.folder);
         }
-        WorldDrawing map = new WorldDrawing(new MapWorld("test", "", this.folder.resolve("region"), new MapArea(0, 0, 250, 63),
+        WorldDrawing map = new WorldDrawing(new MapWorld("test", "", this.folder.resolve("region"), this.area,
                 WorldKind.LAND), this.folder.resolve(name), live, this.models, this.threads, () -> this.stopAfter <= 0, Logger.getLogger("test"));
         map.showOnly(this.land);
         map.showLooks(new RandomWorld.KnownLooks());
@@ -243,6 +245,62 @@ class MapUpdateTest {
         drawAll(map);
         map.show(this.clock += 100_000, change -> { });
         this.land = (x, z) -> x > 40 && z > 40;
+        map = open("map", new Memory());
+        drawAll(map);
+        map.show(this.clock += 100_000, change -> { });
+        compareFiles(map, 0);
+    }
+
+    /** The land from afar covers a square on a coarse grid, which is another one then. */
+    @Test
+    void anotherRadiusOrMiddleKeepsTheLand() throws IOException {
+        saveWorld();
+        WorldDrawing map = open("map", new Memory());
+        drawAll(map);
+        show(map);
+        map.save(0);
+        for (MapArea next : List.of(new MapArea(0, 0, GroundMap.STEP + 250, 63), new MapArea(GroundMap.STEP, 0, GroundMap.STEP + 250, 63),
+                new MapArea(-100, 50, 400, 63), new MapArea(0, 0, 250, 63))) {
+            this.area = next;
+            this.world.change(this.random.nextInt(-200, 200), this.random.nextInt(-200, 200));
+            Map<String, byte[]> before = seenFromAfar();
+            map = open("map", new Memory());
+            // Only what is close to the middle, as there is no world beyond
+            map.look(0);
+            map.notice(0);
+            for (WorldDrawing.Task task = map.next(LATER); task != null && task.isChange(); task = map.next(LATER)) {
+                map.draw(task, this.builder, () -> { }, false);
+            }
+            show(map);
+            map.save(0);
+            Assertions.assertTrue(seenFromAfar().keySet().containsAll(before.keySet()), next.toString());
+            Assertions.assertNotNull(map.ground().heightsAt(3, 3), next.toString());
+        }
+        drawAll(map);
+        show(map);
+        compareFiles(map, 0);
+    }
+
+    private @NotNull Map<String, byte[]> seenFromAfar() throws IOException {
+        Map<String, byte[]> all = new HashMap<>();
+        for (String file : files("map")) {
+            if (file.matches("[3-6]/.*")) {
+                all.put(file, Files.readAllBytes(this.folder.resolve("map").resolve(file)));
+            }
+        }
+        return all;
+    }
+
+    @Test
+    void landFromAfarThatIsBrokenOrGoneIsDrawnAgain() throws IOException {
+        saveWorld();
+        WorldDrawing map = open("map", new Memory());
+        drawAll(map);
+        map.save(0);
+        List<String> far = seenFromAfar().keySet().stream().filter(file -> file.startsWith("3/")).sorted().toList();
+        Assertions.assertTrue(far.size() > 1);
+        Files.write(this.folder.resolve("map").resolve(far.getFirst()), new byte[0]);
+        Files.delete(this.folder.resolve("map").resolve(far.getLast()));
         map = open("map", new Memory());
         drawAll(map);
         map.show(this.clock += 100_000, change -> { });

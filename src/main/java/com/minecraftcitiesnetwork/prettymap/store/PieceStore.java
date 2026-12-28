@@ -14,10 +14,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
@@ -93,6 +95,8 @@ public final class PieceStore {
     private ByteBuffer fresh = NOTHING;
     /** A file just as it was on disk. */
     private ByteBuffer unzipped = NOTHING;
+    /** Files that were noted before the server was killed. Nobody knows whether they came to the disk. */
+    private final Set<Key> unsure = new HashSet<>();
     private final Object listLock = new Object();
     /** Counts changes of the list. Guarded by the lock, as is the list. */
     private int listChanges;
@@ -120,6 +124,7 @@ public final class PieceStore {
             Key key = new Key(note[0], note[1], note[2]);
             this.version = Math.max(this.version, note[4]);
             this.loose.put(key, 0L);
+            this.unsure.add(key);
             if (note[3] == 0) {
                 this.entries.remove(key);
             } else {
@@ -147,9 +152,19 @@ public final class PieceStore {
         }
         this.entries.clear();
         this.loose.clear();
+        this.unsure.clear();
         Files.deleteIfExists(looseFile());
         forgetList();
         this.journal.clear();
+    }
+
+    @NotNull Set<Key> unsure() {
+        return this.unsure;
+    }
+
+    /** Forgets what is in a file that cannot be read, so that the next one to write it need not read it. It keeps its version until then. */
+    void discard(@NotNull Key key) throws IOException {
+        Files.deleteIfExists(file(key));
     }
 
     private @NotNull Path listFile() {

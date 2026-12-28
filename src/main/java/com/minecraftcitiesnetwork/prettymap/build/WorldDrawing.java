@@ -126,8 +126,6 @@ final class WorldDrawing {
         this.readAhead = new ReadAhead(world.regions(), threads);
         this.folder = folder;
         this.store = new PieceStore(folder);
-        this.ground = new GroundMap(folder.resolve("ground.gz"), this.area.west(), this.area.north(),
-                this.area.steps());
         this.ledger = new ChunkLedger(folder.resolve("chunks.gz"));
         this.ahead = new Journal(folder.resolve("chunks.log"), 2);
         this.isStopped = isStopped;
@@ -148,7 +146,21 @@ final class WorldDrawing {
         if (!this.ledger.load()) {
             this.store.clear();
         }
+        this.ground = new GroundMap(this.store, this.area.west(), this.area.north(), this.area.steps());
+        // From older versions, which did not find the land again in a map of another size
+        Files.deleteIfExists(folder.resolve("ground.gz"));
+        drawLostLand();
         startAfterKill();
+    }
+
+    private void drawLostLand() {
+        List<ChunkLedger.Place> lost = this.ledger.drawn().stream().filter(patch -> this.ground.isLost(patch.x(), patch.z())).toList();
+        if (!lost.isEmpty()) {
+            this.logger.warning("A file of the map of " + this.world.id() + " was broken or gone. Drawing " + lost.size() + " places again.");
+            lost.forEach(this.ledger.drawn()::remove);
+            lost.forEach(this::touchAfar);
+            this.isUnsaved = true;
+        }
     }
 
     /** What was drawn after the last save may show blocks that the server has lost, so it is drawn again. */
@@ -831,7 +843,7 @@ final class WorldDrawing {
     }
 
     private void drawFromAfar() throws IOException {
-        GroundMap.Drawn drawn = this.ground.draw(this.store);
+        GroundMap.Drawn drawn = this.ground.draw();
         this.unsent.addAll(drawn.files());
         this.unsentTops.addAll(drawn.tops());
         this.unsent.addAll(this.pictures.draw(this.store));
@@ -865,7 +877,6 @@ final class WorldDrawing {
         try {
             // Nobody would know after a restart which of the files from afar are behind
             drawFromAfar();
-            this.ground.save();
             this.store.save();
             // Last, so that nothing counts as drawn that is not on disk yet
             this.ledger.save(this.waiting.patches());

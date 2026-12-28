@@ -7,24 +7,20 @@ import com.minecraftcitiesnetwork.prettymap.city.Floating;
 import com.minecraftcitiesnetwork.prettymap.city.Patch;
 import com.minecraftcitiesnetwork.prettymap.city.PatchBuilder;
 import com.minecraftcitiesnetwork.prettymap.city.Piece;
-import java.io.BufferedInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.ByteBuffer;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.zip.GZIPInputStream;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * The whole land from far away: one height and one colour per 8 x 8 blocks, and coarser and coarser from there. It is
- * so small that it is kept in memory. Only the files around a change are written again.
+ * so small that it is kept in memory. Only the files around a change are written again, and after a start it comes from
+ * those of the first level.
  */
 public final class GroundMap {
 
@@ -36,8 +32,10 @@ public final class GroundMap {
     private static final int NEAR = 4;
     private static final int LOW = 8;
     private static final int TALLEST = 512;
+    /** How many bytes tell of something that floats. */
+    private static final int FLOATING = 9;
 
-    private final Path file;
+    private final PieceStore store;
     private final int spotX;
     private final int spotZ;
     private final int size;
@@ -46,7 +44,9 @@ public final class GroundMap {
     private final GroundTops tops;
     /** Where the first level is different since the files were drawn. */
     private final List<Box> changed = new ArrayList<>();
-    private boolean isSaved;
+    /** Where a file could not be read. */
+    private final List<Box> lost = new ArrayList<>();
+    private final Box all;
     /** Counts how often the heights became others. */
     private volatile int topsVersion;
     private volatile Packed packedRough;
@@ -69,9 +69,9 @@ public final class GroundMap {
     public record Drawn(@NotNull List<PieceStore.Key> files, @NotNull List<int[]> tops) {
     }
 
-    /** The square from west and north, both multiples of {@link #STEP}, {@code steps} steps wide and long. */
-    public GroundMap(@NotNull Path file, int west, int north, int steps) throws IOException {
-        this.file = file;
+    /** The square from west and north, both multiples of {@link #STEP}, {@code steps} steps wide and long, as far as the store has land there. */
+    public GroundMap(@NotNull PieceStore store, int west, int north, int steps) throws IOException {
+        this.store = store;
         this.spotX = west / Patch.Ground.SPOT;
         this.spotZ = north / Patch.Ground.SPOT;
         this.size = steps * STEP / Patch.Ground.SPOT;
@@ -79,26 +79,98 @@ public final class GroundMap {
             this.levels[i] = new GroundLevel(this.size >> i);
         }
         this.tops = new GroundTops(this.size);
-        if (Files.exists(file)) {
-            read();
+        this.all = new Box(0, 0, this.size, this.size);
+        read();
+    }
+
+    /** The finest files hold all there is, so the rest is worked out from them. */
+    private void read() throws IOException {
+        List<PieceStore.State> files = this.store.filesOf(FIRST);
+        for (PieceStore.State file : files) {
+            if (!areaOf(file.key()).meets(this.all)) {
+                continue;
+            }
+            try {
+                read(file);
+            } catch (IOException ex) {
+                this.store.discard(file.key());
+                this.lost.add(areaOf(file.key()));
+            }
+        }
+        if (!files.isEmpty()) {
+            Box place = this.all;
+            for (int i = 1; i < this.levels.length; i++) {
+                place = place.dividedBy(2);
+                halve(i, place);
+            }
+            findTops(this.all, null);
+        }
+        // The coarser ones may not have come to the disk after these
+        this.store.unsure().stream().filter(file -> file.level() == FIRST && areaOf(file).meets(this.all)).forEach(file -> this.changed.add(areaOf(file)));
+    }
+
+    /** The spots that a file of the first level covers. */
+    private @NotNull Box areaOf(@NotNull PieceStore.Key file) {
+        return new Box(file.x() * Piece.CELLS * 2 - this.spotX, file.z() * Piece.CELLS * 2 - this.spotZ, Piece.CELLS * 2, Piece.CELLS * 2);
+    }
+
+    /** The other way round than {@link #piece}. */
+    private void read(@NotNull PieceStore.State file) throws IOException {
+        List<ByteBuffer> parts = this.store.parts(file.key());
+        for (int k = 0; k < parts.size(); k++) {
+            ByteBuffer part = parts.get(k);
+            int cells = WIDE * WIDE;
+            int count = (part.remaining() - 5 * cells) / FLOATING;
+            if (part.hasRemaining() != ((file.pieces() >> k & 1) == 1)
+                    || part.hasRemaining() && (count < 0 || part.remaining() != 5 * cells + count * FLOATING)) {
+                throw new IOException("A file of the map is broken");
+            }
+            // Where its first spot lies, which belongs to the piece beside it
+            int west = areaOf(file.key()).x() + (k & 1) * Piece.CELLS - 1;
+            int north = areaOf(file.key()).z() + (k >> 1) * Piece.CELLS - 1;
+            for (int i = 0; i < cells && part.hasRemaining(); i++) {
+                int height = part.get(i) & 255 | (part.get(i + cells) & 255) << 8;
+                if (height != 0 && isInside(i)) {
+                    this.levels[0].set(west + i % WIDE, north + i / WIDE, height, number(part, i + 2 * cells, cells, 3));
+                }
+            }
+            for (int i = 0; i < count; i++) {
+                int[] numbers = new int[FLOATING];
+                for (int n = 0; n < FLOATING; n++) {
+                    numbers[n] = part.get(5 * cells + n * count + i) & 255;
+                }
+                int at = numbers[0] | numbers[1] << 8;
+                if (at < cells && isInside(at)) {
+                    this.levels[0].setFloating(west + at % WIDE, north + at / WIDE, Floating.of(numbers[2] | numbers[3] << 8,
+                            numbers[4] | numbers[5] << 8, numbers[6] << 16 | numbers[7] << 8 | numbers[8]));
+                }
+            }
         }
     }
 
-    private void read() throws IOException {
-        try (InputStream in = new BufferedInputStream(new GZIPInputStream(Files.newInputStream(this.file), 8192))) {
-            if (!this.levels[0].readFrom(in)) {
-                this.levels[0] = new GroundLevel(this.size);
-                return;
-            }
+    /** Several bytes that lie so far apart as one number, the highest first. */
+    private static int number(@NotNull ByteBuffer from, int at, int step, int bytes) {
+        int number = 0;
+        for (int i = 0; i < bytes; i++) {
+            number = number << 8 | from.get(at + i * step) & 255;
         }
-        Box all = new Box(0, 0, this.size, this.size);
-        Box place = all;
-        for (int i = 1; i < this.levels.length; i++) {
-            place = place.dividedBy(2);
-            halve(i, place);
-        }
-        findTops(all, null);
-        this.isSaved = true;
+        return number;
+    }
+
+    /** Whether a cell belongs to the piece itself, and not to the row around it. */
+    private static boolean isInside(int cell) {
+        return cell % WIDE > 0 && cell % WIDE <= Piece.CELLS && cell / WIDE > 0 && cell / WIDE <= Piece.CELLS;
+    }
+
+    /** Whether nobody knows what the land of a patch looks like from afar, as its file was broken or gone. It has to be drawn again. */
+    public boolean isLost(int patchX, int patchZ) {
+        Box patch = placeOf(patchX, patchZ);
+        return this.lost.stream().anyMatch(patch::meets);
+    }
+
+    private @NotNull Box placeOf(int patchX, int patchZ) {
+        return new Box(patchX * Patch.Ground.SPOTS - this.spotX, patchZ * Patch.Ground.SPOTS - this.spotZ,
+                Patch.Ground.SPOTS, Patch.Ground.SPOTS);
     }
 
     public int size() {
@@ -120,14 +192,12 @@ public final class GroundMap {
         }
         if (!different.isEmpty()) {
             this.changed.add(different.box());
-            this.isSaved = false;
         }
     }
 
     /** Draws a patch again even if it did not change, as nobody knows what is in the files. */
     public void touch(int patchX, int patchZ) {
-        this.changed.add(new Box(patchX * Patch.Ground.SPOTS - this.spotX, patchZ * Patch.Ground.SPOTS - this.spotZ,
-                Patch.Ground.SPOTS, Patch.Ground.SPOTS));
+        this.changed.add(placeOf(patchX, patchZ));
     }
 
     public boolean isChanged() {
@@ -135,7 +205,7 @@ public final class GroundMap {
     }
 
     /** Draws the files again that show something new. */
-    public @NotNull Drawn draw(@NotNull PieceStore store) throws IOException {
+    public @NotNull Drawn draw() throws IOException {
         Drawn drawn = new Drawn(new ArrayList<>(), new ArrayList<>());
         List<Box> places = List.copyOf(this.changed);
         for (Box place : places) {
@@ -154,7 +224,7 @@ public final class GroundMap {
                     parts[k] = piece(i, (key.x() * 2 + (k & 1)) * Piece.CELLS - (this.spotX >> i),
                             (key.z() * 2 + (k >> 1)) * Piece.CELLS - (this.spotZ >> i));
                 }
-                if (store.put(key, parts)) {
+                if (this.store.put(key, parts)) {
                     drawn.files.add(key);
                 }
             }
@@ -188,6 +258,7 @@ public final class GroundMap {
         for (int i = 0; i < cells; i++) {
             int x = fromX + i % WIDE - 1;
             int z = fromZ + i / WIDE - 1;
+            // Something floats only where there is land below it, so this leaves none of that out
             if (x < 0 || z < 0 || x >= wide || z >= wide || spots.height(x, z) == 0) {
                 continue;
             }
@@ -204,7 +275,7 @@ public final class GroundMap {
             out[i + 2 * cells] = (byte) (colour >> 16);
             out[i + 3 * cells] = (byte) (colour >> 8);
             out[i + 4 * cells] = (byte) colour;
-            any |= i % WIDE > 0 && i % WIDE <= Piece.CELLS && i / WIDE > 0 && i / WIDE <= Piece.CELLS;
+            any |= isInside(i);
         }
         return any ? ByteBuffer.wrap(floating.isEmpty() ? out : with(out, floating)) : null;
     }
@@ -253,7 +324,7 @@ public final class GroundMap {
 
     /** Looks at the heights around a place again, and notes where they are others, if somebody wants to know. */
     private void findTops(@NotNull Box changed, @Nullable List<int[]> different) {
-        Box place = changed.grow(NEAR).in(new Box(0, 0, this.size, this.size));
+        Box place = changed.grow(NEAR).in(this.all);
         int cells = this.size * this.size;
         int[] near = new int[TALLEST];
         boolean isOther = false;
@@ -361,14 +432,5 @@ public final class GroundMap {
         }
         Arrays.sort(drawn, 0, count);
         return count == 0 ? 0 : drawn[count * LOW / drawn.length];
-    }
-
-    /** Writes everything down for the next start. */
-    public void save() throws IOException {
-        if (this.isSaved) {
-            return;
-        }
-        Pack.write(this.file, Pack.zip(this.levels[0]::writeTo));
-        this.isSaved = true;
     }
 }

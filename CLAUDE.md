@@ -43,6 +43,8 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
   call, so it only promises the answer. `VisitorLimit` believes `X-Forwarded-For` only from the same computer or a private network.
 - `GroundMap.heightsAt` is what plugins and websites hear of heights. Close to land that is not drawn it works out the ground itself, as
   the files in `tops/` have 0 there.
+- After a start `GroundMap` reads the land from afar out of the files of level 3 and works out levels 4 to 6 from them, whatever size the map had
+  before. So level 3 has to hold all it knows, and is written before the others.
 - `docs/map-format.md` describes every file of the map. Change it together with `PieceWriter`, `Dense`, `web/piece.js` and
   `web/runs.js`.
 - The page starts in `web/view.js`, which puts the parts together. List every new part in `index.html`, or it loads late.

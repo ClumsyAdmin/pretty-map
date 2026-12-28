@@ -4,6 +4,7 @@ import com.minecraftcitiesnetwork.prettymap.api.Heights;
 import com.minecraftcitiesnetwork.prettymap.city.Floating;
 import com.minecraftcitiesnetwork.prettymap.city.Patch;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
@@ -24,14 +25,14 @@ class GroundMapTest {
 
     @TempDir
     private Path folder;
+    private PieceStore store;
 
     @Test
     void aSmallWorldInALargeSquareIsTheSameAfterAStart() throws IOException {
-        PieceStore store = new PieceStore(this.folder);
         GroundMap ground = open(2);
         ground.put(-1, 0, land());
-        Assertions.assertFalse(ground.draw(store).files().isEmpty());
-        ground.save();
+        Assertions.assertFalse(ground.draw().files().isEmpty());
+        this.store.save();
         byte[] tops = tops(ground);
         int size = ground.size();
         Assertions.assertEquals(size * size * 2, tops.length);
@@ -43,14 +44,14 @@ class GroundMapTest {
         GroundMap again = open(2);
         Assertions.assertArrayEquals(tops, tops(again));
         again.touch(-1, 0);
-        Assertions.assertTrue(again.draw(store).files().isEmpty(), "the same files");
+        Assertions.assertTrue(again.draw().files().isEmpty(), "the same files");
     }
 
     @Test
     void theSmallFilesSayTheSameAsTheLargeOne() throws IOException {
         GroundMap ground = open(2);
         ground.put(-1, 0, land());
-        ground.draw(new PieceStore(this.folder));
+        ground.draw();
         byte[] tops = tops(ground);
         byte[] rough = Pack.unzip(ground.rough());
         int size = ground.size();
@@ -84,9 +85,8 @@ class GroundMapTest {
         land.floating()[0] = Floating.of(200, 190, 0xffffff);
         land.floating()[1] = Floating.of(210, 180, 0xffffff);
         ground.put(0, 0, land);
-        PieceStore store = new PieceStore(this.folder);
-        ground.draw(store);
-        ground.save();
+        ground.draw();
+        this.store.save();
         GroundMap again = open(2);
         byte[] tops = tops(again);
         int spot = again.size() / 2 * again.size() + again.size() / 2;
@@ -95,9 +95,9 @@ class GroundMapTest {
         Assertions.assertEquals(HIGH / 2, tops[spot + 2]);
         Assertions.assertArrayEquals(tops(ground), tops);
         again.touch(0, 0);
-        Assertions.assertTrue(again.draw(store).files().isEmpty(), "the same files");
+        Assertions.assertTrue(again.draw().files().isEmpty(), "the same files");
         again.put(0, 0, land());
-        Assertions.assertFalse(again.draw(store).files().isEmpty(), "it is gone");
+        Assertions.assertFalse(again.draw().files().isEmpty(), "it is gone");
     }
 
     @Test
@@ -109,8 +109,8 @@ class GroundMapTest {
         land.heights()[10 * Patch.Ground.SPOTS + 10] = 141;
         land.floating()[1] = Floating.of(200, 190, 0xffffff);
         ground.put(0, 0, land);
-        ground.draw(new PieceStore(this.folder));
-        ground.save();
+        ground.draw();
+        this.store.save();
         for (GroundMap each : List.of(ground, open(2))) {
             Assertions.assertEquals(new Heights(HIGH - 64, 140 - 64), each.heightsAt(80, 87), "a house");
             Assertions.assertEquals(new Heights(HIGH - 64, HIGH - 64), each.heightsAt(88, 87), "beside it");
@@ -126,20 +126,64 @@ class GroundMapTest {
     }
 
     @Test
-    void theFileOfAnotherAreaIsLeftAlone() throws IOException {
+    void aLargerSquareAndOneElsewhereHaveTheSameLand() throws IOException {
+        GroundMap ground = open(2);
+        ground.put(1, 1, land());
+        ground.put(3, 2, land());
+        ground.draw();
+        this.store.save();
+        for (GroundMap other : List.of(open(4), new GroundMap(new PieceStore(this.folder), 0, -GroundMap.STEP, 2))) {
+            Assertions.assertEquals(ground.heightsAt(3 * 256 + 100, 2 * 256 + 100), other.heightsAt(3 * 256 + 100, 2 * 256 + 100));
+            other.touch(3, 2);
+            Assertions.assertTrue(other.draw().files().isEmpty(), "the same files");
+        }
+        Assertions.assertNull(new GroundMap(new PieceStore(this.folder), 0, 0, 1).heightsAt(-100, 100), "beside it");
+    }
+
+    /** Files are written from fine to coarse, and a kill may come in between. */
+    @Test
+    void coarseFilesThatAreBehindAreFoundAfterAKill() throws IOException {
         GroundMap ground = open(2);
         ground.put(0, 0, land());
-        ground.save();
-        for (byte top : tops(open(4))) {
-            Assertions.assertEquals(0, top);
-        }
+        ground.draw();
+        this.store.save();
+        Path coarse = this.folder.resolve("4/0_0.gz");
+        byte[] before = Files.readAllBytes(coarse);
+        Patch.Ground high = land();
+        Arrays.fill(high.heights(), (short) (HIGH + 50));
+        ground.put(0, 0, high);
+        ground.draw();
+        byte[] after = Pack.unzip(Files.readAllBytes(coarse));
+        Files.write(coarse, before);
+        GroundMap again = open(2);
+        Assertions.assertTrue(again.isChanged());
+        again.draw();
+        Assertions.assertArrayEquals(after, Pack.unzip(Files.readAllBytes(coarse)));
+    }
+
+    @Test
+    void landWhoseFileIsBrokenIsLost() throws IOException {
+        GroundMap ground = open(2);
+        ground.put(0, 0, land());
+        ground.put(5, 0, land());
+        ground.draw();
+        this.store.save();
+        Files.write(this.folder.resolve("3/0_0.gz"), new byte[] {1, 2, 3});
+        GroundMap again = open(2);
+        Assertions.assertTrue(again.isLost(0, 0));
+        Assertions.assertFalse(again.isLost(5, 0));
+        Assertions.assertNotNull(again.heightsAt(5 * 256, 0));
+        again.put(0, 0, land());
+        again.draw();
+        Assertions.assertArrayEquals(tops(ground), tops(again));
+        Assertions.assertFalse(open(2).isLost(0, 0));
     }
 
     @Test
     void newLandNamesThePlacesInWhichItLies() throws IOException {
         GroundMap ground = open(2);
         ground.put(-1, 0, land());
-        List<GroundMap.Place> places = ground.placesOf(ground.draw(new PieceStore(this.folder)).tops());
+        List<GroundMap.Place> places = ground.placesOf(ground.draw().tops());
         // A patch is as wide as a place, and what lies around it is ground for the heights close to it
         Assertions.assertTrue(places.contains(new GroundMap.Place(-1, 0)), places.toString());
         for (int z = -2; z <= 2; z++) {
@@ -156,7 +200,7 @@ class GroundMapTest {
     void manyWhoAskForRoughHeightsAtOnceGetTheSame() throws Exception {
         GroundMap ground = open(2);
         ground.put(0, 0, land());
-        ground.draw(new PieceStore(this.folder));
+        ground.draw();
         try (ExecutorService threads = Executors.newFixedThreadPool(8)) {
             List<Callable<byte[]>> all = Collections.nCopies(50, ground::rough);
             Set<byte[]> different = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -183,7 +227,8 @@ class GroundMapTest {
     }
 
     private GroundMap open(int steps) throws IOException {
-        return new GroundMap(this.folder.resolve("ground.gz"), -steps / 2 * GroundMap.STEP,
+        this.store = new PieceStore(this.folder);
+        return new GroundMap(this.store, -steps / 2 * GroundMap.STEP,
                 -steps / 2 * GroundMap.STEP, steps);
     }
 
