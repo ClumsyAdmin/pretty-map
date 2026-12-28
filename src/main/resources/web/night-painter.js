@@ -8,6 +8,8 @@ import { cellOf, KEPT_CELLS, Lamps, LEVELS } from './lamps.js';
 /** Farther away than so many blocks in a pixel nobody sees into rooms. */
 const ROOMS_UNTIL = 1;
 const BEHIND_UNIT = 10;
+/** Over so many cells a level gives way to the next one. */
+const FADE = 128;
 
 const SHADERS = {
 	vertex: WHOLE,
@@ -76,6 +78,12 @@ void main() {
 	}
 	onMap += way.xz * 1.5;
 	float rough = clamp(log2(pixel * far / 1.5) / 2., finest, ${(LEVELS - 1).toFixed(1)});
+	// Beyond what is kept of a level the next one goes on, and comes little by little before
+	for (int i = int(finest); i < ${LEVELS - 1}; i++) {
+		vec2 cell = whole / (${cellOf(0).toFixed(1)} * float(1 << 2 * i)) - vec2(corners[i]), inner = min(cell, ${KEPT_CELLS.toFixed(1)} - cell) - 2.;
+		float gone = 1. - clamp(min(inner.x, inner.y) / ${FADE.toFixed(1)}, 0., 1.);
+		if (gone > 0.) rough = max(rough, float(i) + gone);
+	}
 	int level = int(rough);
 	float light = isOpenSea(depth, place) ? 0. : lightOf(level, onMap + world, height);
 	if (fract(rough) > 0. && level < ${LEVELS - 1} && !isOpenSea(depth, place)) light = mix(light, lightOf(level + 1, onMap + world, height), fract(rough));
@@ -112,7 +120,7 @@ class NightPainter {
 		const x = around ? camera.nearest(camera.x, middleX) : camera.x;
 		gl.useProgram(program);
 		setPlace(gl, at, camera, about, depths);
-		gl.uniform1i(at.lamps, this.#lamps.keepAround(x, camera.z, camera.blocksPerPixel));
+		gl.uniform1i(at.lamps, this.#lamps.keepAround(camera, x));
 		gl.uniform2iv(at['corners[0]'], this.#lamps.corners);
 		gl.uniform2f(at.world, middleX, middleZ);
 		gl.uniform1f(at.around, around);
@@ -122,7 +130,7 @@ class NightPainter {
 		gl.uniform1i(at.hasRooms, hasRooms);
 		gl.uniform1i(at.isGlow, false);
 		// Samplers of two kinds may never share a unit, also when nobody asks them
-		rooms.show(at, x, camera.z, hasRooms);
+		rooms.show(at, camera, x, hasRooms);
 		gl.uniform1i(at.behind, BEHIND_UNIT);
 		if (hasRooms) {
 			gl.activeTexture(gl.TEXTURE0 + BEHIND_UNIT);

@@ -49,7 +49,7 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
 - `choose.js` decides which pieces are drawn, `pieces.js` fetches only those and then what lies around the picture. Pieces
   of which only the underground is in the picture come last. `fade.js` lets fine pieces replace rough ones, and
   `sharpness.js` picks how much detail a computer gets. Screens with many pixels get more from above (`detailFrom`), but
-  only after the first picture.
+  only after the first picture. What is painted over the city, such as the night, has its own step (`paintOver`), so it costs no detail without it.
 - `PageFiles` names the scripts by a folder that changes with any of them, so browsers keep them for good. It finds them by
   their names in quotes. It also writes into `index.html` what the page would have to ask first (`known`). Without that,
   as when the page comes straight from the sources, the page asks.
@@ -119,9 +119,12 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
   and up close once more without glass: where the two differ there is a window.
 - `LightDrawing` finds the lamps, in chunks as the server saved them and only while there is nothing to draw, a few at a time. `LampLight` picks
   the light above the highest ground, and in boxes what lies under cover and can be seen from outside, and `LightFiles` writes both. It has nothing to do with pieces: light alone never draws the map anew.
+  `LightFiles.put` writes the roughest level first, and notes of what was read follow only after `saveList`: so whatever fails or is damaged is found again. Raise `LightDrawing.STYLE`
+  when the same chunks are lit in another way.
+- `wishes.js` fetches the files of lamps and rooms: what is in the picture first, then what lies beside it, and several show in one picture.
 - `card.js` is what the panel says about one thing: `markers.js` and modules show theirs with it. `coordinates.js` tells and copies coordinates, there and in `where.js`.
 - `where.js` tells the coordinates under the mouse, or in the middle of the picture without one, and the height of the ground, which
-  stays empty until it is known. Heights for people and modules come from `steepLandOf` in `marker-ground.js`, as GROUND alone lies
+  stays empty until it is known, and on the globe. Heights for people and modules come from `steepLandOf` in `marker-ground.js`, as GROUND alone lies
   deep inside hills; markers use `landOf`, which never climbs a house.
   A right-click opens its own small box, the only thing besides the panel that opens.
 - `measure.js` measures lines and areas, and `where.js` loads it with the first click on the ruler. `measure-line.js` works out the numbers and

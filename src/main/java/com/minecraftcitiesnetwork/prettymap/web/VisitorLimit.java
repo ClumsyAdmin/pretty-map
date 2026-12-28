@@ -55,7 +55,7 @@ final class VisitorLimit {
             passed = 0;
         }
         boolean isAllowed;
-        if (from == null || isNear(from)) {
+        if (!Visits.isOutside(from)) {
             InetAddress visitor = read(named);
             // One visitor who asks too often must not use up what the web server has for all
             isAllowed = (visitor == null || take(new Visitor(numberOf(visitor), false), ALLOWED))
@@ -74,12 +74,6 @@ final class VisitorLimit {
         }
         this.counts.put(counted, count + 1);
         return true;
-    }
-
-    /** Whether it is on this computer or in its own network, as a web server in front of the map is. */
-    private static boolean isNear(@NotNull InetAddress address) {
-        return address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress()
-                || !(address instanceof Inet4Address) && (address.getAddress()[0] & 0xfe) == 0xfc;
     }
 
     private static long numberOf(@NotNull InetAddress address) {

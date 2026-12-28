@@ -14,6 +14,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
 import org.jetbrains.annotations.NotNull;
@@ -137,6 +141,43 @@ class LinkPreviewsTest {
         this.later.forEach(Runnable::run);
         draw("0,0,150");
         Assertions.assertEquals(2 * before, this.files);
+    }
+
+    @Test
+    void whoAsksForTheSameWaitsForTheSamePicture() throws InterruptedException {
+        CountDownLatch gate = new CountDownLatch(1);
+        AtomicInteger read = new AtomicInteger();
+        LinkPreviews slow = new LinkPreviews(id -> new LinkPreviews.World("overworld", "World", WorldKind.LAND, new int[] {0, 0, 900},
+                (level, x, z) -> {
+                    try {
+                        gate.await();
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                    read.incrementAndGet();
+                    return null;
+                }), () -> true, () -> false, () -> 0, this.later::add, 0);
+        Set<LinkPreviews.Preview> seen = ConcurrentHashMap.newKeySet();
+        List<Thread> readers = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            readers.add(Thread.ofPlatform().start(() -> {
+                try {
+                    seen.add(slow.draw(slow.find("0,0,150")));
+                } catch (IOException | LinkPreviews.BusyException ex) {
+                    throw new IllegalStateException(ex);
+                }
+            }));
+        }
+        while (readers.stream().anyMatch(reader -> reader.getState() != Thread.State.WAITING)) {
+            Thread.sleep(5);
+        }
+        gate.countDown();
+        for (Thread reader : readers) {
+            reader.join();
+        }
+        slow.close();
+        Assertions.assertEquals(1, seen.size());
+        Assertions.assertTrue(read.get() < 20, "drawn once");
     }
 
     @Test

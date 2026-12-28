@@ -12,6 +12,7 @@ import com.minecraftcitiesnetwork.prettymap.store.Pack;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -20,6 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
@@ -65,8 +67,28 @@ public final class WebApi {
      *
      * @param isPacked   whether the JSON is packed with gzip
      * @param retryAfter for how many seconds to wait before asking again, or 0
+     * @param plain      see {@link #unpacked}
      */
-    record Reply(int status, byte @NotNull [] content, boolean isPacked, int retryAfter) {
+    record Reply(int status, byte @NotNull [] content, boolean isPacked, int retryAfter, @NotNull AtomicReference<WeakReference<byte[]>> plain) {
+
+        Reply(int status, byte @NotNull [] content, boolean isPacked, int retryAfter) {
+            this(status, content, isPacked, retryAfter, new AtomicReference<>(new WeakReference<>(null)));
+        }
+
+        /** The JSON for those who do not take it packed. All who are being answered share one copy, as it can be many MB. */
+        byte @NotNull [] unpacked() throws IOException {
+            if (!this.isPacked) {
+                return this.content;
+            }
+            synchronized (this.plain) {
+                byte[] unpacked = this.plain.get().get();
+                if (unpacked == null) {
+                    unpacked = Pack.unzip(this.content);
+                    this.plain.set(new WeakReference<>(unpacked));
+                }
+                return unpacked;
+            }
+        }
     }
 
     private record Kept(long since, @NotNull CompletableFuture<Reply> reply) {

@@ -34,11 +34,15 @@ public final class RegionFolder implements Closeable {
     private static final int OUTSIDE = 128;
     /** Before each chunk come its length and how it is packed. */
     private static final int HEAD = 5;
+    /** Room for most chunks. A few need up to 64 MB, and what is larger than this is not kept for the next ones. */
+    private static final int PACKED = 1 << 16;
+    private static final int UNPACKED = 1 << 19;
+    private static final int MOST_KEPT = 1 << 22;
 
     private final Path folder;
     private final ChunkNbt reader = new ChunkNbt();
-    private byte[] packed = new byte[1 << 16];
-    private byte[] unpacked = new byte[1 << 19];
+    private byte[] packed = new byte[PACKED];
+    private byte[] unpacked = new byte[UNPACKED];
     private final ByteBuffer entry = ByteBuffer.allocateDirect(4);
     private Inflater inflater;
     private Path openPath;
@@ -104,6 +108,12 @@ public final class RegionFolder implements Closeable {
         if (this.inflater != null) {
             this.inflater.end();
             this.inflater = null;
+        }
+        if (this.packed.length > MOST_KEPT) {
+            this.packed = new byte[PACKED];
+        }
+        if (this.unpacked.length > MOST_KEPT) {
+            this.unpacked = new byte[UNPACKED];
         }
         FileChannel last = this.open;
         this.open = null;

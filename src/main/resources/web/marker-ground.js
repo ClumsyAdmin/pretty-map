@@ -93,6 +93,27 @@ export function smoothLandOf(heights, none) {
 	return (x, z) => between(orNone, x, z);
 }
 
+/**
+ * Whether a place with this height lies inside that land. Mostly that is clear without working the land out, as it never lies below
+ * GROUND or above ROOFS.
+ */
+export function insideLandOf(heights, none) {
+	const land = smoothLandOf(heights, none);
+	return (x, height, z) => {
+		const west = spotBefore(x), north = spotBefore(z);
+		let isAbove = true, isBelow = true;
+		for (let i = 0; i < 4; i++) {
+			const east = west + (i & 1) * SPOT, south = north + (i >> 1) * SPOT;
+			const ground = heights.atLeast(east, south, GROUND), roofs = heights.atLeast(east, south, ROOFS);
+			// At the edge of the map land may lie anywhere below its roofs, or there is none
+			const lowest = ground > BOTTOM ? ground : roofs > BOTTOM ? BOTTOM : none;
+			isAbove &&= height >= Math.max(ground, roofs, ground > BOTTOM ? BOTTOM : none);
+			isBelow &&= height < lowest;
+		}
+		return isAbove ? false : isBelow || height < land(x, z);
+	};
+}
+
 /** Where heights have to be known for the land at a block, and between it and the next. */
 export function blocksBeside(x, z) {
 	const edge = (REACH + 1) * SPOT;
@@ -181,9 +202,11 @@ function split([a, b], radius) {
 }
 
 /** The height at a place, from the four known around it, so that there are no steps. */
+/** The middle of the last spot that begins before a place. */
+const spotBefore = at => Math.floor(at / SPOT - .5) * SPOT + SPOT / 2;
+
 export function between(groundAt, x, z) {
-	const place = v => Math.floor(v / SPOT - .5) * SPOT + SPOT / 2;
-	const west = place(x), north = place(z), right = (x - west) / SPOT, down = (z - north) / SPOT;
+	const west = spotBefore(x), north = spotBefore(z), right = (x - west) / SPOT, down = (z - north) / SPOT;
 	const across = at => groundAt(west, at) * (1 - right) + groundAt(west + SPOT, at) * right;
 	return across(north) * (1 - down) + across(north + SPOT) * down;
 }

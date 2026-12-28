@@ -1,14 +1,13 @@
 // The light of lamps under roofs, bridges and behind windows, on the graphics chip, for what lies close to the middle of the
 // picture. It comes in boxes of 2 x 2 blocks and 4 of height, and only bricks of 8 x 8 x 8 boxes with any light are there.
-import { load } from './file.js';
-import { touch } from './redraw.js';
+import { Wishes } from './wishes.js';
 
 /** The world in bricks: a file has so many to each side, so many lie on top of each other, and so many files are kept to each side. */
 const WIDE = 32, HIGH = 12, KEPT = 4, FILE = 512;
 const SIZE = 8, BOXES = SIZE ** 3, BRICK = BOXES / 2, THERE = WIDE * WIDE * HIGH / 8;
 /** Bricks lie in rows of so many, so many rows in a layer. */
 const IN_ROW = 32, LAYERS = 24, ROWS = IN_ROW * LAYERS;
-const INDEX_UNIT = 8, BRICKS_UNIT = 9, TRY_AGAIN = 5000;
+const INDEX_UNIT = 8, BRICKS_UNIT = 9, AT_ONCE = 2;
 const LEVEL = 3;
 const modulo = value => (value % KEPT + KEPT) % KEPT;
 
@@ -45,18 +44,20 @@ float roomLight(vec3 place) {
 
 export class Rooms {
 	#gl;
-	#folder;
 	#versionOf;
 	#index = null;
 	#bricks = null;
 	#places = Array.from({ length: KEPT * KEPT }, () => ({ name: null, version: null, rows: [] }));
 	#free = Array.from({ length: ROWS }, (_, i) => ROWS - 1 - i);
-	#isLoading = false;
-	#isClosed = false;
+	#wishes;
 
 	constructor(gl, folder, versionOf) {
 		this.#gl = gl;
-		this.#folder = folder;
+		this.#wishes = new Wishes(folder, AT_ONCE, ({ place, corner }, bytes) => {
+			this.#bind();
+			this.#clear(place, corner);
+			this.#write(place, corner, bytes);
+		});
 		this.#versionOf = versionOf;
 	}
 
@@ -80,8 +81,8 @@ export class Rooms {
 	}
 
 	/** Binds what there is, and sends for what lies around the camera. */
-	show(at, x, z, isWanted) {
-		const gl = this.#gl;
+	show(at, camera, x, isWanted) {
+		const gl = this.#gl, { z } = camera;
 		gl.uniform1i(at.roomIndex, INDEX_UNIT);
 		gl.uniform1i(at.roomBricks, BRICKS_UNIT);
 		if (!isWanted) return;
@@ -91,14 +92,16 @@ export class Rooms {
 		for (let i = 0; i < KEPT * KEPT; i++) {
 			const column = west + i % KEPT, row = north + (i / KEPT | 0), name = `${LEVEL}/${column}_${row}`;
 			const corner = [modulo(column), modulo(row)], place = this.#places[corner[1] * KEPT + corner[0]], version = this.#versionOf(name);
-			if (place.name !== name) {
+			if (place.name !== name || version === null) {
 				this.#clear(place, corner);
 				place.name = name;
 			}
-			if (place.version !== version) wanted.push({ name, version, place, corner, far: Math.hypot((column + .5) * FILE - x, (row + .5) * FILE - z) });
+			const square = [column * FILE, row * FILE, FILE];
+			if (place.version === version || !camera.isSquareBeside(...square)) continue;
+			const far = Math.hypot((column + .5) * FILE - x, (row + .5) * FILE - z);
+			wanted.push({ name, version, place, corner, far, isAhead: !camera.seesSquare(...square) });
 		}
-		wanted.sort((a, b) => a.far - b.far);
-		if (wanted.length && !this.#isLoading) this.#load(wanted[0]);
+		this.#wishes.set(wanted.sort((a, b) => a.isAhead - b.isAhead || a.far - b.far));
 	}
 
 	#clear(place, corner) {
@@ -112,24 +115,6 @@ export class Rooms {
 		const gl = this.#gl;
 		gl.activeTexture(gl.TEXTURE0 + INDEX_UNIT);
 		gl.texSubImage3D(gl.TEXTURE_3D, 0, column * WIDE, row * WIDE, 0, WIDE, WIDE, HIGH, gl.RED_INTEGER, gl.UNSIGNED_SHORT, index);
-	}
-
-	async #load({ name, version, place, corner }) {
-		this.#isLoading = true;
-		try {
-			const bytes = version === null ? null : (await load(new URL(`${this.#folder}${name}.gz?v=${version}`, location).href)).bytes;
-			if (!this.#isClosed && place.name === name) {
-				this.#bind();
-				this.#clear(place, corner);
-				if (bytes) this.#write(place, corner, bytes);
-				place.version = version;
-			}
-		} catch (error) {
-			console.warn(error);
-			await new Promise(done => setTimeout(done, TRY_AGAIN));
-		}
-		this.#isLoading = false;
-		if (!this.#isClosed) touch();
 	}
 
 	#write(place, corner, bytes) {
@@ -162,7 +147,7 @@ export class Rooms {
 	}
 
 	close() {
-		this.#isClosed = true;
+		this.#wishes.close();
 		this.#gl.deleteTexture(this.#index);
 		this.#gl.deleteTexture(this.#bricks);
 	}

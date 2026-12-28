@@ -148,8 +148,13 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener, MapOw
         getServer().getScheduler().runTaskTimer(this, () -> {
             this.isBusy = getServer().getAverageTickTime() > BUSY;
             long now = System.nanoTime();
-            this.feeds.forEach((world, feed) ->
-                    this.clocks.computeIfAbsent(world, any -> new WorldClock()).hear(world.getTime(), now, feed));
+            this.feeds.forEach((world, feed) -> {
+                // It may have been unloaded and loaded again since, and is another object then
+                World loaded = getServer().getWorld(world.getKey());
+                if (loaded != null) {
+                    this.clocks.computeIfAbsent(world, any -> new WorldClock()).hear(loaded.getTime(), now, feed);
+                }
+            });
         }, SECOND, SECOND);
         this.defaults = BlockDefaults.ofServer();
         // Before the map, so that it knows from the beginning what modules want

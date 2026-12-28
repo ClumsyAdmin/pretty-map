@@ -45,7 +45,8 @@ public final class Visits {
         }
     }
 
-    private static boolean isOutside(@Nullable InetAddress address) {
+    /** Whether it is neither on this computer nor in its own network. */
+    static boolean isOutside(@Nullable InetAddress address) {
         if (address == null || address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress()
                 || address.isAnyLocalAddress()) {
             return false;

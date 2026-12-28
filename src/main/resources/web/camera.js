@@ -258,8 +258,17 @@ export class Camera {
 
 	/** Whether a piece is in the picture, or just outside of it. */
 	isBeside({ level, x, z }) {
-		const width = widthOf(level), { eye } = this;
-		return this.sees(this.westOf(x * width, width), -eye[1], z * width - eye[2], width, TALLEST, this.wideEdges);
+		const width = widthOf(level);
+		return this.isSquareBeside(x * width, z * width, width);
+	}
+
+	/** The same for any square of the land, by its corner in the north-west. */
+	isSquareBeside(west, north, width) {
+		return this.seesSquare(west, north, width, this.wideEdges);
+	}
+
+	seesSquare(west, north, width, edges = this.edges) {
+		return this.sees(this.westOf(west, width), -this.eye[1], north - this.eye[2], width, TALLEST, edges);
 	}
 
 	/** The place on the ground under a point of the picture. Null in the sky. */

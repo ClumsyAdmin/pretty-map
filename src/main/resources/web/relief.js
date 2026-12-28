@@ -2,7 +2,7 @@
 // heights, and what a higher sea would flood. Until it gets dark or somebody switches one on this is only the list. What paints them,
 // night-painter.js and relief-painter.js, loads with the first one that needs it.
 import { isShown, listLayers } from './layers.js';
-import { touch } from './redraw.js';
+import { touch, touchOnce } from './redraw.js';
 import { darkness, timeRow } from './time-of-day.js';
 import './view.js';
 
@@ -67,7 +67,8 @@ function wanted() {
 	return { dark: hasNights(view.about) ? darkness() : 0, isHeights: colours || lines || sea, colours, lines, sea: sea ? slider.valueAsNumber : null };
 }
 
-function show() {
+/** @param isByClock whether only time went on, so that nobody is doing anything */
+function show(isByClock) {
 	const { dark, isHeights, colours, lines, sea } = wanted();
 	level.hidden = sea === null;
 	if (isHeights) heights.load();
@@ -77,7 +78,8 @@ function show() {
 	view.relief = isDark || isHigh ? relief : null;
 	// The clock also comes here when nothing looks different
 	const now = `${isDark && dark} ${isHigh && [colours, lines, sea]}`;
-	if (now !== painted) touch();
+	view.isPainted = isDark || isHigh;
+	if (now !== painted) (isByClock === true ? touchOnce : touch)();
 	painted = now;
 }
 

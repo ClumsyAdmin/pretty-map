@@ -4,6 +4,7 @@ import com.minecraftcitiesnetwork.prettymap.city.WorldKind;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -11,6 +12,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -90,6 +92,10 @@ public final class LinkPreviews implements AutoCloseable {
         @Override
         public void run() {
             this.task.run();
+            if (this.task.state() == Future.State.FAILED && this.task.exceptionNow() instanceof BusyException) {
+                // Nothing was drawn
+                return;
+            }
             try {
                 Thread.sleep(this.rest);
             } catch (InterruptedException ex) {
@@ -106,6 +112,8 @@ public final class LinkPreviews implements AutoCloseable {
     private final long rest;
     private final Executor afterAMinute;
     private final Map<Key, Preview> kept = new LinkedHashMap<>();
+    /** Pictures that are being drawn or wait for it. Whoever asks for the same one waits for it as well. */
+    private final Map<Key, FutureTask<Preview>> open = new HashMap<>();
     private final long[] drawnAt = new long[MOST_IN_A_MINUTE];
     private int drawn;
     private final ThreadPoolExecutor painter = new ThreadPoolExecutor(1, 1, IDLE, TimeUnit.SECONDS, new ArrayBlockingQueue<>(MOST_WAITING),
@@ -149,18 +157,20 @@ public final class LinkPreviews implements AutoCloseable {
     /** The picture of a place. Whoever asks waits until it is drawn. */
     public @NotNull Preview draw(@NotNull Place place) throws IOException, BusyException {
         Key key = new Key(place.world.id, place.x, place.z, PlacePicture.Scale.of(place.blocksHigh));
-        Preview before = keptOf(key);
-        if (before != null) {
-            return before;
+        FutureTask<Preview> task;
+        synchronized (this) {
+            Preview before = this.kept.get(key);
+            if (before != null) {
+                return before;
+            }
+            task = this.open.get(key);
+            if (task == null) {
+                task = begin(key, place.world);
+            }
         }
-        if (this.isServerBusy.getAsBoolean()) {
-            throw new BusyException();
-        }
-        FutureTask<Preview> task = new FutureTask<>(() -> drawNext(key, place.world));
         try {
-            this.painter.execute(new Drawing(task, this.rest));
             return task.get();
-        } catch (RejectedExecutionException | CancellationException ex) {
+        } catch (CancellationException ex) {
             throw new BusyException();
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
@@ -173,12 +183,34 @@ public final class LinkPreviews implements AutoCloseable {
         }
     }
 
+    /** Only with the lock. */
+    private @NotNull FutureTask<Preview> begin(@NotNull Key key, @NotNull World world) throws BusyException {
+        if (this.isServerBusy.getAsBoolean()) {
+            throw new BusyException();
+        }
+        FutureTask<Preview> task = new FutureTask<>(() -> {
+            try {
+                return drawNext(key, world);
+            } finally {
+                // Kept by now, so nobody in between begins it again
+                end(key);
+            }
+        });
+        try {
+            this.painter.execute(new Drawing(task, this.rest));
+        } catch (RejectedExecutionException ex) {
+            throw new BusyException();
+        }
+        this.open.put(key, task);
+        return task;
+    }
+
+    private synchronized void end(@NotNull Key key) {
+        this.open.remove(key);
+    }
+
     /** Only on the thread of previews. */
     private @NotNull Preview drawNext(@NotNull Key key, @NotNull World world) throws IOException, BusyException {
-        Preview before = keptOf(key);
-        if (before != null) {
-            return before;
-        }
         long now = this.clock.getAsLong();
         // It may have become busy while this one waited
         if (this.isServerBusy.getAsBoolean() || now - this.drawnAt[this.drawn % MOST_IN_A_MINUTE] < MINUTE) {
@@ -191,10 +223,6 @@ public final class LinkPreviews implements AutoCloseable {
         keep(key, preview);
         this.afterAMinute.execute(() -> forget(key, preview));
         return preview;
-    }
-
-    private synchronized @Nullable Preview keptOf(@NotNull Key key) {
-        return this.kept.get(key);
     }
 
     private synchronized void keep(@NotNull Key key, @NotNull Preview preview) {

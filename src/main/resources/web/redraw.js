@@ -11,6 +11,12 @@ export function touch() {
 	wake();
 }
 
+/** The picture is a little different, and nothing else goes on: it is drawn once, and the page falls asleep again at once. */
+export function touchOnce() {
+	redraw.isNeeded = true;
+	start();
+}
+
 /** Only what moves in front of the city looks different now, and the city itself does not: see `view.moving`. */
 export function stir() {
 	redraw.isStirred = true;
@@ -20,6 +26,10 @@ export function stir() {
 /** Something may move soon, without a change of the picture yet. */
 export function wake() {
 	awakeUntil = performance.now() + AWAKE_MS;
+	start();
+}
+
+function start() {
 	if (isRunning || !onFrame) return;
 	isRunning = true;
 	requestAnimationFrame(loop);

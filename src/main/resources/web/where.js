@@ -19,7 +19,8 @@ const shown = () => (mouse && placeAt(...mouse) || [view.cam.x, view.cam.z]).map
 /** How high the ground is. Null as long as that is not known: it is on its way then, and brings a new picture. */
 function heightOf(x, z) {
 	let height = null;
-	const isKnown = ground && view.whenHeights(ground.blocksBeside(x, z), heights => {
+	// From so far away that the world is a ball each move of the mouse is another place, and its height would send for a file
+	const isKnown = ground && !view.cam.ball && view.whenHeights(ground.blocksBeside(x, z), heights => {
 		height = Math.round(ground.steepLandOf(heights)(x, z));
 	});
 	return isKnown && height > BOTTOM ? height : null;
@@ -91,5 +92,5 @@ knowLand().then(part => {
 	later();
 });
 // What measures loads with the first click, and takes the button over
-ruler.onclick = () => import('./measure.js').then(({ start }) => start());
+ruler.onclick = () => import('./measure.js').then(({ start }) => start()).catch(error => console.warn(error));
 ruler.hidden = false;

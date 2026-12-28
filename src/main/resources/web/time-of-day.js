@@ -1,11 +1,13 @@
 // How light the map is: day, night, or as light as it is in the world now. The server says what time it is there once, and
-// again when that jumps. In between a clock runs here, and the picture changes only while it gets dark or light. The strip with
+// again when that jumps, and how fast it goes. In between a clock runs here, and the picture changes only while it gets dark or light. The strip with
 // the coordinates also shows the time.
 import { forGood } from './keep.js';
 import { parts } from './parts.js';
 
 const KEY = 'time-of-day', KINDS = { day: 'Day', night: 'Night', world: 'World time' };
 const TICK_MS = 50, DAY = 24_000;
+/** However fast or slow time goes, the page looks at its clock no more and no less often than this. Browsers know no longer waits than weeks. */
+const SHORTEST = 1000, LONGEST = 3_600_000;
 /** From when until when it gets dark, and light again, in ticks as in the game. */
 const DUSK = [12_040, 13_670], DAWN = [22_330, 23_960];
 /** So many pictures until it is dark. Nobody sees the difference between two. */
@@ -35,7 +37,12 @@ let chosen = forGood.get(KEY), told = null, timer, clockTimer, onChange = () => 
 if (!(chosen in KINDS)) chosen = null;
 
 const kindNow = () => chosen ?? view.about.timeOfDay ?? 'day';
-const timeNow = () => (told.time + (told.runs ? (Date.now() - told.at) / TICK_MS : 0)) % DAY;
+/** One of the two clocks stops while a computer sleeps, and the other one goes back when somebody sets it. */
+const sinceTold = () => Math.max(performance.now() - told.at, Date.now() - told.date);
+const timeNow = () => (told.time + sinceTold() / TICK_MS * told.speed) % DAY;
+/** Calls something after so many ticks, unless time stands still or nobody sees the page. */
+const after = (ticks, call) => (told.speed > 0 && !document.hidden
+	? setTimeout(call, Math.min(LONGEST, Math.max(SHORTEST, Math.ceil(ticks / told.speed) * TICK_MS))) : undefined);
 const passed = (time, [from, to]) => Math.min(1, Math.max(0, (time - from) / (to - from)));
 
 /** From 0 for day to 1 for night. */
@@ -55,12 +62,12 @@ function ticksLeft(time) {
 	return time < from ? from - time : (to - from) / STEPS;
 }
 
-function renew() {
+function renew(isByClock) {
 	clearTimeout(timer);
 	const kind = kindNow();
 	for (const [each, button] of buttons) button.setAttribute('aria-pressed', each === kind);
-	if (kind === 'world' && told?.runs) timer = setTimeout(renew, Math.ceil(ticksLeft(timeNow())) * TICK_MS);
-	onChange();
+	if (kind === 'world' && told) timer = after(ticksLeft(timeNow()), () => renew(true));
+	onChange(isByClock);
 }
 
 /** Only its text changes, so the picture is not drawn for it. */
@@ -70,15 +77,18 @@ function showClock() {
 	if (clock.hidden) return;
 	const time = timeNow(), step = Math.floor(time / SHOWN + 1e-6), minutes = step * MINUTES + MORNING * 60;
 	clock.textContent = [minutes / 60 % 24, minutes % 60].map(part => String(Math.floor(part)).padStart(2, '0')).join(':');
-	if (told.runs) clockTimer = setTimeout(showClock, Math.ceil((step + 1) * SHOWN - time) * TICK_MS);
+	clockTimer = after((step + 1) * SHOWN - time, showClock);
 }
 
-/** What stands in the list of layers. `change` is called whenever it may be darker or lighter than before. */
+/**
+ * What stands in the list of layers. `change` is called whenever it may be darker or lighter than before,
+ * with true when only the clock went on.
+ */
 export function timeRow(change) {
 	onChange = change;
 	parts.on(':time', {
-		hear(news) {
-			told = { ...news, at: Date.now() };
+		hear(news, late) {
+			told = { ...news, at: performance.now() - late, date: Date.now() - late };
 			showClock();
 			renew();
 		},
@@ -87,6 +97,11 @@ export function timeRow(change) {
 			clearTimeout(timer);
 			showClock();
 		},
+	});
+	document.addEventListener('visibilitychange', () => {
+		if (document.hidden) return;
+		showClock();
+		renew(true);
 	});
 	renew();
 	return row;

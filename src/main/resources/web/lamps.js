@@ -3,6 +3,7 @@
 import { load } from './file.js';
 import { touch } from './redraw.js';
 import { Rooms } from './rooms.js';
+import { Wishes } from './wishes.js';
 
 /** Cells along each side of a file, files along each side of what is kept of a level, and how many blocks a cell of the first has. */
 const WIDE = 256, KEPT = 8, BLOCKS = 2;
@@ -26,8 +27,7 @@ export class Lamps {
 	rooms;
 	/** What lies in each place of the texture: { name, version }. */
 	#places = Array.from({ length: LEVELS * KEPT * KEPT }, () => ({ name: null, version: null }));
-	#wanted = [];
-	#coming = 0;
+	#wishes;
 	#timer;
 	#isClosed = false;
 	/** The first cells from the west and north that are kept of each level, as pairs. */
@@ -42,6 +42,10 @@ export class Lamps {
 		this.#bind();
 		gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R16UI, KEPT_CELLS, KEPT_CELLS, LEVELS);
 		for (const kind of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, kind, gl.NEAREST);
+		this.#wishes = new Wishes(this.#folder, AT_ONCE, ({ at }, bytes) => {
+			this.#bind();
+			this.#write(at, unpack(bytes));
+		});
 		this.rooms = new Rooms(gl, this.#folder, name => this.#versions.get(name) ?? null);
 		this.#look();
 	}
@@ -73,9 +77,9 @@ export class Lamps {
 	}
 
 	/** Keeps what lies around the camera, and binds the texture. Returns the number of its unit. */
-	keepAround(x, z, blocksPerPixel) {
+	keepAround(camera, x) {
+		const { z, blocksPerPixel } = camera, wanted = [];
 		this.#bind();
-		this.#wanted = [];
 		this.finest = blocksPerPixel < FINEST_UNTIL ? 0 : 1;
 		for (let level = this.finest; level < LEVELS; level++) {
 			const width = WIDE * cellOf(level), west = Math.round(x / width) - KEPT / 2, north = Math.round(z / width) - KEPT / 2;
@@ -88,43 +92,15 @@ export class Lamps {
 					if (place.version !== null) this.#write(at, dark);
 					Object.assign(place, { name, version: null });
 				}
-				if (place.version !== version) {
-					this.#wanted.push({ name, version, place, at, far: Math.hypot((column + .5) * width - x, (row + .5) * width - z) / width });
-				}
+				if (place.version === version) continue;
+				const square = [column * width, row * width, width];
+				if (!camera.isSquareBeside(...square)) continue;
+				const far = Math.hypot((column + .5) * width - x, (row + .5) * width - z) / width;
+				wanted.push({ name, version, place, at, far, isAhead: !camera.seesSquare(...square) });
 			}
 		}
-		this.#wanted.sort((a, b) => a.far - b.far);
-		this.#loadNext();
+		this.#wishes.set(wanted.sort((a, b) => a.isAhead - b.isAhead || a.far - b.far));
 		return UNIT;
-	}
-
-	#loadNext() {
-		while (this.#coming < AT_ONCE && this.#wanted.length) {
-			const next = this.#wanted.shift();
-			if (next.place.isComing) continue;
-			next.place.isComing = true;
-			this.#coming++;
-			this.#load(next);
-		}
-	}
-
-	async #load({ name, version, place, at }) {
-		try {
-			const { bytes } = await load(new URL(`${this.#folder}${name}.gz?v=${version}`, location).href);
-			// The camera may be elsewhere by now
-			if (!this.#isClosed && place.name === name) {
-				this.#bind();
-				this.#write(at, unpack(bytes));
-				place.version = version;
-			}
-		} catch (error) {
-			console.warn(error);
-			await new Promise(done => setTimeout(done, TRY_AGAIN));
-		}
-		place.isComing = false;
-		this.#coming--;
-		// The next picture shows it, and sends for whatever is still missing
-		if (!this.#isClosed) touch();
 	}
 
 	#write([column, row, level], cells) {
@@ -135,6 +111,7 @@ export class Lamps {
 	close() {
 		this.#isClosed = true;
 		clearTimeout(this.#timer);
+		this.#wishes.close();
 		this.#gl.deleteTexture(this.#texture);
 		this.rooms.close();
 	}

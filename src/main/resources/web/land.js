@@ -10,22 +10,32 @@ const LOOKS = 200, CLOSER = 10;
 
 /** A hand that moved further, or stayed longer, did not click. In pixels and milliseconds. */
 const STILL = 6, BRIEF = 500;
+const TRY_AGAIN = 5000;
 
 let ground = null, loading = null;
 
 /** Loads what knows the land itself. Without it hills count as lower than they are, as GROUND lies deep inside them. */
-export const knowLand = () => loading ??= import('./marker-ground.js').then(part => {
-	ground = part;
-	return part;
-});
+export const knowLand = () => loading ??= bringLand();
 
-/** Tells how high the land is at any place, as far as heights are here. */
+async function bringLand() {
+	for (;;) {
+		try {
+			ground = await import('./marker-ground.js');
+			return ground;
+		} catch (error) {
+			console.warn(error);
+			await new Promise(done => setTimeout(done, TRY_AGAIN));
+		}
+	}
+}
+
+/** Tells whether a place with this height is inside the land, as far as heights are here. */
 function landNow() {
-	if (!ground) return (x, z) => view.heightAt(x, z, GROUND);
+	if (!ground) return (x, height, z) => height < view.heightAt(x, z, GROUND);
 	const { kind, sea } = view.about;
 	let land;
 	view.whenHeights([], heights => {
-		land = ground.smoothLandOf(heights, kind === 'floating' ? BOTTOM : sea);
+		land = ground.insideLandOf(heights, kind === 'floating' ? BOTTOM : sea);
 	});
 	return land;
 }
@@ -37,12 +47,13 @@ export function placeAt(clientX, clientY) {
 	const onMap = ([x, z]) => [view.cam.nearest(x, view.about.middle[0]), z];
 	// From so far away that the world is a ball hills do not matter
 	if (!ground || view.cam.ball) return ground && onMap(ground);
-	const heightAt = landNow(), eye = view.eye(), to = [ground[0], view.cam.y - BOTTOM, ground[1]];
+	const isInLand = landNow(), eye = view.eye(), to = [ground[0], view.cam.y - BOTTOM, ground[1]];
 	const at = share => eye.map((from, i) => from + (to[i] - from) * share);
 	const shareAt = height => (height - BOTTOM - eye[1]) / (to[1] - eye[1]);
 	const isInside = share => {
 		const [x, y, z] = at(share);
-		return y + BOTTOM < heightAt(...onMap([x, z]));
+		const [east, south] = onMap([x, z]);
+		return isInLand(east, y + BOTTOM, south);
 	};
 	let above = Math.max(0, shareAt(HIGHEST)), step = (shareAt(BOTTOM) - above) / LOOKS;
 	for (let i = 0; i < LOOKS; i++, above += step) {

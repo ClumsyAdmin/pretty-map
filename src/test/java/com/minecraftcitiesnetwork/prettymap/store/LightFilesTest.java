@@ -123,4 +123,55 @@ class LightFilesTest {
     void beforeAnythingIsFoundTheListIsEmpty() throws IOException {
         Assertions.assertTrue(list().isEmpty());
     }
+
+    @Test
+    void whatCouldNotBeWrittenIsWrittenTheNextTime() throws IOException {
+        LightFiles files = new LightFiles(this.map);
+        Path inTheWay = this.map.resolve("light/1/0_0.gz/x");
+        Files.createDirectories(inTheWay);
+        Assertions.assertThrows(IOException.class, () -> files.put(0, 0, one()));
+        Files.delete(inTheWay);
+        Files.delete(inTheWay.getParent());
+        files.put(0, 0, one());
+        files.saveList();
+        Assertions.assertEquals(Set.of("0/0_0.gz", "1/0_0.gz", "2/0_0.gz"), list().keySet());
+    }
+
+    @Test
+    void aDamagedListIsMadeAnew() throws IOException {
+        LightFiles files = new LightFiles(this.map);
+        files.put(0, 0, one());
+        files.saveNote(0, 0, new int[] {1, 2});
+        files.saveList();
+        Files.write(this.map.resolve("light/list.gz"), new byte[0]);
+        LightFiles again = new LightFiles(this.map);
+        Assertions.assertNull(again.note(0, 0), "so that every region is read again");
+        again.saveList();
+        Assertions.assertTrue(list().isEmpty());
+    }
+
+    @Test
+    void aDamagedRoughFileIsPutTogetherAgain() throws IOException {
+        LightFiles files = new LightFiles(this.map);
+        files.put(0, 0, one());
+        files.put(1, 0, one());
+        Files.write(this.map.resolve("light/1/0_0.gz"), new byte[0]);
+        char[] cells = one();
+        cells[0] = 0x12;
+        files.put(1, 0, cells);
+        Files.copy(this.map.resolve("light/1/0_0.gz"), this.map.resolve("light/0/0_0.gz"), StandardCopyOption.REPLACE_EXISTING);
+        char[] rough = files.cells(0, 0);
+        Assertions.assertTrue(rough[0] != 0 && rough[64] != 0);
+    }
+
+    @Test
+    void theSameListIsNotWrittenAgain() throws IOException {
+        LightFiles files = new LightFiles(this.map);
+        files.put(0, 0, one());
+        files.saveList();
+        Files.delete(this.map.resolve("light/list.gz"));
+        files.put(0, 0, one());
+        files.saveList();
+        Assertions.assertTrue(Files.notExists(this.map.resolve("light/list.gz")));
+    }
 }

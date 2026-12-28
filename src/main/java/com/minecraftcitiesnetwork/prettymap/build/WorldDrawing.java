@@ -196,6 +196,9 @@ final class WorldDrawing {
         this.views.clear();
         this.ledger.drawn().clear();
         this.isUnsaved = true;
+        if (this.light != null) {
+            this.light.redraw();
+        }
     }
 
     /**

@@ -356,7 +356,12 @@ public final class MapServer implements AutoCloseable {
         }
         byte[] content = reply.content();
         if (reply.isPacked()) {
-            content = packedOrNot(exchange, content);
+            exchange.set(HttpHeader.VARY, "Accept-Encoding");
+            if (takesPacked(exchange)) {
+                exchange.set(HttpHeader.CONTENT_ENCODING, "gzip");
+            } else {
+                content = reply.unpacked();
+            }
         }
         send(exchange, content, "json", reply.status() == HttpStatus.OK_200 ? SECOND : NEVER);
     }
@@ -364,12 +369,16 @@ public final class MapServer implements AutoCloseable {
     /** As it is for those who take it packed. */
     private static byte @NotNull [] packedOrNot(@NotNull Exchange exchange, byte @NotNull [] packed) throws IOException {
         exchange.set(HttpHeader.VARY, "Accept-Encoding");
-        String accepted = exchange.asked(HttpHeader.ACCEPT_ENCODING);
-        if (accepted == null || !accepted.contains("gzip")) {
+        if (!takesPacked(exchange)) {
             return Pack.unzip(packed);
         }
         exchange.set(HttpHeader.CONTENT_ENCODING, "gzip");
         return packed;
+    }
+
+    private static boolean takesPacked(@NotNull Exchange exchange) {
+        String accepted = exchange.asked(HttpHeader.ACCEPT_ENCODING);
+        return accepted != null && accepted.contains("gzip");
     }
 
     private static void sendPicture(@NotNull Exchange exchange, byte @Nullable [] picture) {

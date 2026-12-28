@@ -353,6 +353,8 @@ window.view = {
 	load: () => pieces.measured,
 	get matrix() { return camera.matrix; },
 	set sharp(value) { sharpness.fix(value); },
+	/** Whether anything is painted over the finished city. */
+	set isPainted(value) { sharpness.paintOver(value); },
 };
 // The first picture comes before the shapes. A map without any pieces must not wait for ever
 Promise.race([pieces.hasBegun, new Promise(done => setTimeout(done, 1000))]).then(() => {

@@ -57,16 +57,23 @@ function renew() {
 	// A line that crosses itself goes around some parts the other way, so there is no one area
 	if (isClosed) other.textContent = isCrossed(points) ? NONE : inBlocks(areaOf(points));
 	const drawn = places ?? corners;
-	view.whenHeights(blocksOf(drawn), known => {
+	const showWith = isExact => known => {
 		if (me !== last) return;
 		const groundAt = smoothLandOf(known, view.about.sea), heights = drawn.map(([x, z]) => groundAt(x, z));
 		picture.take(drawn.map(([x, z], i) => [x, heights[i], z]), points.map(([x, z]) => [x, groundAt(x, z), z]), isClosed);
 		picture.draw();
-		const difference = points.length ? Math.round(heights.at(-1) - heights[0]) : 0;
+		if (!isExact) {
+			if (!isClosed) other.textContent = NONE;
+			slope.textContent = NONE;
+			return showChart([], heights);
+		}
+		const difference = points.length ? Math.round(heights.at(-1) - heights[0]) + 0 : 0;
 		if (!isClosed) other.textContent = `${difference > 0 ? '+' : ''}${inBlocks(difference)}`.replace('-', '\u2212');
 		slope.textContent = places ? `${points.length ? Math.round(steepestOf(places, heights) * 100) : 0}%` : NONE;
 		showChart(places && points.length > 1 ? places : [], heights);
-	});
+	};
+	// The line is there at once, and what it tells of heights once those are here
+	if (!view.whenHeights(blocksOf(drawn), showWith(true))) view.whenHeights([], showWith(false));
 }
 
 /** Draws how high the ground is along the line, from its start on the left to its end. */

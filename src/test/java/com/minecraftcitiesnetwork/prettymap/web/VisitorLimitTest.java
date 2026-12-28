@@ -49,6 +49,7 @@ class VisitorLimitTest {
         Assertions.assertTrue(ask("127.0.0.1", "198.51.100.1:5000") > 0);
         use(VisitorLimit.ALLOWED, "10.0.0.4", "198.51.100.2");
         use(VisitorLimit.ALLOWED, "fd00::4", "198.51.100.3");
+        use(VisitorLimit.ALLOWED, "100.101.102.103", "198.51.100.4");
     }
 
     @Test

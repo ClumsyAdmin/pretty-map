@@ -2,7 +2,7 @@
 import { forGood } from './keep.js';
 import { touch } from './redraw.js';
 
-const KEY = 'sharpness';
+const KEY = 'sharpness', KEY_PAINTED = 'sharpness-painted';
 /**
  * From the best to the least. `blocks` is how far real blocks reach, in pieces. `cells` is how far everything coarser
  * reaches, in widths of its own pieces. `density` is how many pixels the picture has per point of the page: fewer help
@@ -45,6 +45,9 @@ export class Sharpness {
 	/** The step at the last rest, and the one that was remembered then. */
 	#rested;
 	#fixed = null;
+	#isPainted = false;
+	/** The step and the best one of the picture without what is painted over it, or with it: of whichever is not on show. */
+	#other = null;
 	framesPerSecond = 0;
 
 	constructor() {
@@ -62,6 +65,20 @@ export class Sharpness {
 	/** What to draw now: { blocks, cells, density }. */
 	get detail() {
 		return this.#fixed ?? this.#steps[this.#at];
+	}
+
+	/** The night and heights take time as well, and come and go. They must not cost any detail of the picture without them. */
+	paintOver(isPainted) {
+		if (isPainted === this.#isPainted) return;
+		const now = [this.#at, this.#best], kept = forGood.get(KEY_PAINTED);
+		// What is painted over begins with what was enough the last time, or with as much detail as without it
+		this.#other ??= kept === null ? now : [Math.min(this.#steps.length - 1, +kept), Math.max(0, kept - 1)];
+		[this.#at, this.#best] = this.#other;
+		this.#other = now;
+		this.#isPainted = isPainted;
+		this.#rested = [this.#at, this.#best];
+		this.#slow = this.#quick = 0;
+		this.pause();
 	}
 
 	/** For measuring. */
@@ -129,7 +146,7 @@ export class Sharpness {
 	}
 
 	#remember() {
-		forGood.set(KEY, this.#at);
+		forGood.set(this.#isPainted ? KEY_PAINTED : KEY, this.#at);
 	}
 }
 

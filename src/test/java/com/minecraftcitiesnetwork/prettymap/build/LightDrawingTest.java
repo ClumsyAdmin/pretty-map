@@ -121,4 +121,31 @@ class LightDrawingTest {
         Assertions.assertEquals(9, light(NEAR, 3, 0));
         Assertions.assertEquals(0, light(NEAR, 4, 0));
     }
+
+    @Test
+    void damagedFilesAreMadeAnew() throws IOException {
+        save(1, 9);
+        finish(open());
+        for (String name : List.of("0/-1_-1.gz", "3/-1_-1.gz", "list.gz")) {
+            Path file = this.folder.resolve("light").resolve(name);
+            if (Files.exists(file)) {
+                Files.write(file, new byte[0]);
+            }
+            save(2 + this.touches, 7);
+            finish(open());
+            Assertions.assertEquals(7, light(NEAR, 0, 0), name);
+            Assertions.assertEquals(7, light(FAR, 0, 0), name);
+        }
+    }
+
+    @Test
+    void aNewLookOfThingsFindsLampsAnew() throws IOException {
+        save(1, 9);
+        LightDrawing light = open();
+        finish(light);
+        save(1, 4);
+        light.redraw();
+        finish(light);
+        Assertions.assertEquals(4, light(NEAR, 0, 0));
+    }
 }

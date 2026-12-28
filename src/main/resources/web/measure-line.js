@@ -23,15 +23,18 @@ export function areaOf(points) {
 	return Math.abs(twice) / 2;
 }
 
-/** Whether two sides of a closed line cross. */
-export function isCrossed(points) {
+/** Whether two sides of a closed line cross or touch. */
+export function isCrossed(all) {
+	const points = all.filter((point, i) => away(point, all[(i + 1) % all.length]) > 0);
 	const side = ([ax, az], [bx, bz], [x, z]) => Math.sign((bx - ax) * (z - az) - (bz - az) * (x - ax));
+	const lies = (a, b, at) => side(a, b, at) === 0 && at.every((v, i) => v >= Math.min(a[i], b[i]) && v <= Math.max(a[i], b[i]));
 	return points.some((a, i) => {
 		const b = points[(i + 1) % points.length];
 		// Sides beside each other share a corner
 		return points.slice(i + 2, i ? undefined : -1).some((c, k) => {
 			const d = points[(i + k + 3) % points.length];
-			return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+			return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0
+				|| lies(a, b, c) || lies(a, b, d) || lies(c, d, a) || lies(c, d, b);
 		});
 	});
 }
