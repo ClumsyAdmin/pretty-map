@@ -23,6 +23,9 @@ A fast 3D web map of your Minecraft world, for Paper
 - **Easy on your server:** drawing takes half a processor core unless you allow more, and stops while the server is busy.
 - **One jar:** no database and no other program.
 - **Players, search and markers:** follow a player, find a place, or put your own things on the map.
+- **Day and night:** at night the city's own lamps light it, and the map can follow the time in the world.
+- **Tools:** measure lines and areas, show contour lines and height colours, or raise the sea.
+- **Links with a picture:** Discord and other chats show the place that a link leads to.
 
 ## Install
 
@@ -85,7 +88,7 @@ Small jars for `plugins/PrettyMap/modules/`. Take only those you want. [What eac
 
 ## More
 
-- [Using the map](docs/using.md): how it opens, several worlds, search, players, commands and permissions
+- [Using the map](docs/using.md): how it opens, links to a place, several worlds, search, measuring, night, players, commands and permissions
 - [Markers](docs/markers.md): your own points, lines and areas, from a file or a plugin
 - [API](docs/api.md): heights for plugins, and worlds, heights, markers and players for websites
 - [Https and reverse proxies](docs/https.md)
