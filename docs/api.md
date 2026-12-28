@@ -86,12 +86,12 @@ They are what the map shows from afar:
 
 ```json
 {"world":"overworld","layers":[
-  {"id":"file:shops","name":"Shops","order":1,"shown":true,"count":1,"markers":[
+  {"id":":shops","name":"Shops","order":1,"shown":true,"count":1,"markers":[
     {"id":"bakery","point":[120,66,-40],"label":"Bakery","colour":14037612}]},
   {"id":"realty:plots","name":"Plots","order":2,"shown":false,"count":900}]}
 ```
 
-`shown` says whether people see the layer at first. A layer that they do not see at first and that has more than 100 markers comes without `markers`. Ask for it alone, with its `id`: `/api/v1/markers?layer=realty:plots`. [The files of a map](map-format.md#markers) explains what a marker can have.
+The `id` of a layer begins with the plugin that made it, and with nothing for those of `markers.yml`. `shown` says whether people see the layer at first. A layer that they do not see at first and that has more than 100 markers comes without `markers`. Ask for it alone, with its `id`: `/api/v1/markers?layer=realty:plots`. [The files of a map](map-format.md#markers) explains what a marker can have.
 
 ### Players
 
