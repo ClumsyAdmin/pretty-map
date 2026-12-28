@@ -1,6 +1,5 @@
 package com.minecraftcitiesnetwork.prettymap.shape;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.minecraftcitiesnetwork.prettymap.city.Looks;
 import java.util.ArrayList;
@@ -21,10 +20,8 @@ public final class BlockShapes implements Looks {
     private static final Pattern UNSEEN = Pattern.compile("(cave_|void_)?air|light|barrier|structure_void|moving_piston");
     private static final Pattern WET = Pattern.compile("kelp|kelp_plant|seagrass|tall_seagrass");
     private static final Pattern MERGES = Pattern.compile("glass|leaves|ice$|slime|honey|copper_grate");
-    private static final Pattern BOXED = Pattern.compile("chest|shulker|decorated_pot");
-    private static final Pattern HEAD = Pattern.compile("head|skull");
     private static final Pattern THIN = Pattern.compile(
-            "rail|torch|grass|flower|petals|button|pressure_plate|carpet|lantern|chain|rod");
+            "rail|torch|grass|flower|petals|button|pressure_plate|carpet|lantern|chain|rod|banner|conduit|redstone_wire");
     /** So thin that it only paints what it lies on. */
     private static final Pattern FLAT = Pattern.compile("(minecraft:)?(snow(\\[layers=[12]])?|\\w+_carpet(\\[.*)?)");
     private static final int DEEP_WATER = 37 << 16 | 104 << 8 | 114;
@@ -163,14 +160,13 @@ public final class BlockShapes implements Looks {
         JsonObject file = BlockStates.choose(this.assets.blockStates(name), properties);
         if (file != null) {
             for (JsonObject variant : BlockStates.variants(file, properties)) {
-                faces.addAll(this.reader.faces(name, variant));
-            }
-            if (faces.isEmpty()) {
-                faces.addAll(standIn(name, plain, file));
+                faces.addAll(this.reader.faces(layer -> Tints.of(plain, layer, properties), variant));
             }
         }
         boolean merges = MERGES.matcher(plain).find() && !plain.contains("pane");
-        Entry dry = entry(faces, merges, false);
+        List<Face> drawn = DrawnBlocks.faces(plain, properties, this.table);
+        faces.addAll(drawn);
+        Entry dry = drawn.isEmpty() ? entry(faces, merges, false) : withDrawn(faces, plain);
         boolean standsInWater = WET.matcher(plain).matches() || "true".equals(properties.get("waterlogged"));
         return standsInWater && !dry.solid ? inWater(dry) : dry;
     }
@@ -192,24 +188,28 @@ public final class BlockShapes implements Looks {
         return entry(faces, false, true);
     }
 
-    /** Chests, heads and the like are drawn by the game itself and have no model: a box has to do. */
-    private @NotNull List<Face> standIn(@NotNull String name, @NotNull String plain, @NotNull JsonObject file) {
-        JsonObject variants = file.getAsJsonObject("variants");
-        if (variants == null || variants.isEmpty()) {
-            return List.of();
+    /**
+     * Models that the game draws by code have many small boxes, so each face counts as much as it is large. What is thin
+     * has no colour from afar, as hardly any of it is seen from above.
+     */
+    private @NotNull Entry withDrawn(@NotNull List<Face> faces, @NotNull String plain) {
+        Entry entry = entry(faces, false, false);
+        double[] sum = new double[3];
+        double area = 0;
+        for (Face face : faces) {
+            if (face.side() == 3) {
+                double own = this.table.area(face);
+                area += own;
+                for (int i = 0; i < 3; i++) {
+                    sum[i] += own * this.table.picture(face.texture()).mean()[i];
+                }
+            }
         }
-        JsonElement first = variants.entrySet().iterator().next().getValue();
-        String texture = this.reader.particle(BlockStates.first(first).get("model").getAsString());
-        if (texture == null) {
-            return List.of();
-        }
-        if (BOXED.matcher(plain).find()) {
-            boolean whole = plain.contains("shulker");
-            return this.reader.box(name, texture, whole ? new double[3] : new double[] {1, 0, 1},
-                    whole ? new double[] {16, 16, 16} : new double[] {15, 14, 15}, 0);
-        }
-        return HEAD.matcher(plain).find()
-                ? this.reader.box(name, texture, new double[] {4, 0, 4}, new double[] {12, 8, 12}, 0) : List.of();
+        int colour = area == 0 || THIN.matcher(plain).find() ? 0
+                : (int) (sum[0] / area) << 16 | (int) (sum[1] / area) << 8 | (int) (sum[2] / area);
+        // Lid and box of a shulker close their place only together
+        return new Entry(entry.faces, entry.solid || plain.endsWith("shulker_box"), false, false, false, entry.own, colour,
+                entry.hasTop);
     }
 
     private @NotNull Entry entry(@NotNull List<Face> faces, boolean merges, boolean fluid) {

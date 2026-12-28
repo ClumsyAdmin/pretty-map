@@ -56,6 +56,39 @@ final class Geometry {
         };
     }
 
+    static double distance(double @NotNull [] a, double @NotNull [] b) {
+        double sum = 0;
+        for (int i = 0; i < a.length; i++) {
+            sum += (a[i] - b[i]) * (a[i] - b[i]);
+        }
+        return Math.sqrt(sum);
+    }
+
+    /**
+     * Cuts a face in two, with corners in the order above. Works for places on a texture as well.
+     *
+     * @param along whether to go from left to right, and not from the bottom up
+     * @param at    how far, from 0 to 1
+     */
+    static double @NotNull [][][] halves(double @NotNull [] @NotNull [] face, boolean along, double at) {
+        if (along) {
+            double[] low = between(face[1], face[2], at);
+            double[] high = between(face[0], face[3], at);
+            return new double[][][] {{face[0], face[1], low, high}, {high, low, face[2], face[3]}};
+        }
+        double[] left = between(face[1], face[0], at);
+        double[] right = between(face[2], face[3], at);
+        return new double[][][] {{left, face[1], face[2], right}, {face[0], left, right, face[3]}};
+    }
+
+    private static double @NotNull [] between(double @NotNull [] from, double @NotNull [] to, double at) {
+        double[] out = new double[from.length];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = from[i] + (to[i] - from[i]) * at;
+        }
+        return out;
+    }
+
     static void rotate(double @NotNull [] @NotNull [] corners, int axis, double degrees, double @NotNull [] origin) {
         double cos = Math.cos(degrees * Math.PI / 180);
         double sin = Math.sin(degrees * Math.PI / 180);

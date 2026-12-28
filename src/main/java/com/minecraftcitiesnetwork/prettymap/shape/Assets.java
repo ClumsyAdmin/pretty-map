@@ -108,11 +108,6 @@ public final class Assets implements AutoCloseable {
         return null;
     }
 
-    @Nullable Texture texture(@NotNull String id) {
-        Picture picture = picture(id);
-        return picture == null ? null : Texture.of(picture);
-    }
-
     /** A texture in its own size. */
     @Nullable Picture picture(@NotNull String id) {
         Picture file = file("textures", id);
