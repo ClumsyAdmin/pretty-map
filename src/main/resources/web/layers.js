@@ -25,7 +25,7 @@ export function toggle(layer) {
 
 /**
  * Lists the layers of a part of the page, in their order. `onSwitch` is called after a click on any of them. The element
- * `beside` of a layer stands at the free end of its row.
+ * `beside` of a layer stands at the free end of its row. One with a `row` is not switched here: that element stands in the list.
  */
 export function listLayers(group, layers, onSwitch) {
 	groups.set(group, [...layers].map(layer => ({ layer, onSwitch })));
@@ -33,6 +33,7 @@ export function listLayers(group, layers, onSwitch) {
 		.sort(({ layer: a }, { layer: b }) => a.order - b.order || a.name.localeCompare(b.name));
 	const buttons = new Map([...list.children].map(button => [button.dataset.id, button]));
 	const wanted = sorted.map(({ layer, onSwitch }) => {
+		if (layer.row) return layer.row;
 		// The same button stays, or the keyboard would lose its place in the list with every change
 		const button = buttons.get(layer.id) ?? document.createElement('button');
 		button.type = 'button';

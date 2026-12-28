@@ -304,6 +304,7 @@ public final class PrettyMap implements AutoCloseable {
         PrettyMapSettings now = this.settings.get();
         json.addProperty("title", now.title());
         json.addProperty("onlyFlat", now.onlyFlat());
+        json.addProperty("timeOfDay", now.timeOfDay());
         json.addProperty("iconNames", now.iconNames());
         json.addProperty("iconNamesSide", now.iconNamesSide());
         json.addProperty("copyCoordinatesAs", now.copyCoordinatesAs());

@@ -20,6 +20,7 @@ uniform float around;               // so many blocks lead once around a planet,
 uniform float finest;               // the first level there is
 uniform highp sampler2D behind;      // the depths without glass
 uniform bool hasRooms, isGlow;
+uniform float dark;                 // from 0 for day to 1 for night
 ${ROOMS}
 out vec4 result;
 
@@ -52,7 +53,7 @@ void main() {
 	vec3 here = vec3(onMap.x, height, onMap.y), side = cross(dFdx(here), dFdy(here));
 	if (isSky) {
 		if (isGlow) discard;
-		result = vec4(SKY, 1);
+		result = vec4(mix(vec3(1), SKY, dark), 1);
 		return;
 	}
 	if (around > 0.) onMap.x -= round(onMap.x / around) * around;
@@ -70,7 +71,7 @@ void main() {
 			roomLight(vec3(whole.x, height, whole.y) - way * 4.));
 	}
 	if (isGlow) {
-		result = vec4(vec3(1., .72, .34) * pow(inside / 15., 1.3) * .5, 1);
+		result = vec4(vec3(1., .72, .34) * pow(inside / 15., 1.3) * .5 * dark, 1);
 		return;
 	}
 	onMap += way.xz * 1.5;
@@ -80,7 +81,8 @@ void main() {
 	if (fract(rough) > 0. && level < ${LEVELS - 1} && !isOpenSea(depth, place)) light = mix(light, lightOf(level + 1, onMap + world, height), fract(rough));
 	light = max(light, max(under, inside));
 	float fog = clamp((length(ray) * far - fogFrom) / fogFrom, 0., 1.);
-	result = vec4(min(vec3(1), mix(NIGHT, SKY, fog) + LAMP * pow(light / 15., 1.1) * (1. - .85 * fog)), 1);
+	vec3 night = min(vec3(1), mix(NIGHT, SKY, fog) + LAMP * pow(light / 15., 1.1) * (1. - .85 * fog));
+	result = vec4(mix(vec3(1), night, dark), 1);
 }`,
 };
 
@@ -102,7 +104,7 @@ class NightPainter {
 		this.#program = program;
 	}
 
-	draw(camera, about, depths) {
+	draw(camera, about, depths, dark) {
 		const gl = this.#gl, { program, at } = this.#program, around = wayAround(about), [middleX, middleZ] = about.middle;
 		if (this.#folder !== about.folder) this.rest();
 		this.#folder = about.folder;
@@ -116,6 +118,7 @@ class NightPainter {
 		gl.uniform1f(at.around, around);
 		gl.uniform1f(at.finest, this.#lamps.finest);
 		const { rooms } = this.#lamps, hasRooms = camera.blocksPerPixel < ROOMS_UNTIL && Boolean(depths.behind);
+		gl.uniform1f(at.dark, dark);
 		gl.uniform1i(at.hasRooms, hasRooms);
 		gl.uniform1i(at.isGlow, false);
 		// Samplers of two kinds may never share a unit, also when nobody asks them

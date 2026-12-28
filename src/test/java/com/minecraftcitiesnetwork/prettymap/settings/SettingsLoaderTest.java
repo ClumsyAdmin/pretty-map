@@ -183,5 +183,10 @@ class SettingsLoaderTest {
                 .replace("only-flat: false", "only-flat: true"));
         Assertions.assertEquals("https://map.example.com", loader.load().with(choices).link());
         Assertions.assertTrue(loader.load().with(choices).onlyFlat(), "whatever has no choice stays as written");
+        Assertions.assertEquals("day", loader.load().with(choices).timeOfDay());
+        Files.writeString(file, Files.readString(file).replace("time-of-day: day", "time-of-day: World"));
+        Assertions.assertEquals("world", loader.load().with(choices).timeOfDay());
+        Files.writeString(file, Files.readString(file).replace("time-of-day: World", "time-of-day: noon"));
+        Assertions.assertEquals("day", loader.load().with(choices).timeOfDay());
     }
 }

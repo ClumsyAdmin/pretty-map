@@ -1,8 +1,9 @@
-// Layers that are painted over the finished city: the night, and three that tell how high things are: colours, lines at even
-// heights, and what a higher sea would flood. Until somebody switches one on this is only the list. What paints them,
+// What is painted over the finished city: the night, and three layers that tell how high things are: colours, lines at even
+// heights, and what a higher sea would flood. Until it gets dark or somebody switches one on this is only the list. What paints them,
 // night-painter.js and relief-painter.js, loads with the first one that needs it.
 import { isShown, listLayers } from './layers.js';
 import { touch } from './redraw.js';
+import { darkness, timeRow } from './time-of-day.js';
 import './view.js';
 
 /** No layer of markers can have these ids. They come after all others in the list. */
@@ -17,12 +18,13 @@ slider.type = 'range';
 slider.setAttribute('aria-label', 'Height of the sea');
 level.append(slider, told);
 
-const NIGHT = layer(':night', 'Night');
 const COLOURS = layer(':colours', 'Height colours'), LINES = layer(':lines', 'Contour lines'), SEA = layer(':sea', 'Sea level', level);
 /** Only this kind of world has a sea of water that could rise. */
-const layersOf = ({ kind }) => (kind === 'land' ? [NIGHT, COLOURS, LINES, SEA] : [COLOURS, LINES]);
+const layersOf = ({ kind }) => (kind === 'land' ? [COLOURS, LINES, SEA] : [COLOURS, LINES]);
+/** The others have no sky that gets dark. */
+const hasNights = ({ kind }) => kind === 'land';
 
-let world, hasPainted = false, copyDepth;
+let world, painted = '', copyDepth, time = null;
 
 /** Something that loads once it is wanted. `make` gives what paints it. */
 class Late {
@@ -54,27 +56,29 @@ const night = new Late(async gl => (await import('./night-painter.js')).makeNigh
 
 const relief = {
 	draw(camera, film, city) {
-		const now = wanted(), { gl, about } = view, depths = copyDepth(gl, camera, film, city, now.isNight && camera.blocksPerPixel < (night.painter?.roomsUntil ?? 0));
-		if (now.isNight) night.painter?.draw(camera, about, depths);
+		const now = wanted(), { gl, about } = view, depths = copyDepth(gl, camera, film, city, now.dark > 0 && camera.blocksPerPixel < (night.painter?.roomsUntil ?? 0));
+		if (now.dark) night.painter?.draw(camera, about, depths, now.dark);
 		if (now.isHeights) heights.painter?.draw(camera, about, depths, now);
 	},
 };
 
 function wanted() {
-	const [isNight, colours, lines, sea] = [NIGHT, COLOURS, LINES, SEA].map(each => layersOf(view.about).includes(each) && isShown(each));
-	return { isNight, isHeights: colours || lines || sea, colours, lines, sea: sea ? slider.valueAsNumber : null };
+	const [colours, lines, sea] = [COLOURS, LINES, SEA].map(each => layersOf(view.about).includes(each) && isShown(each));
+	return { dark: hasNights(view.about) ? darkness() : 0, isHeights: colours || lines || sea, colours, lines, sea: sea ? slider.valueAsNumber : null };
 }
 
 function show() {
-	const { isNight, isHeights, sea } = wanted();
+	const { dark, isHeights, colours, lines, sea } = wanted();
 	level.hidden = sea === null;
 	if (isHeights) heights.load();
-	if (isNight) night.load();
+	if (dark) night.load();
 	else night.painter?.rest();
-	const isAny = Boolean(isNight && night.painter || isHeights && heights.painter);
-	view.relief = isAny ? relief : null;
-	if (isAny || hasPainted) touch();
-	hasPainted = isAny;
+	const isDark = Boolean(dark && night.painter), isHigh = Boolean(isHeights && heights.painter);
+	view.relief = isDark || isHigh ? relief : null;
+	// The clock also comes here when nothing looks different
+	const now = `${isDark && dark} ${isHigh && [colours, lines, sea]}`;
+	if (now !== painted) touch();
+	painted = now;
 }
 
 /** Begins with the sea as it is. */
@@ -83,7 +87,9 @@ function open() {
 	const { sea } = view.about;
 	Object.assign(slider, { min: sea, max: sea + RISE, value: sea });
 	told.textContent = sea;
-	listLayers('relief', layersOf(view.about), show);
+	time ??= layer(':time', 'World time');
+	time.row ??= timeRow(show);
+	listLayers('relief', [...layersOf(view.about), ...hasNights(view.about) ? [time] : []], show);
 	show();
 }
 

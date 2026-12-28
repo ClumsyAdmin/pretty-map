@@ -399,6 +399,32 @@ button,
 	background: var(--action) var(--tick);
 }
 
+/* One of these is always chosen, as with 2D and 3D */
+#time {
+	flex: none;
+	display: flex;
+	gap: 4px;
+	padding: 4px 8px;
+}
+
+#panel #layers #time button {
+	flex: 1;
+	justify-content: center;
+	width: auto;
+	height: calc(var(--row) - 8px);
+	padding: 0 4px;
+	border-radius: 4px;
+	white-space: nowrap;
+}
+
+#layers #time button::before {
+	content: none;
+}
+
+#panel #layers #time button[aria-pressed=true] {
+	background: var(--fill);
+}
+
 /* The slider of a layer, at the free end of the row above it */
 #level {
 	flex: none;

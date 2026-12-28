@@ -24,6 +24,7 @@ public record PrettyMapSettings(
         @Setting("certificate-key") @Nullable String certificateKey,
         @Setting("web-api") boolean webApi,
         @Setting("only-flat") boolean onlyFlat,
+        @Setting("time-of-day") @Nullable String timeOfDay,
         @Setting("icon-names") @Nullable String iconNames,
         @Setting("icon-names-side") @Nullable String iconNamesSide,
         @Setting("copy-coordinates-as") @Nullable String copyCoordinatesAs,
@@ -33,6 +34,7 @@ public record PrettyMapSettings(
 ) {
 
     private static final int DEFAULT_PORT = 8110;
+    private static final List<String> TIMES = List.of("day", "night", "world");
     private static final List<String> SIDES = List.of("above", "below", "left", "right");
     private static final String X_AND_Z = "{x} ~ {z}";
     private static final int DEFAULT_PERCENT = 50;
@@ -46,6 +48,7 @@ public record PrettyMapSettings(
         link = fullAddress(link == null ? "" : link, port, word(certificate).isEmpty());
         // Older settings do not have it
         linkPreviews = linkPreviews == null || linkPreviews;
+        timeOfDay = TIMES.contains(word(timeOfDay)) ? word(timeOfDay) : TIMES.getFirst();
         iconNames = word(iconNames).equals("always") ? "always" : "hover";
         iconNamesSide = SIDES.contains(word(iconNamesSide)) ? word(iconNamesSide) : SIDES.getFirst();
         // Without both numbers it would not tell a place
@@ -77,7 +80,7 @@ public record PrettyMapSettings(
     public @NotNull PrettyMapSettings with(@NotNull Choices choices) {
         return new PrettyMapSettings(this.acceptMojangDownload || choices.isDownloadAccepted(), this.worlds, this.title,
                 this.address, this.port, this.link.isEmpty() ? choices.link() : this.link, this.linkPreviews, this.certificate, this.certificateKey,
-                this.webApi, this.onlyFlat, this.iconNames, this.iconNamesSide, this.copyCoordinatesAs, this.corePercent, this.resourcePacks, this.aliases);
+                this.webApi, this.onlyFlat, this.timeOfDay, this.iconNames, this.iconNamesSide, this.copyCoordinatesAs, this.corePercent, this.resourcePacks, this.aliases);
     }
 
     /** What people type after the slash, which some will write as well. A command cannot have spaces. */

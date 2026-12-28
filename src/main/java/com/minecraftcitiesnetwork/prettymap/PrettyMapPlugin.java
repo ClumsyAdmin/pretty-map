@@ -17,6 +17,7 @@ import com.minecraftcitiesnetwork.prettymap.settings.WorldSettings;
 import com.minecraftcitiesnetwork.prettymap.shape.ClientJar;
 import com.minecraftcitiesnetwork.prettymap.web.LiveFeed;
 import com.minecraftcitiesnetwork.prettymap.web.PagePart;
+import com.minecraftcitiesnetwork.prettymap.web.WorldClock;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
@@ -84,6 +85,7 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener, MapOw
     private final Map<String, BiConsumer<World, LiveFeed>> partWorlds = new TreeMap<>();
     /** The worlds that are on the map. Main thread only. */
     private final Map<World, LiveFeed> feeds = new LinkedHashMap<>();
+    private final Map<World, WorldClock> clocks = new HashMap<>();
     /** Resource packs of modules, by the names of those. Main thread only. */
     private final Map<String, Path> packs = new TreeMap<>();
 
@@ -143,8 +145,12 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener, MapOw
     }
 
     private void beginOnce() {
-        getServer().getScheduler().runTaskTimer(this,
-                () -> this.isBusy = getServer().getAverageTickTime() > BUSY, SECOND, SECOND);
+        getServer().getScheduler().runTaskTimer(this, () -> {
+            this.isBusy = getServer().getAverageTickTime() > BUSY;
+            long now = System.nanoTime();
+            this.feeds.forEach((world, feed) ->
+                    this.clocks.computeIfAbsent(world, any -> new WorldClock()).hear(world.getTime(), now, feed));
+        }, SECOND, SECOND);
         this.defaults = BlockDefaults.ofServer();
         // Before the map, so that it knows from the beginning what modules want
         this.modules.start();

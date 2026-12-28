@@ -113,7 +113,8 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
   is on, paints them over the finished city from the depth on `film.js`, before markers and players. A layer in the list can have an element `beside` it.
   A copy of the depth holds one point of each pixel, not its middle: `depth-spot.js` finds out which. Rough cells have the sea up to a block higher or lower.
   On the globe `city-depth.js` works out heights from the ball, as `BEND` in `shaders.js` does: change both together. It knows the open sea by its depth, which `BALL` and `SEA` there write.
-- `relief.js` also has the layer Night. `night-painter.js` darkens the finished city and leaves it lighter where lamps shine, `lamps.js` brings
+- `relief.js` also has the night. `time-of-day.js` says how dark it is, from what was chosen or from the clock of the world, which `WorldClock` tells pages
+  only when their own would be wrong. `night-painter.js` darkens the finished city and leaves it lighter where lamps shine, `lamps.js` brings
   where that is, `rooms.js` the same under roofs and behind windows up close, and `city-depth.js` tells both painters which place of the world a pixel shows. The depth is copied once for both,
   and up close once more without glass: where the two differ there is a window.
 - `LightDrawing` finds the lamps, in chunks as the server saved them and only while there is nothing to draw, a few at a time. `LampLight` picks

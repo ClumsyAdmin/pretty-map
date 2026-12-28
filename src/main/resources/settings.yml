@@ -36,6 +36,10 @@ title: Map
 # With true the map is only seen from straight above: nobody can tilt or turn it, and the buttons 2D and 3D are gone.
 only-flat: false
 
+# How light the map is at first: day, night with the light of lamps, or world for the time it is in the world, so that it
+# gets dark on the map as well. Everybody can choose another one in the list of layers, and the browser remembers that.
+time-of-day: day
+
 # The names of icons: hover shows them while the mouse is on the icon, and always shows as many as there is room for.
 # Their side is above, below, left or right. Names without an icon, such as those of towns, always show.
 icon-names: hover
