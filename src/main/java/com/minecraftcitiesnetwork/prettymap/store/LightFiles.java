@@ -109,8 +109,17 @@ public final class LightFiles {
     }
 
     /** Null where it is dark. */
-    private byte @Nullable [] packed(@NotNull Place place) throws IOException {
-        return this.versions.containsKey(place) ? Files.readAllBytes(file(place)) : null;
+    private byte @Nullable [] unzipped(@NotNull Place place) throws IOException {
+        if (!this.versions.containsKey(place)) {
+            return null;
+        }
+        try {
+            return Pack.unzip(Files.readAllBytes(file(place)));
+        } catch (EOFException | ZipException | NoSuchFileException ex) {
+            // Or it would count as the one that is there, when what is found again is the same
+            this.versions.merge(place, 1, Integer::sum);
+            throw ex;
+        }
     }
 
     /** The cells of a file of the finest level, row by row: four bits of light, and above them how high it lies. */
@@ -120,9 +129,8 @@ public final class LightFiles {
 
     private char @NotNull [] cells(@NotNull Place place) throws IOException {
         char[] cells = new char[CELLS];
-        byte[] packed = packed(place);
-        if (packed != null) {
-            byte[] in = Pack.unzip(packed);
+        byte[] in = unzipped(place);
+        if (in != null) {
             int at = CELLS / 2;
             int height = 0;
             for (int i = 0; i < CELLS; i++) {
@@ -140,11 +148,10 @@ public final class LightFiles {
     public byte @Nullable [] @NotNull [] boxes(int x, int z) throws IOException {
         byte[][] chunks = new byte[CHUNKS][];
         Place place = new Place(COVERED, x, z);
-        byte[] packed = packed(place);
-        if (packed == null) {
+        byte[] in = unzipped(place);
+        if (in == null) {
             return chunks;
         }
-        byte[] in = Pack.unzip(packed);
         int at = CHUNKS * HIGH / Byte.SIZE;
         for (int brick = 0; brick < CHUNKS * HIGH; brick++) {
             if ((in[brick / Byte.SIZE] >> brick % Byte.SIZE & 1) == 0) {
@@ -241,9 +248,7 @@ public final class LightFiles {
     private char @NotNull [] cellsAbove(@NotNull Place place) throws IOException {
         try {
             return cells(place);
-        } catch (EOFException | ZipException | NoSuchFileException | RuntimeException ex) {
-            // Or it would count as the one that is there, when it comes out the same
-            this.versions.merge(place, 1, Integer::sum);
+        } catch (EOFException | ZipException | NoSuchFileException ex) {
             char[] all = new char[CELLS];
             for (int i = 0; i < STEP * STEP; i++) {
                 Place below = new Place(place.level - 1, place.x * STEP + i % STEP, place.z * STEP + i / STEP);
@@ -256,7 +261,7 @@ public final class LightFiles {
     private char @NotNull [] cellsOrDark(@NotNull Place place) throws IOException {
         try {
             return cells(place);
-        } catch (EOFException | ZipException | NoSuchFileException | RuntimeException ex) {
+        } catch (EOFException | ZipException | NoSuchFileException ex) {
             return new char[CELLS];
         }
     }

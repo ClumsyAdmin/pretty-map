@@ -131,10 +131,11 @@ class LightDrawingTest {
             if (Files.exists(file)) {
                 Files.write(file, new byte[0]);
             }
-            save(2 + this.touches, 7);
+            // The same light as before, so the new file is the same as the damaged one was
+            save(2 + this.touches, 9);
             finish(open());
-            Assertions.assertEquals(7, light(NEAR, 0, 0), name);
-            Assertions.assertEquals(7, light(FAR, 0, 0), name);
+            Assertions.assertEquals(9, light(NEAR, 0, 0), name);
+            Assertions.assertEquals(9, light(FAR, 0, 0), name);
         }
     }
 
