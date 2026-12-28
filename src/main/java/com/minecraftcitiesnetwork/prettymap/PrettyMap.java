@@ -56,8 +56,9 @@ public final class PrettyMap implements AutoCloseable {
 
     /** It takes a fraction of a second. This is for a disk that does not answer. */
     private static final long STOP_WITHIN = 20_000;
-    /** Pages load the heights anew rather than hear of more changes than this. */
+    /** Pages load whole places of heights rather than hear of more changes than this, or all heights when that is too many. */
     private static final int MOST_TOPS = 1000;
+    private static final int MOST_PLACES = 16;
     private static final Pattern PIECE = Pattern.compile("(\\d|1[01])/(-?\\d{1,7})_(-?\\d{1,7})\\.gz");
     private static final Pattern TOPS = Pattern.compile("(-?\\d{1,7})_(-?\\d{1,7})");
     /** The level that a page loads before all others, and the most files of it that index.html names. */
@@ -216,11 +217,11 @@ public final class PrettyMap implements AutoCloseable {
             return files.store.read(new PieceStore.Key(Integer.parseInt(piece.group(1)),
                     Integer.parseInt(piece.group(2)), Integer.parseInt(piece.group(3))), wanted, has);
         }
-        return new MapFile(switch (name) {
-            case "list.gz" -> files.store.list();
-            case "rough.gz" -> files.ground.rough();
-            default -> files.ground.tops();
-        }, false);
+        return switch (name) {
+            case "list.gz" -> new MapFile(files.store.list(), false);
+            case "rough.gz" -> new MapFile(files.ground.rough(), false);
+            default -> null;
+        };
     }
 
     /** Where a picture of the server's owner lies: the icon of the server, and what chats show with a link to the map. */
@@ -424,11 +425,22 @@ public final class PrettyMap implements AutoCloseable {
         addVersions(json);
         json.add("files", files);
         json.addProperty("version", change.version());
-        // Without them the page loads all heights again
+        // Without either of these the page loads all heights again
         if (change.tops().size() <= MOST_TOPS) {
             json.add("tops", new Gson().toJsonTree(change.tops().stream().flatMapToInt(IntStream::of).toArray()));
+        } else {
+            List<GroundMap.Place> places = placesOf(change);
+            if (!places.isEmpty() && places.size() <= MOST_PLACES) {
+                json.add("places", new Gson().toJsonTree(places.stream().map(place -> place.x() + "_" + place.z()).toList()));
+            }
         }
         return json.toString();
+    }
+
+    private @NotNull List<GroundMap.Place> placesOf(@NotNull MapWorker.Change change) {
+        Opened files = this.worlds.values().stream().filter(shown -> shown.world.id().equals(change.world()))
+                .map(shown -> shown.files.get()).filter(Objects::nonNull).findFirst().orElse(null);
+        return files == null ? List.of() : files.ground.placesOf(change.tops());
     }
 
     public @NotNull MapWorker worker() {

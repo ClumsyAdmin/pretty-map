@@ -42,7 +42,7 @@ public final class MapServer implements AutoCloseable {
 
     private static final Pattern DATA =
             Pattern.compile("/data/(shapes\\.json\\.gz|textures\\.gz|props\\.gz|(worlds/[a-z0-9_][a-z0-9_.-]*/)?"
-                    + "(list\\.gz|rough\\.gz|tops\\.gz|(?:\\d|1[01])/-?\\d{1,7}_-?\\d{1,7}\\.gz"
+                    + "(list\\.gz|rough\\.gz|(?:\\d|1[01])/-?\\d{1,7}_-?\\d{1,7}\\.gz"
                     + "|light/(?:list|[0-3]/-?\\d{1,7}_-?\\d{1,7})\\.gz"
                     + "|tops/-?\\d{1,7}_-?\\d{1,7}(,-?\\d{1,7}_-?\\d{1,7}){0,31}\\.gz))");
     private static final Pattern PICTURE = Pattern.compile("/data/parts/([a-z0-9-]+)/([a-z0-9-]+)\\.png");
@@ -230,7 +230,10 @@ public final class MapServer implements AutoCloseable {
         } else if (path.equals("/preview")) {
             preview(exchange);
         } else if (path.equals("/markers.json")) {
-            send(exchange, this.extras.markers(world(exchange), layer(exchange)), "gz", ASK);
+            byte[] markers = this.extras.markers(world(exchange), layer(exchange));
+            if (!isKnown(exchange, tag(markers))) {
+                send(exchange, markers, "gz", ASK);
+            }
         } else if (path.equals("/app.webmanifest")) {
             byte[] own = this.extras.appIcon();
             send(exchange, AppManifest.of(this.title.get(), own == null ? this.appIcon : own, own != null)
@@ -265,7 +268,7 @@ public final class MapServer implements AutoCloseable {
                     ? from.getAddress() : null, exchange.asked(HttpHeader.X_FORWARDED_FOR));
         }
         byte[] content = file.packed();
-        if (isKnown(exchange, '"' + Integer.toHexString(Arrays.hashCode(content)) + '"')) {
+        if (isKnown(exchange, tag(content))) {
             return;
         }
         content = packedOrNot(exchange, content);
@@ -384,7 +387,7 @@ public final class MapServer implements AutoCloseable {
     private static void sendPicture(@NotNull Exchange exchange, byte @Nullable [] picture) {
         if (picture == null) {
             empty(exchange, 404);
-        } else if (!isKnown(exchange, '"' + Integer.toHexString(Arrays.hashCode(picture)) + '"')) {
+        } else if (!isKnown(exchange, tag(picture))) {
             send(exchange, picture, "png", ASK);
         }
     }
@@ -410,7 +413,7 @@ public final class MapServer implements AutoCloseable {
         } else if (isNamed) {
             // A file asked for by its version never changes. If it just did, nobody may keep it under this address
             send(exchange, file.packed(), "gz", file.isFixed() ? KEEP : NEVER);
-        } else if (!isKnown(exchange, '"' + Integer.toHexString(Arrays.hashCode(file.packed())) + '"')) {
+        } else if (!isKnown(exchange, tag(file.packed()))) {
             send(exchange, file.packed(), "gz", ASK);
         }
     }
@@ -423,6 +426,10 @@ public final class MapServer implements AutoCloseable {
             // Another picture has another address
             send(exchange, picture, "png", KEEP);
         }
+    }
+
+    private static @NotNull String tag(byte @NotNull [] content) {
+        return '"' + Integer.toHexString(Arrays.hashCode(content)) + '"';
     }
 
     private static boolean isKnown(@NotNull Exchange exchange, @NotNull String tag) {

@@ -49,8 +49,8 @@ public final class GroundMap {
     private boolean isSaved;
     /** Counts how often the heights became others. */
     private volatile int topsVersion;
-    private volatile Packed packedTops;
     private volatile Packed packedRough;
+    private final Object roughLock = new Object();
 
     /** Where 64 x 64 heights lie: blocks divided by 512. */
     public record Place(int x, int z) {
@@ -63,7 +63,8 @@ public final class GroundMap {
      * What is different now.
      *
      * @param files the files to load again
-     * @param tops  the place in tops.gz and the new number for each height that is another one now
+     * @param tops  for each height that is another one now its place, row by row through all roofs and then all ground, and the
+     *              new number
      */
     public record Drawn(@NotNull List<PieceStore.Key> files, @NotNull List<int[]> tops) {
     }
@@ -298,26 +299,27 @@ public final class GroundMap {
         }
     }
 
-    /** The file tops.gz as it is now. Any thread may ask. */
-    public byte @NotNull [] tops() throws IOException {
-        int version = this.topsVersion;
-        Packed packed = this.packedTops;
-        if (packed == null || packed.version != version) {
-            packed = new Packed(version, Pack.zip(this.tops::writeTo));
-            this.packedTops = packed;
-        }
-        return packed.content;
+    /** The places in which any of these heights lie, as {@link Drawn#tops} names them. */
+    public @NotNull List<Place> placesOf(@NotNull List<int[]> tops) {
+        int cells = this.size * this.size;
+        return tops.stream().map(top -> new Place(top[0] % this.size / GroundTops.WIDE + this.spotX / GroundTops.WIDE,
+                top[0] % cells / this.size / GroundTops.WIDE + this.spotZ / GroundTops.WIDE)).distinct().toList();
     }
 
     /** The file rough.gz as it is now: small enough to come before the first picture. Any thread may ask. */
     public byte @NotNull [] rough() throws IOException {
-        int version = this.topsVersion;
         Packed packed = this.packedRough;
-        if (packed == null || packed.version != version) {
-            packed = new Packed(version, Pack.zip(this.tops::writeRoughTo));
-            this.packedRough = packed;
+        if (packed != null && packed.version == this.topsVersion) {
+            return packed.content;
         }
-        return packed.content;
+        // When many pages ask at once, one of them packs it for all
+        synchronized (this.roughLock) {
+            int version = this.topsVersion;
+            if (this.packedRough == null || this.packedRough.version != version) {
+                this.packedRough = new Packed(version, Pack.zip(this.tops::writeRoughTo));
+            }
+            return this.packedRough.content;
+        }
     }
 
     /** One of the files in tops/: the heights of these places one after the other. Any thread may ask. */

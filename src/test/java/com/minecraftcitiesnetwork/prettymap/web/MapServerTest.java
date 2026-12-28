@@ -113,6 +113,23 @@ class MapServerTest {
     }
 
     @Test
+    void markersThatAreTheSameDoNotComeAgain() throws IOException, InterruptedException {
+        HttpResponse<String> first = get("/markers.json?world=the_end");
+        Assertions.assertEquals("the_end", first.body());
+        String tag = first.headers().firstValue("ETag").orElseThrow();
+        HttpResponse<String> again = get("/markers.json?world=the_end", "If-None-Match", tag);
+        Assertions.assertEquals(304, again.statusCode());
+        Assertions.assertEquals("", again.body());
+        Assertions.assertEquals("the_end a", get("/markers.json?world=the_end&layer=a", "If-None-Match", tag).body(), "others do");
+    }
+
+    @Test
+    void nobodyGetsAllExactHeightsAtOnce() throws IOException, InterruptedException {
+        Files.writeString(this.folder.resolve("map/tops.gz"), "all");
+        Assertions.assertEquals(404, get("/data/tops.gz").statusCode());
+    }
+
+    @Test
     void piecesWithAVersionAreKeptForGood() throws IOException, InterruptedException {
         HttpResponse<String> answer = get("/data/0/-1_2.gz?v=5");
         Assertions.assertEquals("piece", answer.body());

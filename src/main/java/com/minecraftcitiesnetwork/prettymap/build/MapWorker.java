@@ -53,7 +53,7 @@ public final class MapWorker implements Runnable {
      * What open pages have to hear.
      *
      * @param files   those that are different now
-     * @param tops    the place in tops.gz and the new number for each height that is another one now
+     * @param tops    the heights that are others now, as {@link GroundMap.Drawn} has them
      * @param version the highest version that any file has now
      */
     public record Change(@NotNull String world, @NotNull List<PieceStore.State> files, @NotNull List<int[]> tops,

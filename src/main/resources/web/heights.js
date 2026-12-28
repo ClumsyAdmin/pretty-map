@@ -145,6 +145,22 @@ export class Heights {
 		for (const [place, square] of touched.values()) this.#refreshRough(place, square);
 	}
 
+	/**
+	 * Loads places again in which much is different. Only the rough heights of those that nobody needs are kept. Whoever calls
+	 * this has to wait for it before the next `renew` or `change`.
+	 */
+	async renew(names) {
+		const all = await this.#load(names);
+		for (const [i, name] of names.entries()) {
+			const [x, z] = name.split('_').map(Number), number = this.#numberOf(x << BLOCK_BITS, z << BLOCK_BITS);
+			const bytes = all.slice(i * BYTES, (i + 1) * BYTES), place = this.#places.get(number);
+			// It may be on its way since before the change
+			if (place && !place.bytes) await place.promise;
+			if (place) place.bytes = bytes;
+			this.#refreshRough({ number, bytes });
+		}
+	}
+
 	/** How high the roofs of a square reach, in blocks from the bottom of the world. Knows nothing of single masts. */
 	highestIn(x, z, width) {
 		let highest = 0;

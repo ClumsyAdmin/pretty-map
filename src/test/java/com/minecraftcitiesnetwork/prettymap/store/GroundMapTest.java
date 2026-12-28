@@ -6,7 +6,14 @@ import com.minecraftcitiesnetwork.prettymap.city.Patch;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,7 +32,7 @@ class GroundMapTest {
         ground.put(-1, 0, land());
         Assertions.assertFalse(ground.draw(store).files().isEmpty());
         ground.save();
-        byte[] tops = Pack.unzip(ground.tops());
+        byte[] tops = tops(ground);
         int size = ground.size();
         Assertions.assertEquals(size * size * 2, tops.length);
         int spot = size / 2 * size + size / 2 - Patch.Ground.SPOTS;
@@ -34,7 +41,7 @@ class GroundMapTest {
         Assertions.assertEquals(HIGH / 2, tops[size * size + spot + 8 * size + 8], "the ground around it");
 
         GroundMap again = open(2);
-        Assertions.assertArrayEquals(tops, Pack.unzip(again.tops()));
+        Assertions.assertArrayEquals(tops, tops(again));
         again.touch(-1, 0);
         Assertions.assertTrue(again.draw(store).files().isEmpty(), "the same files");
     }
@@ -44,7 +51,7 @@ class GroundMapTest {
         GroundMap ground = open(2);
         ground.put(-1, 0, land());
         ground.draw(new PieceStore(this.folder));
-        byte[] tops = Pack.unzip(ground.tops());
+        byte[] tops = tops(ground);
         byte[] rough = Pack.unzip(ground.rough());
         int size = ground.size();
         int wide = size / 8;
@@ -81,12 +88,12 @@ class GroundMapTest {
         ground.draw(store);
         ground.save();
         GroundMap again = open(2);
-        byte[] tops = Pack.unzip(again.tops());
+        byte[] tops = tops(again);
         int spot = again.size() / 2 * again.size() + again.size() / 2;
         Assertions.assertEquals(200 / 2, tops[spot]);
         Assertions.assertEquals(210 / 2, tops[spot + 1] & 255);
         Assertions.assertEquals(HIGH / 2, tops[spot + 2]);
-        Assertions.assertArrayEquals(Pack.unzip(ground.tops()), tops);
+        Assertions.assertArrayEquals(tops(ground), tops);
         again.touch(0, 0);
         Assertions.assertTrue(again.draw(store).files().isEmpty(), "the same files");
         again.put(0, 0, land());
@@ -123,9 +130,56 @@ class GroundMapTest {
         GroundMap ground = open(2);
         ground.put(0, 0, land());
         ground.save();
-        for (byte top : Pack.unzip(open(4).tops())) {
+        for (byte top : tops(open(4))) {
             Assertions.assertEquals(0, top);
         }
+    }
+
+    @Test
+    void newLandNamesThePlacesInWhichItLies() throws IOException {
+        GroundMap ground = open(2);
+        ground.put(-1, 0, land());
+        List<GroundMap.Place> places = ground.placesOf(ground.draw(new PieceStore(this.folder)).tops());
+        // A patch is as wide as a place, and what lies around it is ground for the heights close to it
+        Assertions.assertTrue(places.contains(new GroundMap.Place(-1, 0)), places.toString());
+        for (int z = -2; z <= 2; z++) {
+            for (int x = -3; x <= 2; x++) {
+                GroundMap.Place place = new GroundMap.Place(x, z);
+                boolean isOther = !Arrays.equals(new byte[2 * 64 * 64], Pack.unzip(ground.topsAt(List.of(place))));
+                Assertions.assertEquals(isOther, places.contains(place), place.toString());
+            }
+        }
+        Assertions.assertEquals(places.size(), Set.copyOf(places).size(), "each once");
+    }
+
+    @Test
+    void manyWhoAskForRoughHeightsAtOnceGetTheSame() throws Exception {
+        GroundMap ground = open(2);
+        ground.put(0, 0, land());
+        ground.draw(new PieceStore(this.folder));
+        try (ExecutorService threads = Executors.newFixedThreadPool(8)) {
+            List<Callable<byte[]>> all = Collections.nCopies(50, ground::rough);
+            Set<byte[]> different = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (Future<byte[]> one : threads.invokeAll(all)) {
+                different.add(one.get());
+            }
+            Assertions.assertEquals(1, different.size(), "packed once");
+        }
+    }
+
+    /** The exact heights of all places, row by row: first the roofs, then the ground. */
+    private static byte[] tops(GroundMap ground) throws IOException {
+        int size = ground.size();
+        int wide = size / 64;
+        byte[] all = new byte[size * size * 2];
+        for (int i = 0; i < wide * wide; i++) {
+            GroundMap.Place place = new GroundMap.Place(i % wide - wide / 2, i / wide - wide / 2);
+            byte[] tile = Pack.unzip(ground.topsAt(List.of(place)));
+            for (int row = 0; row < 128; row++) {
+                System.arraycopy(tile, row * 64, all, (row / 64 * size + i / wide * 64 + row % 64) * size + i % wide * 64, 64);
+            }
+        }
+        return all;
     }
 
     private GroundMap open(int steps) throws IOException {

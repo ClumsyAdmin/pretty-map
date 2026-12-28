@@ -2,15 +2,15 @@
 
 Everything the page loads lies in `plugins/PrettyMap/map/` as plain files packed with gzip. The files of the levels are
 always up to date there. `list.gz`, `shapes.json.gz`, `textures.gz` and `props.gz` are up to a minute old, as the plugin
-answers for them from memory. `tops.gz`, `rough.gz` and the files in `tops/` are nowhere on disk. A web server in front
+answers for them from memory. `rough.gz` and the files in `tops/` are nowhere on disk. A web server in front
 has to pass all of those on, and everything with `from=` in its address.
 
-`rough.gz` holds the same as `tops.gz` for squares of 8 x 8 heights: the highest roof of each, and then the lowest ground.
+`rough.gz` holds two heights for each square of 8 x 8 spots of 8 x 8 blocks: the highest roof of each, and then the lowest ground.
 `tops/<x>_<z>.gz` holds the exact heights of 64 x 64 spots, first roofs and then ground; x and z are blocks divided by 512.
 `tops/<x>_<z>,<x>_<z>.gz` holds several of them one after the other, at most 32. Places beside the map are all 0.
 
 Pages keep `rough.gz` and only those places that they need: where the camera is, and where markers lie on the ground.
-They never load `tops.gz`, which has 2 MB for a small world and 134 MB for the largest. All numbers are little endian.
+All exact heights together would be 2 MB for a small world and 134 MB for the largest. All numbers are little endian.
 
 ## Worlds
 
@@ -235,8 +235,10 @@ the plugin remembers to find chunks that were saved again. No page gets it.
 
 - `version`: comes first, with the highest version so far. A page whose list is older loads the list again.
 - `change`: `files` are five numbers each: level, x, z, which pieces there are, version. `version` is the highest now,
-  and `shapes` the version of the shapes. `tops` holds the changed bytes of `tops.gz`: place, new value, place, new
-  value. When many changed it is left out, and the page loads `rough.gz` and its places in `tops/` again.
+  and `shapes` the version of the shapes. `tops` holds the exact heights that changed: place, new value, place, new
+  value. Places count row by row through the roofs of the whole square, and then through its ground. When many changed,
+  `places` comes instead, the names of at most 16 files in `tops/` to load again. When it is more than that, there is
+  neither, and the page loads `rough.gz` and its places in `tops/` again.
 
 All of this is about files with plain pieces: a page that has dense ones makes them plain first, which gives the same bytes
 as the plugin once had.

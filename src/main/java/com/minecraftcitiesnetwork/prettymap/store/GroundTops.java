@@ -6,9 +6,8 @@ import java.nio.ByteBuffer;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * What tops.gz holds, and rough.gz and the files in tops/ parts of: how high everything reaches at each spot, and then
- * how high the ground around it is. Both are
- * halved to fit into a byte. As in {@link GroundLevel}, empty parts take no memory.
+ * What the files in tops/ hold, and rough.gz for larger spots: how high everything reaches at each spot, and then how high
+ * the ground around it is. Both are halved to fit into a byte. As in {@link GroundLevel}, empty parts take no memory.
  */
 final class GroundTops {
 
@@ -91,18 +90,6 @@ final class GroundTops {
         for (byte[][] layer : new byte[][][] {this.highest, this.ground}) {
             byte[] tile = isOnMap ? layer[z * this.tiles + x] : null;
             out.put(tile == null ? new byte[WIDE * WIDE] : tile);
-        }
-    }
-
-    void writeTo(@NotNull OutputStream out) throws IOException {
-        byte[] nothing = new byte[WIDE];
-        for (byte[][] layer : new byte[][][] {this.highest, this.ground}) {
-            for (int z = 0; z < this.size; z++) {
-                for (int i = 0; i < this.tiles; i++) {
-                    byte[] tile = layer[(z >> BITS) * this.tiles + i];
-                    out.write(tile == null ? nothing : tile, tile == null ? 0 : (z & WIDE - 1) << BITS, WIDE);
-                }
-            }
         }
     }
 }

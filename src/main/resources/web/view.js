@@ -206,10 +206,11 @@ function renew(change) {
 	lastNews = lastNews.then(() => take(change, id)).catch(error => console.warn(error));
 }
 
-async function take({ shapes, props, files, version, tops }, id) {
+async function take({ shapes, props, files, version, tops, places }, id) {
 	await takeShapes({ shapes, props });
 	if (city.about.id !== id) return;
 	if (tops) city.heights.change(tops);
+	else if (places) await city.heights.renew(places);
 	else await city.refreshHeights();
 	if (city.about.id !== id) return;
 	pieces.renew(files);

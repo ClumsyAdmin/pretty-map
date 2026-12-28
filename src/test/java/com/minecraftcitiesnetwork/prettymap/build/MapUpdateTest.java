@@ -7,6 +7,7 @@ import com.minecraftcitiesnetwork.prettymap.city.PatchBuilder;
 import com.minecraftcitiesnetwork.prettymap.city.PropWriter;
 import com.minecraftcitiesnetwork.prettymap.city.RandomWorld;
 import com.minecraftcitiesnetwork.prettymap.city.WorldKind;
+import com.minecraftcitiesnetwork.prettymap.store.GroundMap;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
 import com.minecraftcitiesnetwork.prettymap.store.Pack;
 import com.minecraftcitiesnetwork.prettymap.store.PieceStore;
@@ -472,9 +473,15 @@ class MapUpdateTest {
             Assertions.assertArrayEquals(Pack.unzip(Files.readAllBytes(this.folder.resolve(name).resolve(file))),
                     Pack.unzip(Files.readAllBytes(this.folder.resolve("map").resolve(file))), file + " in round " + round);
         }
-        Assertions.assertArrayEquals(Pack.unzip(fresh.ground().tops()), Pack.unzip(map.ground().tops()));
+        Assertions.assertArrayEquals(heights(fresh), heights(map));
         Assertions.assertEquals(withoutVersions(fresh), withoutVersions(map));
         return files;
+    }
+
+    /** All exact heights of the world, and some places beside it. */
+    private static byte @NotNull [] heights(@NotNull WorldDrawing map) throws IOException {
+        return Pack.unzip(map.ground().topsAt(IntStream.range(0, 64).mapToObj(i -> new GroundMap.Place(i % 8 - 4, i / 8 - 4))
+                .toList()));
     }
 
     private static @NotNull List<String> withoutVersions(@NotNull WorldDrawing map) {
