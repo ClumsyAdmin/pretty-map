@@ -62,8 +62,11 @@ location /map/ {
     proxy_pass http://127.0.0.1:8110/;
     proxy_http_version 1.1;
     proxy_set_header Connection "";
+    proxy_set_header X-Forwarded-For $remote_addr;
 }
 ```
+
+The last line tells the map who asks, for the limits of its [API](api.md#limits-and-errors).
 
 nginx has to allow HTTP/2 for its visitors: `http2 on;` next to `listen 443 ssl;`.
 

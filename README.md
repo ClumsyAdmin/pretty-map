@@ -81,6 +81,7 @@ Small jars for `plugins/PrettyMap/modules/`. Take only those you want. [What eac
 
 - [Using the map](docs/using.md): how it opens, several worlds, search, players, commands and permissions
 - [Markers](docs/markers.md): your own points, lines and areas, from a file or a plugin
+- [API](docs/api.md): heights for plugins, and worlds, heights, markers and players for websites
 - [Https and reverse proxies](docs/https.md)
 - [How it works](docs/how-it-works.md)
 

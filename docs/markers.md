@@ -60,6 +60,7 @@ public void onEnable() {
 - Changes reach open pages within about a second, and only what is different is sent. `replaceAll` with thousands of
   markers is fine: those that stayed the same are not sent.
 - When your plugin is disabled, its layers and icons go away.
+- The API also knows [how high the land is](api.md#heights-for-plugins).
 - Markers are not saved. Add them again each time your plugin starts.
 
 `src/sample` holds a plugin that tries out everything (`./gradlew sampleJar`).
