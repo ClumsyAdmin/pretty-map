@@ -62,9 +62,14 @@ public final class BlockShapes implements Looks {
     }
 
     /** How a face lies, for the page: its side in the lowest three bits, and then these. */
+    private static final int DOWN = 2;
+    private static final int UP = 3;
     private static final int FLUSH = 8;
     private static final int COVERS = 16;
     private static final int CLEAR = 32;
+    private static final int FLUID_FACE = 64;
+    /** A side of water or lava for where there is more of it above. */
+    private static final int BELOW_MORE = 128;
     /** One number for each kind of block in the first four, one for each of its faces in the others. */
     private static final List<String> ENTRY_ROWS = List.of("faces", "solid", "joins", "fluid", "faceQuads", "facePlaces");
 
@@ -185,11 +190,20 @@ public final class BlockShapes implements Looks {
     private @NotNull Entry fluid(@NotNull String name, boolean lava, int level) {
         double high = level > 0 && level < 8 ? 14 - level * 1.7 : 14.2;
         List<Face> faces = new ArrayList<>();
-        for (Face face : this.reader.box(name, lava ? "block/lava_still" : "block/water_still", new double[3],
-                new double[] {16, high, 16}, lava ? 0 : Tints.WATER)) {
-            faces.add(new Face(face.quad(), face.side(), face.side() != 3, face.cube(), face.texture(), face.tint()));
+        for (Face face : fluidBox(name, lava, high)) {
+            faces.add(new Face(face.quad(), face.side(), face.side() != UP, face.cube(), face.texture(), face.tint(), FLUID_FACE));
+        }
+        for (Face face : fluidBox(name, lava, 16)) {
+            if (face.side() != UP && face.side() != DOWN) {
+                faces.add(new Face(face.quad(), face.side(), true, false, face.texture(), face.tint(), FLUID_FACE | BELOW_MORE));
+            }
         }
         return entry(faces, false, true);
+    }
+
+    private @NotNull List<Face> fluidBox(@NotNull String name, boolean lava, double high) {
+        return this.reader.box(name, lava ? "block/lava_still" : "block/water_still", new double[3],
+                new double[] {16, high, 16}, lava ? 0 : Tints.WATER);
     }
 
     /** Chests, heads and the like are drawn by the game itself and have no model: a box has to do. */
@@ -331,7 +345,7 @@ public final class BlockShapes implements Looks {
                 boolean clear = this.table.picture(face.texture()).clear() || entry.wet && face.tint() == Tints.WATER;
                 this.entryRows.add(facts.length, face.quad() - this.lastQuad);
                 this.entryRows.add(facts.length + 1,
-                        face.side() | (face.flush() ? FLUSH : 0) | (face.cube() ? COVERS : 0) | (clear ? CLEAR : 0));
+                        face.side() | (face.flush() ? FLUSH : 0) | (face.cube() ? COVERS : 0) | (clear ? CLEAR : 0) | face.fluid());
                 this.lastQuad = face.quad();
             }
         }

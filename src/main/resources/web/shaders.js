@@ -75,7 +75,10 @@ vec3 lightOf(int side, float corner, float sky) {
 /** Rough cells of water stand a little higher than the fine water beside them. In the shade, that step would be a dark line. */
 const WATERY = `
 float watery(vec3 own) {
-	return 1. - smoothstep(.04, .1, distance(own, vec3(.145, .408, .447)));
+	// From deep to shallow
+	vec3 deep = vec3(.145, .408, .447), way = vec3(.275, .549, .647) - deep;
+	vec3 nearest = deep + way * clamp(dot(own - deep, way) / dot(way, way), 0., 1.);
+	return 1. - smoothstep(.04, .1, distance(own, nearest));
 }
 `;
 
