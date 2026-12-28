@@ -10,7 +10,8 @@ import org.jetbrains.annotations.Nullable;
 /** Remembers how the places looked where something was built not long ago, so that the next change there costs little. */
 final class Views {
 
-    private static final long MOST_BYTES = Math.min(48L << 20, Runtime.getRuntime().maxMemory() / 32);
+    /** Enough for about 30 places where somebody builds at the same time. With too little room each one is worked out anew. */
+    private static final long MOST_BYTES = Math.min(96L << 20, Runtime.getRuntime().maxMemory() / 20);
     private static final long KEEP = 180_000;
 
     private record Kept(@NotNull PatchView view, int bytes, long since) {
