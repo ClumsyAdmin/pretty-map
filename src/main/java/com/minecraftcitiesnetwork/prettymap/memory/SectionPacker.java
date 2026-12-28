@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.prettymap.memory;
 
+import com.minecraftcitiesnetwork.prettymap.anvil.Biomes;
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -24,8 +25,8 @@ final class SectionPacker {
         this.numbers[this.size++] = known == null ? this.kinds.size() - 1 : known;
     }
 
-    /** Gives the section and starts anew. */
-    @NotNull ChunkSection take(int y) {
+    /** Gives the section and starts anew. @param biomes those that are in it */
+    @NotNull ChunkSection take(int y, @NotNull Biomes biomes) {
         String[] names = this.kinds.keySet().toArray(String[]::new);
         long[] data = null;
         if (names.length > 1) {
@@ -39,6 +40,6 @@ final class SectionPacker {
         this.kinds.clear();
         Arrays.fill(this.numbers, 0);
         this.size = 0;
-        return new ChunkSection(y, names, data);
+        return new ChunkSection(y, names, data, biomes);
     }
 }

@@ -35,7 +35,7 @@ class InWaterTest {
         Files.writeString(pack.resolve("models/cube.json"), "{\"textures\":{\"a\":\"none\"},\"elements\":[{\"from\":"
                 + "[4,0,4],\"to\":[12,16,12],\"faces\":{\"up\":{\"texture\":\"#a\"}}}]}");
         try (Assets assets = new Assets(List.of(this.folder), Logger.getLogger("test"))) {
-            BlockShapes shapes = new BlockShapes(assets, name -> Map.of(), List.of());
+            BlockShapes shapes = new BlockShapes(assets, name -> Map.of(), Map.of(), List.of());
             int kelp = shapes.numberOf("minecraft:kelp");
             int soaked = shapes.numberOf("minecraft:fence[waterlogged=true]");
             int dry = shapes.numberOf("minecraft:fence[waterlogged=false]");

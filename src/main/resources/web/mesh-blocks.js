@@ -1,5 +1,5 @@
 // The city from close by: every face of every block that can be seen, with its light. Equal faces side by side become one.
-import { AIR, HIDDEN, readCells, ROOM, SIZE, WIDE } from './piece.js';
+import { AIR, HIDDEN, readBiomes, readCells, ROOM, SIZE, WIDE } from './piece.js';
 import { free } from './free.js';
 import { BELOW_MORE, CLEAR, COVERS, FLUID, FLUSH, SIDE, SLANTED } from './block-shapes.js';
 import { DOWN, FaceList, isEvenAlong, isEvenUp, join, LONGEST, ShadeBox, SIDE_X, SIDE_Y, SIDE_Z, Skyline, UP } from './mesh-parts.js';
@@ -38,7 +38,8 @@ export function meshBlocks(bytes, shapes) {
 	}
 	free(marks, places, cells, piece.filled);
 	const { faces, parts } = join(solid);
-	return { solid: faces, clear: join([underWater, surface, clear]).faces, parts, lo: piece.lowest, h: height };
+	return { solid: faces, clear: join([underWater, surface, clear]).faces, parts, lo: piece.lowest, h: height,
+		biomes: readBiomes(bytes, piece.end) };
 }
 
 /** Returns the faces that can be seen: the quad of each, and in another list the number of the cell and the look. */

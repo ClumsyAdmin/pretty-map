@@ -4,8 +4,8 @@ import java.util.Arrays;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/** 16 x 16 x 16 blocks: the kinds of block in it, and which kind stands where (none when there is only one). */
-public record ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nullable [] data) {
+/** 16 x 16 x 16 blocks: the kinds of block in it, which kind stands where (none when there is only one), and the biomes. */
+public record ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nullable [] data, @NotNull Biomes biomes) {
 
     private static final int BLOCKS = 4096;
     private static final long MIX = 0x9e3779b97f4a7c15L;
@@ -20,6 +20,10 @@ public record ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nulla
                 kinds[i] = seen;
             }
         }
+    }
+
+    public ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nullable [] data) {
+        this(y, kinds, data, Biomes.PLAINS);
     }
 
     /** Writes what stands for each block's kind, in the order x, z, y. */
@@ -40,7 +44,7 @@ public record ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nulla
     }
 
     /**
-     * Changes when a block in the section changes. {@link Arrays#hashCode(long[])} would not do: it adds both halves of
+     * Changes when a block or a biome in the section changes. {@link Arrays#hashCode(long[])} would not do: it adds both halves of
      * a number up, so a row of equal blocks can become another one without a trace.
      */
     public int fingerprint() {
@@ -49,7 +53,7 @@ public record ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nulla
                 return fingerprintOfBlocks();
             }
         }
-        long sum = Arrays.hashCode(this.kinds) * 31L + this.y;
+        long sum = (Arrays.hashCode(this.kinds) * 31L + this.y ^ this.biomes.fingerprint()) * MIX;
         if (this.data != null) {
             for (long packed : this.data) {
                 sum = (sum ^ packed) * MIX;
@@ -65,7 +69,7 @@ public record ChunkSection(int y, @NotNull String @NotNull [] kinds, long @Nulla
         int[] blocks = new int[BLOCKS];
         int[] codes = Arrays.stream(this.kinds).mapToInt(String::hashCode).toArray();
         unpack(blocks, codes);
-        long sum = this.y;
+        long sum = (this.y ^ this.biomes.fingerprint()) * MIX;
         for (int block : blocks) {
             sum = (sum ^ block) * MIX;
             sum ^= sum >>> 32;

@@ -13,6 +13,7 @@ import com.minecraftcitiesnetwork.prettymap.city.Patch;
 import com.minecraftcitiesnetwork.prettymap.settings.PrettyMapSettings;
 import com.minecraftcitiesnetwork.prettymap.settings.StartSettings;
 import com.minecraftcitiesnetwork.prettymap.settings.WorldSettings;
+import com.minecraftcitiesnetwork.prettymap.shape.Climate;
 import com.minecraftcitiesnetwork.prettymap.shape.Packs;
 import com.minecraftcitiesnetwork.prettymap.store.GroundMap;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
@@ -96,9 +97,10 @@ public final class PrettyMap implements AutoCloseable {
      *
      * @param packs    where textures come from, the winning pack first
      * @param defaults the properties of a block when nothing else is said
+     * @param biomes   how it is in each biome that the server has, by their names
      */
     public record Surroundings(@NotNull List<Path> packs, @NotNull Function<String, Map<String, String>> defaults,
-                               @NotNull BooleanSupplier isServerBusy) {
+                               @NotNull Map<String, Climate> biomes, @NotNull BooleanSupplier isServerBusy) {
     }
 
     /** Opens the pages. {@link #start} has to follow before anything is drawn, and {@link #add} brings worlds in. */
@@ -109,7 +111,7 @@ public final class PrettyMap implements AutoCloseable {
         this.logger = logger;
         Files.createDirectories(folder);
         this.folders = new MapFolders(folder);
-        this.packs = new Packs(around.packs(), around.defaults(), logger);
+        this.packs = new Packs(around.packs(), around.defaults(), around.biomes(), logger);
         this.shapes = new ShapeFiles(folder);
         this.props = new PropFiles(folder);
         this.worker = new MapWorker(this.packs, this.shapes, this.props, around.isServerBusy(), () -> settings.get().corePercent(), this::tell, logger);

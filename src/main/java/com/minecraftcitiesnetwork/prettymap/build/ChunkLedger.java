@@ -22,8 +22,8 @@ final class ChunkLedger {
 
     /** Changes when the format of the drawn pieces changes, which makes everything be drawn anew. */
     private static final int FORMAT = 2;
-    /** Changes when the same blocks get another fingerprint than before. Nothing is drawn anew because of that. */
-    private static final int FINGERPRINTS = 1;
+    /** Changes when the same chunks get another fingerprint than before. Nothing is drawn anew because of that. */
+    private static final int FINGERPRINTS = 2;
     /** From a version that made them in another way, so it cannot be compared. */
     private static final int UNKNOWN = 0;
 

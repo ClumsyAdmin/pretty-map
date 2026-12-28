@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.prettymap.memory;
 
+import com.minecraftcitiesnetwork.prettymap.anvil.Biomes;
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
 import com.minecraftcitiesnetwork.prettymap.build.LiveChunks;
@@ -112,7 +113,7 @@ final class EventWatch implements LiveChunks, Listener, Runnable {
 
     private void copy(@NotNull ChunkPlace place) {
         if (this.world.isChunkLoaded(place.x(), place.z())) {
-            this.copies.add(place, this.world.getChunkAt(place.x(), place.z()).getChunkSnapshot(false, false, false));
+            this.copies.add(place, this.world.getChunkAt(place.x(), place.z()).getChunkSnapshot(false, true, false));
         }
     }
 
@@ -138,9 +139,17 @@ final class EventWatch implements LiveChunks, Listener, Runnable {
                 BlockData data = copy.getBlockData(i & 15, y + (i >> 8), i >> 4 & 15);
                 this.packer.add(this.nameOf.computeIfAbsent(data, this::name));
             }
-            sections.add(this.packer.take(y >> 4));
+            sections.add(this.packer.take(y >> 4, biomes(copy, y)));
         }
         return sections;
+    }
+
+    private static @NotNull Biomes biomes(@NotNull ChunkSnapshot copy, int bottom) {
+        String[] names = new String[64];
+        for (int i = 0; i < names.length; i++) {
+            names[i] = copy.getBiome((i & 3) * 4, bottom + (i >> 4) * 4, (i >> 2 & 3) * 4).getKey().toString();
+        }
+        return Biomes.of(names);
     }
 
     private @NotNull String name(@NotNull BlockData data) {

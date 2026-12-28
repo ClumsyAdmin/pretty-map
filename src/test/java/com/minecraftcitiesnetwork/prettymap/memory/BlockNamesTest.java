@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.prettymap.memory;
 
+import com.minecraftcitiesnetwork.prettymap.anvil.Biomes;
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
 import java.util.Map;
 import java.util.stream.IntStream;
@@ -30,7 +31,7 @@ class BlockNamesTest {
             for (int i = 0; i < 4096; i++) {
                 packer.add("kind" + i * 7 % kinds);
             }
-            ChunkSection section = packer.take(3);
+            ChunkSection section = packer.take(3, Biomes.PLAINS);
             int[] numbers = new int[4096];
             section.unpack(numbers, IntStream.range(0, section.kinds().length).toArray());
             String[] back = new String[4096];
@@ -49,6 +50,6 @@ class BlockNamesTest {
         for (int i = 0; i < 4096; i++) {
             packer.add("minecraft:air");
         }
-        Assertions.assertNull(packer.take(0).data());
+        Assertions.assertNull(packer.take(0, Biomes.PLAINS).data());
     }
 }

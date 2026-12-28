@@ -4,6 +4,7 @@ import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -67,6 +68,7 @@ public final class PatchBuilder {
     private final PieceWriter writer = new PieceWriter();
     private final RunCutter cutter = new RunCutter();
     private final CoarseCells coarse;
+    private final BiomeColours usual;
     private final int[] kinds = new int[4096];
     /** The marks of all blocks above in each column of a chunk. */
     private final int[] shut = new int[256];
@@ -88,6 +90,7 @@ public final class PatchBuilder {
         this.looks = looks;
         this.wall = looks.numberOf(WALL);
         this.coarse = new CoarseCells(looks, this.spread);
+        this.usual = looks.biome(Looks.USUAL_BIOME, 0, 0);
     }
 
     /** Where the chunks come from. */
@@ -121,13 +124,18 @@ public final class PatchBuilder {
         this.writer.startPatch();
         boolean isAll = places.size() == 1 && places.getFirst().equals(ALL);
         List<Box> changed = new ArrayList<>();
+        if (view.biomes == null) {
+            view.biomes = new BiomeMap(this.usual);
+        }
         for (Box place : places) {
             this.box = place.grow(2 * REACH).in(ALL);
-            fill(view, chunks);
+            Map<Box, List<ChunkSection>> sections = fill(view, chunks);
             if (view.kind == WorldKind.ROOFED) {
                 liftRoof();
             }
             leaveOutTheUnseen(view.kind);
+            sections.keySet().removeIf(chunk -> !chunk.meets(place));
+            sections.forEach((chunk, blocks) -> readBiomes(view, chunk, blocks));
             if (view.leftOut != null) {
                 cut(view.leftOut);
             }
@@ -135,6 +143,10 @@ public final class PatchBuilder {
             if (different != null) {
                 changed.add(different);
             }
+        }
+        Box repainted = view.biomes.takeChanged();
+        if (repainted != null) {
+            changed.add(repainted);
         }
         List<Piece> pieces = new ArrayList<>();
         List<Patch.Ground> ground = new ArrayList<>();
@@ -180,7 +192,8 @@ public final class PatchBuilder {
             }
             GroundSums sums = new GroundSums(place.in(INSIDE).columns() == 0 ? new Box(0, 0, 0, 0)
                     : place.in(INSIDE).movedBy(-MARGIN));
-            CoarseCells.Result cells = this.coarse.build(cells(), bottom, high, view.kind, sums, view.skin);
+            CoarseCells.Result cells = this.coarse.build(cells(), bottom, high, view.kind, sums, view.skin,
+                    view.biomes);
             Box part = place.grow(CoarseCells.REACH).in(ALL);
             Box different2 = view.cells2.take(cells.cells2(), part.dividedBy(2), this.cutter);
             Box different4 = view.cells4.take(cells.cells4(), part.dividedBy(4), this.cutter);
@@ -216,9 +229,12 @@ public final class PatchBuilder {
             Box box = new Box(margin + i % across * Piece.CELLS - 1, margin + i / across * Piece.CELLS - 1, Piece.WIDE,
                     Piece.WIDE);
             if (places.stream().anyMatch(box::meets)) {
-                pieces.add(new Piece(level, view.patchX * across + i % across, view.patchZ * across + i / across,
-                        this.writer.write(columns, box.x(), box.z(), bottom,
-                                level == 1 ? view.skin.of(i % across, i / across) : null)));
+                ByteBuffer content = this.writer.write(columns, box.x(), box.z(), bottom,
+                        level == 1 ? view.skin.of(i % across, i / across) : null);
+                if (level == 0 && content != null) {
+                    content = this.writer.append(content, view.biomes.ofPiece(i % across, i / across));
+                }
+                pieces.add(new Piece(level, view.patchX * across + i % across, view.patchZ * across + i / across, content));
             }
         }
     }
@@ -239,7 +255,8 @@ public final class PatchBuilder {
         }
     }
 
-    private void fill(@NotNull PatchView view, @NotNull Chunks chunks) {
+    /** Returns what each chunk holds. */
+    private @NotNull Map<Box, List<ChunkSection>> fill(@NotNull PatchView view, @NotNull Chunks chunks) {
         Map<Box, List<ChunkSection>> all = new LinkedHashMap<>();
         int top = 0;
         for (int z = this.box.z() / 16; z * 16 < this.box.endZ(); z++) {
@@ -264,6 +281,32 @@ public final class PatchBuilder {
         } else {
             all.forEach((chunk, sections) -> sections.forEach(section -> place(section, chunk)));
         }
+        return all;
+    }
+
+    /** Biomes lie above each other too. What counts is the one of the highest ground, as what stands on it is mostly in the same. */
+    private void readBiomes(@NotNull PatchView view, @NotNull Box chunk, @NotNull List<ChunkSection> sections) {
+        for (int z = chunk.z(); z < chunk.endZ(); z += BiomeMap.CELL) {
+            for (int x = chunk.x(); x < chunk.endX(); x += BiomeMap.CELL) {
+                int ground = 1;
+                for (int i = 0; i < BiomeMap.CELL * BiomeMap.CELL; i++) {
+                    int column = (z - this.box.z() + i / BiomeMap.CELL) * this.box.wide() + x - this.box.x() + i % BiomeMap.CELL;
+                    ground = Math.max(ground, this.outsideFrom[column]);
+                }
+                view.biomes.put(x / BiomeMap.CELL, z / BiomeMap.CELL, this.looks.biome(biomeAt(sections, x, ground - 1, z),
+                        view.patchX * Patch.SIZE - MARGIN + x + BiomeMap.CELL / 2,
+                        view.patchZ * Patch.SIZE - MARGIN + z + BiomeMap.CELL / 2));
+            }
+        }
+    }
+
+    private static @NotNull String biomeAt(@NotNull List<ChunkSection> sections, int x, int y, int z) {
+        for (ChunkSection section : sections) {
+            if (section.y() * 16 - BOTTOM == y / 16 * 16) {
+                return section.biomes().at((x & 15) / BiomeMap.CELL, (y & 15) / BiomeMap.CELL, (z & 15) / BiomeMap.CELL);
+            }
+        }
+        return Looks.USUAL_BIOME;
     }
 
     /**

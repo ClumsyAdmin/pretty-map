@@ -1,6 +1,6 @@
 // Fetches the pieces of the city that the picture needs, and keeps them on the graphics chip.
 import { free } from './free.js';
-import { discard, upload, uploadSkin } from './graphics.js';
+import { discard, upload, uploadBiomes, uploadSkin } from './graphics.js';
 import { BLOCKS, COARSEST, LAST_CELLS, nameOf, namesAbove, PICTURES, PROPS, ROUGH, TALLEST, widthOf } from './levels.js';
 import { Pictures } from './pictures.js';
 import { touch, wake } from './redraw.js';
@@ -283,7 +283,8 @@ export class Pieces {
 		piece.solid = upload(this.#gl, mesh.solid);
 		piece.clear = upload(this.#gl, mesh.clear);
 		piece.skin = uploadSkin(this.#gl, mesh.skin);
-		free(...[mesh.solid, mesh.clear, mesh.skin].filter(Boolean));
+		piece.biomes = uploadBiomes(this.#gl, mesh.biomes);
+		free(...[mesh.solid, mesh.clear, mesh.skin, mesh.biomes?.picture].filter(Boolean));
 		this.#bytes += sizeOf(piece);
 		piece.parts = mesh.parts;
 		piece.lowest = mesh.lo;
@@ -298,8 +299,9 @@ export class Pieces {
 		discard(this.#gl, piece.solid);
 		discard(this.#gl, piece.clear);
 		discard(this.#gl, piece.skin);
+		discard(this.#gl, piece.biomes);
 		// It may still be fading
-		piece.solid = piece.clear = piece.skin = null;
+		piece.solid = piece.clear = piece.skin = piece.biomes = null;
 	}
 
 	/** Lets go of what was not seen for a while. */

@@ -12,7 +12,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Takes the blocks out of saved chunks and steps over everything else, which is most of it. For one thread at a time, as
+ * Takes the blocks and biomes out of saved chunks and steps over everything else, which is most of it. For one thread at a time, as
  * it remembers names from chunk to chunk.
  */
 final class ChunkNbt {
@@ -26,6 +26,8 @@ final class ChunkNbt {
 
     private final KnownTexts names = new KnownTexts();
     private final KnownTexts states = new KnownTexts();
+    /** Most sections have a single biome, and each of those is kept only once. */
+    private final Map<String, Biomes> biomes = new HashMap<>();
     private ByteBuffer in = ByteBuffer.allocate(0);
 
     /** @param nbt starts with a chunk; what comes after it does not matter */
@@ -97,14 +99,16 @@ final class ChunkNbt {
     private @Nullable ChunkSection section() {
         int y = 0;
         Blocks blocks = null;
+        Biomes biomes = Biomes.PLAINS;
         for (int type = this.in.get(); type != 0; type = this.in.get()) {
             switch (string()) {
                 case "Y" -> y = ((Number) value(type)).intValue();
                 case "block_states" -> blocks = blocks(type);
+                case "biomes" -> biomes = biomes(type);
                 default -> skip(type);
             }
         }
-        return blocks == null || blocks.kinds.length == 0 ? null : new ChunkSection(y, blocks.kinds, blocks.data);
+        return blocks == null || blocks.kinds.length == 0 ? null : new ChunkSection(y, blocks.kinds, blocks.data, biomes);
     }
 
     private record Blocks(@NotNull String @NotNull [] kinds, long @Nullable [] data) {
@@ -132,6 +136,39 @@ final class ChunkNbt {
             }
         }
         return new Blocks(kinds, data);
+    }
+
+    private @NotNull Biomes biomes(int type) {
+        if (type != COMPOUND) {
+            skip(type);
+            return Biomes.PLAINS;
+        }
+        String[] names = new String[0];
+        long[] data = null;
+        for (int kind = this.in.get(); kind != 0; kind = this.in.get()) {
+            String name = string();
+            if (name.equals("palette") && kind == LIST) {
+                names = biomeNames();
+            } else if (name.equals("data") && kind == LONG_ARRAY) {
+                data = (long[]) value(kind);
+            } else {
+                skip(kind);
+            }
+        }
+        if (names.length > 1 && data != null) {
+            return new Biomes(names, data);
+        }
+        return names.length == 0 ? Biomes.PLAINS
+                : this.biomes.computeIfAbsent(names[0], name -> new Biomes(new String[] {name}, null));
+    }
+
+    private @NotNull String @NotNull [] biomeNames() {
+        int type = this.in.get();
+        String[] names = new String[Math.max(0, this.in.getInt())];
+        for (int i = 0; i < names.length; i++) {
+            names[i] = String.valueOf(value(type));
+        }
+        return names;
     }
 
     private @NotNull String @NotNull [] kinds() {

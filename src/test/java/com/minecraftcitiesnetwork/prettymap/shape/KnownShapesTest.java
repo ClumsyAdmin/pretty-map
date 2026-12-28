@@ -78,7 +78,7 @@ class KnownShapesTest {
         long start = System.nanoTime();
         try (Assets assets = new Assets(List.of(KNOWN.resolve("assets/nexo"), KNOWN.resolve("assets/vanilla")),
                 Logger.getLogger("test"))) {
-            BlockShapes shapes = new BlockShapes(assets, name -> defaults(report, name), names);
+            BlockShapes shapes = new BlockShapes(assets, name -> defaults(report, name), Map.of(), names);
             JsonObject is = rows(JsonParser.parseString(shapes.json()).getAsJsonObject());
             byte[] isTextures = shapes.textures();
             long took = (System.nanoTime() - start) / 1_000_000;

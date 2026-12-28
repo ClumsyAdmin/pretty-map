@@ -61,7 +61,7 @@ class MapUpdateTest {
     /** What a page has loaded. */
     private final Map<PieceStore.Key, byte[]> page = new HashMap<>();
     private final Map<PieceStore.Key, Integer> pageVersions = new HashMap<>();
-    private Map<ChunkPlace, byte[][]> saved = this.world.copy();
+    private RandomWorld.Copy saved = this.world.copy();
     private int savedAt = 1000;
     private int steps;
     private long clock = LATER;
