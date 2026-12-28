@@ -190,7 +190,7 @@ final class MemoryWatch implements LiveChunks, Listener {
         for (int i = 0; i < kinds.length; i++) {
             kinds[i] = this.nameOf.computeIfAbsent(packed.kinds().get(i), this::name);
         }
-        return new ChunkSection(y, kinds, packed.data());
+        return new ChunkSection(y, kinds, packed.data(), this.server.biomes(section));
     }
 
     /** The server writes its kinds of block as {@code Block{minecraft:lever}[face=wall,powered=false]}. */

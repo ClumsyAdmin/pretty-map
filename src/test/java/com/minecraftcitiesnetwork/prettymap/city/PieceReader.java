@@ -1,7 +1,9 @@
 package com.minecraftcitiesnetwork.prettymap.city;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import org.jetbrains.annotations.NotNull;
 
 /** Reads pieces back, as {@code docs/map-format.md} describes them. */
@@ -77,6 +79,50 @@ final class PieceReader {
         int spot = this.at + z * Skin.WIDE + x;
         int high = colours.length > 256 ? (this.content[spot + Skin.WIDE * Skin.WIDE] & 255) << 8 : 0;
         return colours[this.content[spot] & 255 | high];
+    }
+
+    /** The colours of the biomes of a piece of level 0, place by place, or none when it has the usual ones. */
+    @NotNull List<BiomeColours> biomes() {
+        this.at = this.end;
+        List<BiomeColours> met = new ArrayList<>();
+        for (int left = this.at == this.content.length ? 0 : varint(); left > 0; left--) {
+            met.add(new BiomeColours(colour(), colour(), colour()));
+        }
+        int[] places = new int[BiomeMap.PIECE * BiomeMap.PIECE];
+        int expected = met.size() < 2 ? places.length : varint();
+        for (int i = 0; i < places.length; i++) {
+            if (expected-- > 0) {
+                places[i] = guess(places, i % BiomeMap.PIECE, i / BiomeMap.PIECE);
+            } else {
+                places[i] = varint();
+                expected = this.at == this.content.length ? places.length : varint();
+            }
+        }
+        return met.isEmpty() ? met : Arrays.stream(places).mapToObj(met::get).toList();
+    }
+
+    private static int guess(int @NotNull [] places, int x, int z) {
+        int at = z * BiomeMap.PIECE + x;
+        if (z == 0) {
+            return x == 0 ? 0 : places[at - 1];
+        }
+        int north = places[at - BiomeMap.PIECE];
+        return x > 0 && north == places[at - BiomeMap.PIECE - 1] ? places[at - 1] : north;
+    }
+
+    private int varint() {
+        int number = 0;
+        int shift = 0;
+        do {
+            number |= (this.content[this.at] & 127) << shift;
+            shift += 7;
+        } while (this.content[this.at++] < 0);
+        return number;
+    }
+
+    private int colour() {
+        this.at += 3;
+        return (this.content[this.at - 3] & 255) << 16 | (this.content[this.at - 2] & 255) << 8 | this.content[this.at - 1] & 255;
     }
 
     int cell(int x, int y, int z) {

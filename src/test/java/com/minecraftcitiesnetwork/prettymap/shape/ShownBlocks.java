@@ -108,7 +108,7 @@ final class ShownBlocks {
 
     @NotNull BlockShapes shapes() throws IOException {
         try (Assets assets = new Assets(List.of(this.pack.getParent().getParent()), Logger.getLogger("test"))) {
-            return new BlockShapes(assets, name -> Map.of(), List.of());
+            return new BlockShapes(assets, name -> Map.of(), Map.of(), List.of());
         }
     }
 

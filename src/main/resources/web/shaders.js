@@ -1,4 +1,6 @@
 // What the graphics chip does with the faces from the mesh files. Each face is two numbers, taken apart here.
+import { ALONG, SQUASH } from './waters.js';
+
 // The chip has to keep everything that a corner hands to the pixels (`out`), for millions of corners and several pictures
 // at once. That is most of its memory, so a corner hands over as little as possible, and packs it into one number.
 const START = `#version 300 es
@@ -79,11 +81,13 @@ vec3 lightOf(int side, float corner, float sky) {
 /** Rough cells of water stand a little higher than the fine water beside them. In the shade, that step would be a dark line.
 From near by deep water shows no shade of what floats above it, so from afar it has none either. */
 const WATERY = `
+uniform mat4 waters;   // of waters.js
+
 float watery(vec3 own) {
-	// From deep to shallow
-	vec3 deep = vec3(.145, .408, .447), way = vec3(.275, .549, .647) - deep;
-	vec3 nearest = deep + way * clamp(dot(own - deep, way) / dot(way, way), 0., 1.);
-	return 1. - smoothstep(.04, .1, distance(own, nearest));
+	const vec3 along = vec3(${ALONG});
+	vec3 squashed = own - ${SQUASH} * dot(own, along) * along;
+	vec4 far = waters * vec4(squashed, 1) + dot(squashed, squashed);
+	return 1. - smoothstep(.04, .1, sqrt(max(0., min(min(far.x, far.y), min(far.z, far.w)))));
 }
 `;
 
@@ -122,17 +126,33 @@ uniform sampler2DArray pictures;
 uniform float clear;   // 1 while glass and water are drawn
 uniform float lens;
 uniform vec3 tints[8];
+// What the biome paints grass, leaves and water with, which are the tints 1 to 3: the same all over the piece, or mixed
+uniform vec3 biome[3];
+uniform bool isMixed;
+uniform sampler2DArray biomes;
+uniform mat3x2 across;   // turns a direction into a way on that picture
+uniform vec2 eyeOver;   // where on it the eye is
 centroid in vec2 uv;
 in float open;
 flat in uint kind;
 
-const vec3 PANE = vec3(.47, .60, .70), DEEP = vec3(.145, .408, .447), SKY = vec3(.663, .804, .918);
+const vec3 PANE = vec3(.47, .60, .70), SKY = vec3(.663, .804, .918);
+
+vec3 tintOf(int painted) {
+	if (painted < 1 || painted > 3) return tints[painted];
+	if (!isMixed) return biome[painted - 1];
+	// Few pixels need the place, so the corners need not hand it over
+	vec2 place = across * vec3(gl_FragCoord.xy * lookAt.xy + lookAt.zw, 1) / gl_FragCoord.w + eyeOver;
+	return textureLod(biomes, vec3(place, painted - 1), 0.).rgb;
+}
 
 void main() {
 	// Glass and water as well: laid over what stands in for them they would be there twice, and too bright
 	if (grain() >= amount) discard;
 	vec4 colour = texture(pictures, vec3(uv, float(kind & 65535u)));
-	vec3 light = tints[kind >> 16 & 7u] * lightOf(int(kind >> 19 & 7u), open, float(kind >> 22 & 7u) / 6.);
+	int painted = int(kind >> 16 & 7u);
+	vec3 tint = tintOf(painted);
+	vec3 light = tint * lightOf(int(kind >> 19 & 7u), open, float(kind >> 22 & 7u) / 6.);
 	float depth = float(kind >> 25 & 7u) / 7., glass = float(kind >> 28);
 	// From afar windows are closed, and the rooms behind them are left out
 	float shut = glass * smoothstep(95., 140., distanceOf() * lens);
@@ -149,8 +169,8 @@ void main() {
 	}
 	colour.a = mix(colour.a, .96, shut);
 	vec3 shown = mix(colour.rgb, PANE, .28 * shut) * lit;
-	if (depth > 0.) {
-		shown = mix(shown, DEEP, min(1., depth * 1.15));
+	if (depth > 0. && painted == 3) {   // lava has a depth too
+		shown = mix(shown, .65 * tint, min(1., depth * 1.15));
 		colour.a = mix(colour.a, .97, sqrt(depth));
 	}
 	if (clear == 1.) {
@@ -274,6 +294,6 @@ in vec3 place;
 void main() {
 	if (distance(place.xz, middle) < land) discard;
 	// All the way, or its far end would be a line across the sky
-	result = vec4(fog(vec3(.172, .441, .475), 1.), 1);
+	result = vec4(fog(vec3(.182, .322, .580), 1.), 1);
 }`,
 };

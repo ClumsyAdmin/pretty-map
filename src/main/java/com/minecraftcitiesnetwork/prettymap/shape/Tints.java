@@ -1,19 +1,21 @@
 package com.minecraftcitiesnetwork.prettymap.shape;
 
+import com.minecraftcitiesnetwork.prettymap.city.BiomeColours;
 import java.util.Map;
 import org.jetbrains.annotations.NotNull;
 
-/** Minecraft paints grass, leaves and water while it draws them. The map uses one shade of each. */
+/** Minecraft paints grass, leaves and water while it draws them. */
 final class Tints {
 
-    static final int WATER = 3;
-    /** The page paints these itself. It has room for eight. */
-    static final double[][] SHADES = {{1, 1, 1}, {.50, .69, .32}, {.42, .60, .24}, {.22, .62, .72}, {.38, .60, .38},
-            {.50, .65, .33}, {.13, .50, .19}};
+    /**
+     * The page paints these itself. It has room for eight. The three after the first are those of {@link BiomeColours}: here
+     * they are white, as each biome has its own.
+     */
+    static final double[][] SHADES = {{1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {.38, .60, .38}, {.50, .65, .33}, {.13, .50, .19}};
 
     static final Tint NONE = new Tint(0, Pictures.UNPAINTED);
-    private static final Tint GRASS = new Tint(1, Pictures.UNPAINTED);
-    private static final Tint LEAVES = new Tint(2, Pictures.UNPAINTED);
+    private static final Tint GRASS = new Tint(BiomeColours.GRASS, Pictures.UNPAINTED);
+    private static final Tint LEAVES = new Tint(BiomeColours.LEAVES, Pictures.UNPAINTED);
     private static final Tint SPRUCE = new Tint(4, Pictures.UNPAINTED);
     private static final Tint BIRCH = new Tint(5, Pictures.UNPAINTED);
     private static final Tint LILY = new Tint(6, Pictures.UNPAINTED);
@@ -30,6 +32,11 @@ final class Tints {
     private Tints() {
     }
 
+    /** Whether each biome has its own colour for a shade. */
+    static boolean isOfBiome(int shade) {
+        return shade >= BiomeColours.GRASS && shade <= BiomeColours.WATER;
+    }
+
     /** The same blocks as in the game's own list. @param layer the {@code tintindex} of the face */
     static @NotNull Tint of(@NotNull String block, int layer, @NotNull Map<String, String> properties) {
         int painted = block.equals("pink_petals") || block.equals("wildflowers") ? 1 : 0;
@@ -44,7 +51,7 @@ final class Tints {
             case "birch_leaves" -> BIRCH;
             case "leaf_litter" -> DRY_LEAVES;
             case "lily_pad" -> LILY;
-            case "water_cauldron" -> new Tint(WATER, Pictures.UNPAINTED);
+            case "water_cauldron" -> new Tint(BiomeColours.WATER, Pictures.UNPAINTED);
             case "attached_melon_stem", "attached_pumpkin_stem" -> stem(GROWN);
             case "melon_stem", "pumpkin_stem" -> stem(number(properties, "age"));
             case "redstone_wire" -> redstone(number(properties, "power") / 15.);

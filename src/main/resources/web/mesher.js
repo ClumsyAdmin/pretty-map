@@ -51,7 +51,7 @@ onmessage = async ({ data: message }) => {
 			const start = performance.now(), mesh = build(message.kind, bytes, known);
 			left.delete(id);
 			postMessage({ id, ms: performance.now() - start, ...mesh },
-				[mesh.solid, mesh.clear, mesh.skin].filter(Boolean).map(({ buffer }) => buffer));
+				[mesh.solid, mesh.clear, mesh.skin, mesh.biomes?.picture].filter(Boolean).map(({ buffer }) => buffer));
 		}
 		// One that changed is remembered: it is likely to change again
 		if (!message.base) free(file.bytes);

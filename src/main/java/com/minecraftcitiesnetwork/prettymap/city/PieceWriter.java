@@ -89,6 +89,18 @@ final class PieceWriter {
         return ByteBuffer.allocate(cells.capacity() + worn.capacity()).put(cells).put(worn).flip();
     }
 
+    /** Puts more bytes behind the piece that was written last. */
+    @NotNull ByteBuffer append(@NotNull ByteBuffer piece, byte @NotNull [] more) {
+        if (more.length == 0) {
+            return piece;
+        }
+        if (this.out.remaining() < more.length) {
+            return ByteBuffer.allocate(piece.capacity() + more.length).put(piece).put(more).flip();
+        }
+        this.out.put(more);
+        return this.out.slice(piece.arrayOffset(), piece.capacity() + more.length);
+    }
+
     private void forgetKinds() {
         for (int i = 0; i < this.kindCount; i++) {
             this.placeOf[this.kinds[i]] = 0;

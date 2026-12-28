@@ -15,6 +15,7 @@ public final class Packs {
 
     private final List<Path> own;
     private final Function<String, Map<String, String>> defaults;
+    private final Map<String, Climate> biomes;
     private final Logger logger;
     // Guarded by this
     private List<Path> added = List.of();
@@ -23,10 +24,13 @@ public final class Packs {
     /**
      * @param own      those that are always there, the winning one first
      * @param defaults the properties a block has when nothing else is said, by its name
+     * @param biomes   those that the server has, by their names
      */
-    public Packs(@NotNull List<Path> own, @NotNull Function<String, Map<String, String>> defaults, @NotNull Logger logger) {
+    public Packs(@NotNull List<Path> own, @NotNull Function<String, Map<String, String>> defaults,
+                 @NotNull Map<String, Climate> biomes, @NotNull Logger logger) {
         this.own = List.copyOf(own);
         this.defaults = defaults;
+        this.biomes = biomes;
         this.logger = logger;
     }
 
@@ -61,6 +65,6 @@ public final class Packs {
 
     /** @param known the kinds of block met before, in the order of their numbers */
     public @NotNull BlockShapes shapes(@NotNull Assets assets, @NotNull List<String> known) {
-        return new BlockShapes(assets, this.defaults, known);
+        return new BlockShapes(assets, this.defaults, this.biomes, known);
     }
 }

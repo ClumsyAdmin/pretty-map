@@ -1,6 +1,7 @@
 package com.minecraftcitiesnetwork.prettymap.shape;
 
 import com.google.gson.JsonObject;
+import com.minecraftcitiesnetwork.prettymap.city.BiomeColours;
 import com.minecraftcitiesnetwork.prettymap.city.Looks;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -24,18 +25,20 @@ public final class BlockShapes implements Looks {
             "rail|torch|grass|flower|petals|button|pressure_plate|carpet|lantern|chain|rod|banner|conduit|redstone_wire");
     /** So thin that it only paints what it lies on. */
     private static final Pattern FLAT = Pattern.compile("(minecraft:)?(snow(\\[layers=[12]])?|\\w+_carpet(\\[.*)?)");
-    private static final int DEEP_WATER = 37 << 16 | 104 << 8 | 114;
+    /** Before a biome paints it: CoarseCells has the same. */
+    private static final int DEEP_WATER = 166 << 16 | 166 << 8 | 166;
 
     private final Assets assets;
     private final Function<String, Map<String, String>> defaults;
     private final ShapeTable table;
     private final ModelReader reader;
+    private final BiomePaints biomes;
     private final List<String> names = new ArrayList<>();
     /** A number is in here only once all facts about it are, so whoever finds one needs no lock. */
     private final Map<String, Integer> numbers = new ConcurrentHashMap<>();
     private final List<Entry> entries = new ArrayList<>();
     // Read from other threads without a lock, so they are swapped whole when they grow
-    private volatile Facts facts = new Facts(new byte[0], new int[0], new float[0], new float[0], new float[0]);
+    private volatile Facts facts = new Facts(new byte[0], new int[0], new byte[0], new int[0], new float[0], new float[0], new float[0]);
 
     private final NumberRows shadeRows = new NumberRows(Tints.SHADES.length);
     private final NumberRows quadRows = new NumberRows(ShapeTable.NUMBERS);
@@ -45,7 +48,8 @@ public final class BlockShapes implements Looks {
     private int lastQuad;
     private int textLength;
 
-    private record Facts(byte @NotNull [] kinds, int @NotNull [] colours, float @NotNull [] fills,
+    private record Facts(byte @NotNull [] kinds, int @NotNull [] colours, byte @NotNull [] paints, int @NotNull [] painted,
+                         float @NotNull [] fills,
                          float @NotNull [] covers, float @NotNull [] denses) {
     }
 
@@ -53,10 +57,12 @@ public final class BlockShapes implements Looks {
      * @param fluid  whether it is water or lava itself
      * @param wet    whether water or lava is where it is, so also what stands in water
      * @param own    how many of the faces are its own, and not those of the water around it
+     * @param paint  which colour of the biome it has, or 0
+     * @param painted the part of its colour that has it
      * @param hasTop whether it has a face that looks up, or is as simple as grass
      */
     private record Entry(@NotNull List<Face> faces, boolean solid, boolean merges, boolean fluid, boolean wet, int own, int colour,
-                         boolean hasTop) {
+                         int paint, int painted, boolean hasTop) {
     }
 
     /** How a face lies, for the page: its side in the lowest three bits, and then these. */
@@ -81,17 +87,20 @@ public final class BlockShapes implements Looks {
 
     /**
      * @param defaults the properties a block has when nothing else is said, by its name. Worlds leave those out
+     * @param biomes   those that the server has, by their names
      * @param known    the kinds met before, in their old order, so that pieces written with them stay right
      */
     public BlockShapes(@NotNull Assets assets, @NotNull Function<String, Map<String, String>> defaults,
-                       @NotNull List<String> known) {
+                       @NotNull Map<String, Climate> biomes, @NotNull List<String> known) {
         this.assets = assets;
         this.defaults = defaults;
         this.table = new ShapeTable(assets);
         this.reader = new ModelReader(assets, this.table);
+        this.biomes = new BiomePaints(assets, biomes);
+        BiomeColours usual = biome(USUAL_BIOME, 0, 0);
         for (int i = 0; i < Tints.SHADES.length; i++) {
-            for (double part : Tints.SHADES[i]) {
-                this.shadeRows.add(i, part);
+            for (int k = 0; k < 3; k++) {
+                this.shadeRows.add(i, Tints.isOfBiome(i) ? (usual.of(i) >> 16 - 8 * k & 255) / 255. : Tints.SHADES[i][k]);
             }
         }
         numberOf("minecraft:air");
@@ -135,12 +144,14 @@ public final class BlockShapes implements Looks {
         if (number >= old.kinds.length) {
             int size = Math.max(1024, number * 2);
             now = new Facts(Arrays.copyOf(old.kinds, size), Arrays.copyOf(old.colours, size),
-                    Arrays.copyOf(old.fills, size), Arrays.copyOf(old.covers, size), Arrays.copyOf(old.denses, size));
+                    Arrays.copyOf(old.paints, size), Arrays.copyOf(old.painted, size), Arrays.copyOf(old.fills, size), Arrays.copyOf(old.covers, size), Arrays.copyOf(old.denses, size));
         }
         boolean lava = name.equals("minecraft:lava");
         now.kinds[number] = (byte) ((entry.solid ? SOLID : 0) | (name.contains("glass") ? GLASS : 0)
                 | (name.startsWith("minecraft:water") ? WATER : 0));
-        now.colours[number] = entry.fluid && !lava ? DEEP_WATER : entry.colour;
+        now.colours[number] = entry.colour;
+        now.paints[number] = (byte) entry.paint;
+        now.painted[number] = entry.fluid && !lava ? DEEP_WATER : entry.painted;
         now.fills[number] = entry.fluid ? 1 : flat || !entry.hasTop ? 0 : entry.solid || entry.merges ? 1
                 : entry.own > 4 && !THIN.matcher(name).find() ? .6f : 0;
         List<Face> own = entry.faces.subList(0, entry.own);
@@ -169,7 +180,7 @@ public final class BlockShapes implements Looks {
 
     private @NotNull Entry read(@NotNull String name, @NotNull String plain, @NotNull Map<String, String> properties) {
         if (UNSEEN.matcher(plain).matches()) {
-            return new Entry(List.of(), false, false, false, false, 0, 0, false);
+            return new Entry(List.of(), false, false, false, false, 0, 0, 0, 0, false);
         }
         if (FLUID.matcher(plain).matches()) {
             return fluid(name, plain.equals("lava"), Integer.parseInt(properties.getOrDefault("level", "0")));
@@ -193,7 +204,7 @@ public final class BlockShapes implements Looks {
     private @NotNull Entry inWater(@NotNull Entry dry) {
         List<Face> faces = new ArrayList<>(dry.faces);
         faces.addAll(fluid("minecraft:water", false, 0).faces);
-        return new Entry(List.copyOf(faces), false, dry.merges, false, true, dry.own, dry.colour, dry.hasTop);
+        return new Entry(List.copyOf(faces), false, dry.merges, false, true, dry.own, dry.colour, dry.paint, dry.painted, dry.hasTop);
     }
 
     private @NotNull Entry fluid(@NotNull String name, boolean lava, int level) {
@@ -212,7 +223,7 @@ public final class BlockShapes implements Looks {
 
     private @NotNull List<Face> fluidBox(@NotNull String name, boolean lava, double high) {
         return this.reader.box(name, lava ? "block/lava_still" : "block/water_still", new double[3],
-                new double[] {16, high, 16}, lava ? 0 : Tints.WATER);
+                new double[] {16, high, 16}, lava ? 0 : BiomeColours.WATER);
     }
 
     /**
@@ -236,12 +247,14 @@ public final class BlockShapes implements Looks {
                 : (int) (sum[0] / area) << 16 | (int) (sum[1] / area) << 8 | (int) (sum[2] / area);
         // Lid and box of a shulker close their place only together
         return new Entry(entry.faces, entry.solid || plain.endsWith("shulker_box"), false, false, false, entry.own, colour,
-                entry.hasTop);
+                0, 0, entry.hasTop);
     }
 
     private @NotNull Entry entry(@NotNull List<Face> faces, boolean merges, boolean fluid) {
         int covered = 0;
         double[] sum = new double[3];
+        double[] painted = new double[3];
+        int paint = 0;
         int count = 0;
         // Crops have none, and are seen from the side
         boolean hasTop = faces.size() < 5 && !faces.isEmpty() || faces.stream().anyMatch(face -> face.side() == 3);
@@ -251,15 +264,20 @@ public final class BlockShapes implements Looks {
                 covered |= 1 << face.side();
             }
             if (face.side() == 3 || faces.size() < 5 || !hasTop) {
+                boolean isOfBiome = Tints.isOfBiome(face.tint());
+                paint = isOfBiome ? face.tint() : paint;
                 for (int i = 0; i < 3; i++) {
-                    sum[i] += texture.mean()[i] * Tints.SHADES[face.tint()][i];
+                    (isOfBiome ? painted : sum)[i] += texture.mean()[i] * Tints.SHADES[face.tint()][i];
                 }
                 count++;
             }
         }
-        int colour = count == 0 ? 0 : (int) (sum[0] / count) << 16 | (int) (sum[1] / count) << 8
-                | (int) (sum[2] / count);
-        return new Entry(List.copyOf(faces), covered == 63, merges, fluid, fluid, faces.size(), colour, hasTop);
+        return new Entry(List.copyOf(faces), covered == 63, merges, fluid, fluid, faces.size(), mean(sum, count), paint,
+                mean(painted, count), hasTop);
+    }
+
+    private static int mean(double @NotNull [] sum, int count) {
+        return count == 0 ? 0 : (int) (sum[0] / count) << 16 | (int) (sum[1] / count) << 8 | (int) (sum[2] / count);
     }
 
     @Override
@@ -288,6 +306,21 @@ public final class BlockShapes implements Looks {
     }
 
     @Override
+    public int paint(int state) {
+        return this.facts.paints[state];
+    }
+
+    @Override
+    public int painted(int state) {
+        return this.facts.painted[state];
+    }
+
+    @Override
+    public @NotNull BiomeColours biome(@NotNull String name, int x, int z) {
+        return this.biomes.at(name, x, z);
+    }
+
+    @Override
     public float fill(int state) {
         return this.facts.fills[state];
     }
@@ -302,12 +335,14 @@ public final class BlockShapes implements Looks {
         return this.facts.denses[state];
     }
 
-    /** Changes when a kind of block fills its place, shines or is coloured in another way than before. */
+    /** Changes when a kind of block fills its place, shines or is coloured in another way than before, or a biome. */
     public synchronized long fingerprint(int count) {
-        long sum = 17;
+        long sum = this.biomes.fingerprint();
         for (int i = 0; i < count; i++) {
             sum = sum * 31 + this.facts.kinds[i];
             sum = sum * 31 + this.facts.colours[i];
+            sum = sum * 31 + this.facts.paints[i];
+            sum = sum * 31 + this.facts.painted[i];
             sum = sum * 31 + Float.floatToIntBits(this.facts.fills[i]);
             sum = sum * 31 + Float.floatToIntBits(this.facts.covers[i]);
             sum = sum * 31 + Float.floatToIntBits(this.facts.denses[i]);
@@ -362,7 +397,7 @@ public final class BlockShapes implements Looks {
                 this.entryRows.add(i, facts[i]);
             }
             for (Face face : entry.faces) {
-                boolean clear = this.table.picture(face.texture()).clear() || entry.wet && face.tint() == Tints.WATER;
+                boolean clear = this.table.picture(face.texture()).clear() || entry.wet && face.tint() == BiomeColours.WATER;
                 this.entryRows.add(facts.length, face.quad() - this.lastQuad);
                 this.entryRows.add(facts.length + 1,
                         face.side() | (face.flush() ? FLUSH : 0) | (face.cube() ? COVERS : 0) | (clear ? CLEAR : 0) | face.fluid());

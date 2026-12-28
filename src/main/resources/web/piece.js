@@ -7,6 +7,9 @@ export const SIZE = 64;
 /** Colours along each side of what a piece of cells wears on top. */
 export const SKIN = 128;
 
+/** Biomes along each side of a piece of blocks: one for each 4 x 4 of them, and one more on each side. */
+export const BIOMES_WIDE = 18;
+
 /** The air of rooms, which is seen only through glass. */
 export const ROOM = 65534;
 
@@ -50,6 +53,41 @@ export function readSkin(bytes, from) {
 	const skin = new Uint16Array(spots), at = from + 2 + 2 * count, isLong = count > 256;
 	for (let i = 0; i < spots; i++) skin[i] = colours[bytes[at + i] | (isLong ? bytes[at + spots + i] << 8 : 0)];
 	return skin;
+}
+
+/**
+ * Returns how biomes paint a piece of level 0: the colours of grass, leaves and water for each of them, and when there are
+ * several, a picture of each of the three for the graphics chip. `from` is where the blocks end. Null when all is as usual.
+ */
+export function readBiomes(bytes, from) {
+	if (from >= bytes.length) return null;
+	let at = from;
+	const number = () => {
+		let value = 0;
+		for (let shift = 0; ; shift += 7) {
+			const byte = bytes[at++];
+			value |= (byte & 127) << shift;
+			if (byte < 128) return value;
+		}
+	};
+	const count = number(), colours = bytes.slice(at, at += 9 * count), spots = BIOMES_WIDE * BIOMES_WIDE;
+	if (count === 1) return { colours };
+	const places = new Uint16Array(spots), picture = new Uint8Array(3 * 4 * spots);
+	for (let i = 0, next = at < bytes.length ? number() : spots; i < spots; i++) {
+		// Borders run on, so most are like the one to the west or the north
+		const west = places[i - 1], north = places[i - BIOMES_WIDE], isFirst = i % BIOMES_WIDE === 0;
+		const guess = i < BIOMES_WIDE ? west ?? 0 : !isFirst && north === places[i - BIOMES_WIDE - 1] ? west : north;
+		if (next-- > 0) {
+			places[i] = guess;
+		} else {
+			places[i] = number();
+			next = at < bytes.length ? number() : spots;
+		}
+		for (let paint = 0; paint < 3; paint++) {
+			for (let c = 0; c < 3; c++) picture[(paint * spots + i) * 4 + c] = colours[(places[i] * 3 + paint) * 3 + c];
+		}
+	}
+	return { colours, picture };
 }
 
 /**

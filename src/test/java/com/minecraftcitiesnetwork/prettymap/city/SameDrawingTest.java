@@ -35,7 +35,7 @@ class SameDrawingTest {
         Map<String, Long> sums = new TreeMap<>();
         try (Assets assets = new Assets(List.of(known.resolve("assets/nexo"), known.resolve("assets/vanilla")),
                 Logger.getLogger("test"))) {
-            PatchBuilder builder = new PatchBuilder(new BlockShapes(assets, name -> Map.of(), List.of()));
+            PatchBuilder builder = new PatchBuilder(new BlockShapes(assets, name -> Map.of(), Map.of(), List.of()));
             for (WorldKind kind : WorldKind.values()) {
                 int step = kind == WorldKind.LAND ? 2 : 6;
                 for (int i = 0; i < 24 * 24; i += step + 1) {

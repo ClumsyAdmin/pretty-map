@@ -6,9 +6,9 @@ import org.jetbrains.annotations.NotNull;
 /** The same place as seen from afar: in cells of 2 and of 4 blocks, each in its mean colour, and in ground of 8. */
 final class CoarseCells {
 
-    // Water as shaders.js draws it: its own colour with nothing below it, and that of the deep
-    private static final float[] SHALLOW = {39, 110, 127};
-    private static final float[] DEEP = {37, 104, 114};
+    // Water as shaders.js draws it: so much of the colour of the biome it has with nothing below it, and in the deep
+    private static final float SHALLOW = .694f;
+    private static final float DEEP = .65f;
     /** What water and ice show of the sky, as the page draws them from near by. */
     private static final float[] SKY = {169, 205, 234};
     /** Beyond this many cells from open air, rooms cannot be seen from afar. */
@@ -18,10 +18,10 @@ final class CoarseCells {
 
     /**
      * A tile of 4 x 4 blocks has four columns of cells of 2, and each cell so many sums: red, green, blue, their weight,
-     * taken places, hidden places.
+     * taken places, hidden places, the weight of the top of water.
      */
     private static final int QUARTERS = 4;
-    private static final int SUMS = 6;
+    private static final int SUMS = 7;
     /** A cell shows when more than this many of its eight places are taken. A roof of one layer of slabs has 2.4. */
     private static final float ENOUGH = 2.3f;
     /** With at least this much open air below it, something floats. */
@@ -50,6 +50,9 @@ final class CoarseCells {
 
     private final Looks looks;
     private final Spread spread;
+    /** Added to the colour of a cell that is water. {@code web/mesh-cells.js} has to know, and colours have only 15 bits. */
+    private static final int IS_WATER = 1 << 15;
+
     /** The lowest cell of 2 of each column that sees the sky. */
     private final int[] openFrom = new int[PatchBuilder.ALL.columns() / 4];
     /** Where the lowest cell of 2 of each column lies in a world that floats, and otherwise 0. */
@@ -74,6 +77,10 @@ final class CoarseCells {
     private float[] fill = new float[0];
     /** How much each block counts in the colour of its cell. */
     private float[] weight = new float[0];
+    /** The same where it is the top of water, and otherwise 0. */
+    private float[] water = new float[0];
+    /** What the biome paints this column with. */
+    private BiomeColours paints = Looks.WHITE;
     /** The colour of the last top, with what can be seen of its sides. */
     private float topRed;
     private float topGreen;
@@ -95,9 +102,10 @@ final class CoarseCells {
      * @param bottom the lowest layer of the patch with something to see, on a multiple of 4
      * @param high   from this layer on there is nothing to see in the box
      * @param skin   gets the colour of the top of each column
+     * @param biomes say how grass, leaves and water look in each column
      */
     @NotNull Result build(@NotNull Columns.Cells from, int bottom, int high, @NotNull WorldKind kind,
-                          @NotNull GroundSums ground, @NotNull Skin skin) {
+                          @NotNull GroundSums ground, @NotNull Skin skin, @NotNull BiomeMap biomes) {
         this.box = from.box();
         this.wide = this.box.wide();
         // On multiples of 4 and with room above
@@ -107,7 +115,7 @@ final class CoarseCells {
         reserve(layers, high2 * this.box.columns() / 4, high4 * this.box.columns() / 16);
         for (int z = 0; z < this.box.deep() / 4; z++) {
             for (int x = 0; x < this.wide / 4; x++) {
-                tile(from.cells(), from.height(), x, z, bottom, layers, ground, skin);
+                tile(from.cells(), from.height(), x, z, bottom, layers, ground, skin, biomes);
             }
         }
         leaveOutRooms(high2, high4, kind);
@@ -117,7 +125,7 @@ final class CoarseCells {
 
     /** Fills in the cells above 4 x 4 blocks of ground. */
     private void tile(char @NotNull [] blocks, int height, int tileX, int tileZ, int bottom, int layers,
-                      @NotNull GroundSums ground, @NotNull Skin skin) {
+                      @NotNull GroundSums ground, @NotNull Skin skin, @NotNull BiomeMap biomes) {
         int seenX = tileX + this.box.x() / 4;
         int seenZ = tileZ + this.box.z() / 4;
         if (seenX < FIRST_NEEDED || seenX > LAST_NEEDED || seenZ < FIRST_NEEDED || seenZ > LAST_NEEDED) {
@@ -143,6 +151,7 @@ final class CoarseCells {
         high = Math.min(layers, (high + 3) / 4 * 4);
         Arrays.fill(this.sums, low / 2 * QUARTERS * SUMS, high / 2 * QUARTERS * SUMS, 0);
         boolean isSeen = seenX >= FIRST_SEEN && seenX <= LAST_SEEN && seenZ >= FIRST_SEEN && seenZ <= LAST_SEEN;
+        BiomeColours same = isSeen ? biomes.ofPlace(seenX, seenZ) : null;
         for (int i = 0; i < 16; i++) {
             int x = tileX * 4 + (i & 3);
             int z = tileZ * 4 + (i >> 2);
@@ -159,6 +168,7 @@ final class CoarseCells {
                 addPlaces(blocks, column, quarter, start, end);
                 continue;
             }
+            this.paints = same != null ? same : biomes.ofColumn(x + this.box.x(), z + this.box.z());
             int top = column(blocks, column, start, end, layers);
             skin.put(x + this.box.x() - PatchBuilder.MARGIN, z + this.box.z() - PatchBuilder.MARGIN,
                     top < 0 ? 0 : 1 + fifteen(this.red[top], this.green[top], this.blue[top]));
@@ -242,6 +252,7 @@ final class CoarseCells {
                 this.sums[at + 2] += this.blue[y] * this.blue[y] * this.weight[y];
                 this.sums[at + 3] += this.weight[y];
                 this.sums[at + 4] += share;
+                this.sums[at + 6] += this.water[y];
             }
         }
     }
@@ -284,6 +295,7 @@ final class CoarseCells {
             float g = 0;
             float b = 0;
             float shown = 0;
+            float water = 0;
             int taken = 0;
             int unseen = 0;
             for (int part = 0; part < 8; part++) {
@@ -295,7 +307,7 @@ final class CoarseCells {
                 float mr = mean(this.sums[at], share);
                 float mg = mean(this.sums[at + 1], share);
                 float mb = mean(this.sums[at + 2], share);
-                this.cells2[columns[part & 3] + y2] = cell(isHidden, isOn, share > 0, mr, mg, mb);
+                this.cells2[columns[part & 3] + y2] = cell(isHidden, isOn, share > 0, this.sums[at + 6] * 2 > share, mr, mg, mb);
                 if (isHidden) {
                     unseen++;
                 }
@@ -306,11 +318,12 @@ final class CoarseCells {
                         r += this.sums[at];
                         g += this.sums[at + 1];
                         b += this.sums[at + 2];
+                        water += this.sums[at + 6];
                     }
                 }
             }
-            this.cells4[column4 + y4] = cell(unseen == 8, taken > ENOUGH, shown > 0, mean(r, shown), mean(g, shown),
-                    mean(b, shown));
+            this.cells4[column4 + y4] = cell(unseen == 8, taken > ENOUGH, shown > 0, water * 2 > shown, mean(r, shown),
+                    mean(g, shown), mean(b, shown));
         }
     }
 
@@ -318,11 +331,12 @@ final class CoarseCells {
         return (float) Math.sqrt(sum / Math.max(share, 1e-6f));
     }
 
-    private static char cell(boolean isHidden, boolean isOn, boolean hasColour, float r, float g, float b) {
+    private static char cell(boolean isHidden, boolean isOn, boolean hasColour, boolean isWater, float r, float g, float b) {
         if (isHidden || isOn && !hasColour) {
             return (char) Looks.HIDDEN;
         }
-        return isOn ? (char) (1 + fifteen(r, g, b)) : 0;
+        // The highest numbers mean something else, but no water is so white
+        return !isOn ? 0 : (char) Math.min(Looks.ROOM - 1, 1 + fifteen(r, g, b) + (isWater ? IS_WATER : 0));
     }
 
     private static int fifteen(float r, float g, float b) {
@@ -349,14 +363,14 @@ final class CoarseCells {
         // Each block is looked up once, as what lies above the one before
         float share = state == 0 ? 0 : this.looks.fill(state);
         boolean wet = state != 0 && this.looks.isWater(state);
-        int colour = state == 0 ? 0 : this.looks.colour(state);
+        int colour = state == 0 ? 0 : colourOf(state);
         float dense = this.looks.dense(state);
         for (int y = start; y < end; y++) {
             int above = y + 1 < end ? visible(blocks[from + y + 1]) : 0;
             boolean isSame = above == state;
             float shareAbove = isSame ? share : above == 0 ? 0 : this.looks.fill(above);
             boolean wetAbove = isSame ? wet : above != 0 && this.looks.isWater(above);
-            int colourAbove = isSame ? colour : above == 0 ? 0 : this.looks.colour(above);
+            int colourAbove = isSame ? colour : above == 0 ? 0 : colourOf(above);
             float denseAbove = isSame ? dense : this.looks.dense(above);
             if (state == 0) {
                 this.fill[y] = 0;
@@ -387,7 +401,7 @@ final class CoarseCells {
                 ground = state;
             } else if (wet && wetAbove) {
                 // Seen only through the clear water of finer pieces beside it, where the ground would be
-                int under = this.looks.colour(floor < 0 ? lowest : ground);
+                int under = colourOf(floor < 0 ? lowest : ground);
                 r = under >> 16 & 255;
                 g = under >> 8 & 255;
                 b = under & 255;
@@ -397,10 +411,11 @@ final class CoarseCells {
                 float cover = .706f + .264f * (float) Math.sqrt(depth);
                 float clear = 1 - cover;
                 float dark = Math.min(1, depth * 1.15f);
-                int under = this.looks.colour(floor < 0 ? lowest : ground);
-                r = cover * ((1 - dark) * SHALLOW[0] + dark * DEEP[0] + clear * SKY[0]) + clear * (under >> 16 & 255);
-                g = cover * ((1 - dark) * SHALLOW[1] + dark * DEEP[1] + clear * SKY[1]) + clear * (under >> 8 & 255);
-                b = cover * ((1 - dark) * SHALLOW[2] + dark * DEEP[2] + clear * SKY[2]) + clear * (under & 255);
+                int under = colourOf(floor < 0 ? lowest : ground);
+                float own = cover * ((1 - dark) * SHALLOW + dark * DEEP);
+                r = own * (this.paints.water() >> 16) + cover * clear * SKY[0] + clear * (under >> 16 & 255);
+                g = own * (this.paints.water() >> 8 & 255) + cover * clear * SKY[1] + clear * (under >> 8 & 255);
+                b = own * (this.paints.water() & 255) + cover * clear * SKY[2] + clear * (under & 255);
             }
             if (share > 0 && above != 0 && shareAbove == 0 && colourAbove != 0) {
                 // A plant colours what it stands on, and a lily the water
@@ -414,6 +429,7 @@ final class CoarseCells {
             this.blue[y] = b;
             this.fill[y] = share;
             this.weight[y] = shareAbove == 0 ? ON_TOP * share : wet && wetAbove ? UNDER_WATER : share;
+            this.water[y] = wet && !wetAbove ? this.weight[y] : 0;
             if (share > 0) {
                 top = y;
             }
@@ -424,6 +440,22 @@ final class CoarseCells {
             dense = denseAbove;
         }
         return top;
+    }
+
+    /** The colour of a block in this column. */
+    private int colourOf(int state) {
+        int own = this.looks.colour(state);
+        int paint = this.looks.paint(state);
+        if (paint == 0) {
+            return own;
+        }
+        int painted = this.looks.painted(state);
+        int with = this.paints.of(paint);
+        int mixed = 0;
+        for (int shift = 0; shift < 24; shift += 8) {
+            mixed |= Math.min(255, (own >> shift & 255) + (painted >> shift & 255) * (with >> shift & 255) / 255) << shift;
+        }
+        return mixed;
     }
 
     private static int visible(int block) {
@@ -503,6 +535,7 @@ final class CoarseCells {
             this.blue = new float[layers];
             this.fill = new float[layers];
             this.weight = new float[layers];
+            this.water = new float[layers];
             this.sums = new float[layers / 2 * QUARTERS * SUMS];
         }
         if (this.cells2.length < length2) {

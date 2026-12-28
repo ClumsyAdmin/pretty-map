@@ -51,7 +51,7 @@ class DrawingSpeed {
         RegionFolder regions = new RegionFolder(Path.of(System.getenv("PRETTYMAP_WORLD")));
         try (Assets assets = new Assets(List.of(KNOWN.resolve("assets/nexo"), KNOWN.resolve("assets/vanilla")),
                 Logger.getLogger("test"))) {
-            BlockShapes shapes = new BlockShapes(assets, name -> defaults(report, name), List.of());
+            BlockShapes shapes = new BlockShapes(assets, name -> defaults(report, name), Map.of(), List.of());
             PatchBuilder builder = new PatchBuilder(shapes);
             // Blocks are numbered as they are met, and pieces must not depend on the order in which chunks are looked at
             for (int i = 0; i < PATCHES.length; i += 2) {

@@ -14,8 +14,10 @@ const LIKE_TOP = 7;
 /** Instead of a colour: the face wears the picture. Colours have 15 bits. */
 const WEARS_SKIN = 1 << 15;
 
-/** The colours of deep and of shallow water as CoarseCells makes them, and how far others may be from those between them. */
-const DEEP = [5.5, 13.7, 14.8], SHALLOW = [15.5, 22.4, 22.9], NEARLY = 2.5;
+/** Cells of water have this on top of their colour. */
+const IS_WATER = 1 << 15;
+/** How bright the darkest of red, green and blue is in deep and in shallow water: that is the sky in it, more than its colour. */
+const DEEP = 5, SHALLOW = 9;
 /** How many cells a wall below water goes down, and its colours from deep to shallow water: about those of the ground. */
 const BANK = 10, BANK_COLOURS = [[13, 13, 12], [15, 15, 13], [19, 18, 15], [23, 21, 17], [26, 24, 19]].map(([r, g, b]) => r << 10 | g << 5 | b);
 
@@ -37,7 +39,8 @@ function findVisible({ height, filled }) {
 	for (let i = 0; i < filled.length; i += 3) {
 		const column = filled[i] / height | 0, x = column % WIDE, z = column / WIDE | 0;
 		if (filled[i + 2] === HIDDEN || x < 1 || x > SIZE || z < 1 || z > SIZE) continue;
-		runs.push({ x, z, colour: filled[i + 2], from: filled[i] - column * height, to: filled[i + 1] - column * height });
+		const kind = filled[i + 2], isWater = kind > IS_WATER;
+		runs.push({ x, z, colour: isWater ? kind - IS_WATER : kind, isWater, from: filled[i] - column * height, to: filled[i + 1] - column * height });
 	}
 	return runs;
 }
@@ -50,7 +53,7 @@ function findFaces(side, { height }, visible, skyline, shade, hasSkin) {
 	const along = shade.steps[u] * way, up = shade.steps[v] * (side === UP ? -1 : 1);
 	const at = [0, 0, 0];
 
-	for (const { x, z, colour, from, to } of visible) {
+	for (const { x, z, colour, isWater, from, to } of visible) {
 		at[X] = x - 1;
 		at[Z] = z - 1;
 		const onEdge = isOnEdge(side, x, z), bottom = shade.at(x, 0, z) + front;
@@ -64,7 +67,7 @@ function findFaces(side, { height }, visible, skyline, shade, hasSkin) {
 				const above = before - front + 1;
 				if (!onEdge || shade.full[above] && shade.full[above + 1]) continue;
 				// Rough water stands a little higher than fine water, and the side of that step would be a dark line
-				look = (colour | OPEN_CORNERS << 16 | (shallowness(colour - 1) < 0 ? FULL_LIGHT : LIKE_TOP) << 24) >>> 0;
+				look = (colour | OPEN_CORNERS << 16 | (isWater ? LIKE_TOP : FULL_LIGHT) << 24) >>> 0;
 			} else {
 				const light = skyline.light(x + SIDE_X[side], y + SIDE_Y[side], z + SIDE_Z[side], 1);
 				look = ((y === worn ? WEARS_SKIN + 1 : colour) | shade.corners(before, along, up) << 16 | light << 24) >>> 0;
@@ -84,8 +87,8 @@ function addBanks(lists, visible, lowest) {
 	/** For each column of water its lowest cell with something to see, and which colour goes below that. Otherwise -1. */
 	const bottoms = new Int16Array(WIDE * WIDE).fill(-1), kinds = BANK_COLOURS.length;
 	for (let i = visible.length - 1; i >= 0; i--) {
-		const { x, z, colour, from } = visible[i], shallow = shallowness(colour - 1);
-		bottoms[z * WIDE + x] = shallow < 0 ? -1 : from * kinds + Math.round(shallow * (kinds - 1));
+		const { x, z, colour, isWater, from } = visible[i];
+		bottoms[z * WIDE + x] = isWater ? from * kinds + Math.round(shallowness(colour - 1) * (kinds - 1)) : -1;
 	}
 	for (const [side, edge] of [[0, 1], [1, SIZE], [4, 1], [5, SIZE]]) {
 		const bottomAt = i => side < 2 ? bottoms[i * WIDE + edge] : bottoms[edge * WIDE + i];
@@ -101,12 +104,10 @@ function addBanks(lists, visible, lowest) {
 	}
 }
 
-/** Tells deep water (0) from shallow water (1) by its colour of 15 bits. Below 0 it is no water. */
+/** Tells deep water (0) from shallow water (1) by its colour of 15 bits. */
 function shallowness(colour) {
-	const own = [(colour >> 10) - DEEP[0], (colour >> 5 & 31) - DEEP[1], (colour & 31) - DEEP[2]];
-	const way = SHALLOW.map((to, i) => to - DEEP[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-	const share = Math.min(1, Math.max(0, dot(own, way) / dot(way, way)));
-	return Math.hypot(...own.map((c, i) => c - way[i] * share)) < NEARLY ? share : -1;
+	const darkest = Math.min(colour >> 10, colour >> 5 & 31, colour & 31);
+	return Math.min(1, Math.max(0, (darkest - DEEP) / (SHALLOW - DEEP)));
 }
 
 /** Covers each slice with as few rectangles as a simple search finds: first as wide as possible, then as high. */
