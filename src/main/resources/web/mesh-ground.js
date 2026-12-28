@@ -6,6 +6,9 @@ const AROUND = [[-1, WEST], [1, EAST], [-WIDE, NORTH], [WIDE, SOUTH]];
 /** Where two versions of the land meet, walls go down this far, so that no gap shows. */
 const SKIRT = 12;
 
+/** A top is darker for every neighbour that is higher than this, as slopes are from closer by. */
+const HIGHER = 3;
+
 const packed = (red, green, blue) => red >> 3 << 11 | green >> 2 << 5 | blue >> 3;
 
 function addFloating(list, { cells, tops, bottoms, red, green, blue }) {
@@ -35,7 +38,9 @@ export function meshGround(bytes) {
 			if (!y) continue;
 			const colour = packed(red[i], green[i], blue[i]);
 			const place = x - 1 | z - 1 << 6 | y << 12;
-			list.add((place | UP << 21) >>> 0, colour);
+			let higher = 0;
+			for (const [step] of AROUND) if (heights[i + step] > y + HIGHER) higher++;
+			list.add((place | UP << 21) >>> 0, colour | higher << 25);
 			for (const [step, side] of AROUND) {
 				let low = heights[i + step];
 				if (isOnEdge(side, x, z)) low = Math.max(1, Math.min(low, y - SKIRT));

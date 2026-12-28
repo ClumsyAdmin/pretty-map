@@ -31,7 +31,12 @@ export class Fader {
 		for (const entry of this.#shown.values()) entry.isWanted = entry.isAwaited = false;
 		for (const { piece, distance } of chosen) this.#want(piece, distance);
 		for (const entry of this.#shown.values()) {
-			if (entry.isWanted && entry.amount < 1) for (const other of this.#coarser(entry)) other.isAwaited = true;
+			if (!entry.isWanted || entry.amount === 1) continue;
+			for (const other of this.#coarser(entry)) {
+				other.isAwaited = true;
+				// It covers all that is coarser still
+				if (other.amount === 1) break;
+			}
 		}
 		for (const entry of this.#shown.values()) this.#fade(entry, dt / FADE_MS);
 		for (const entry of this.#shown.values()) {
