@@ -70,7 +70,7 @@ function findFaces({ cells, height, filled }, shapes, skyline, shade) {
 	const hidesItself = block => {
 		for (let i = firstFace[block]; i < firstFace[block + 1]; i++) {
 			const side = facePlaces[i] & SIDE, isFlush = facePlaces[i] & FLUSH;
-			if (isFluid[block] && (isFlush || side === UP)) continue;
+			if (isFluid[block] && facePlaces[i] & CLEAR && (isFlush || side === UP)) continue;
 			if (!isFlush || !isOpaque[block] && !joinsItself[block] && !shapes.hides(faceQuads[i], side, block)) return false;
 		}
 		return true;
@@ -94,7 +94,8 @@ function findFaces({ cells, height, filled }, shapes, skyline, shade) {
 				const lies = facePlaces[i], side = lies & SIDE, isFlush = lies & FLUSH;
 				const next = side === DOWN && y === 0 ? HIDDEN : side === UP && y === height - 1 ? AIR : cells[cell + step[side]];
 				const quad = faceQuads[i];
-				if (isWet && isFluid[next] && (isFlush || side === UP)) continue;
+				const isWater = isWet && lies & CLEAR;
+				if (isWater && isFluid[next] && (isFlush || side === UP)) continue;
 				if (isFlush && next !== AIR && (isOpaque[next] || joinsItself[block] && next === block
 					|| next < ROOM && shapes.hides(quad, side, next))) continue;
 
@@ -112,7 +113,7 @@ function findFaces({ cells, height, filled }, shapes, skyline, shade) {
 				const corners = !(lies & COVERS) ? NO_SHADE : shade.corners(shade.at(lightX, lightY, lightZ),
 					shadeStep[alongAxis[quad]] * alongWay[quad], shadeStep[upAxis[quad]] * upWay[quad]);
 				quads.add(quad, 0);
-				places.add(cell, corners | skyline.light(lightX, lightY, lightZ, 2) << LIGHT | depth << DEPTH
+				places.add(cell, corners | skyline.light(lightX, lightY, lightZ, 2) << LIGHT | (isWater ? depth : 0) << DEPTH
 					| (lies & CLEAR ? 1 : 0) << IS_CLEAR | outside << OUTSIDE);
 			}
 		}

@@ -156,6 +156,7 @@ JSON. Everything is written in columns, which packs to less than half: `solid[7]
 
 - `quads`: 19 lists, one for each number of a quad. `web/block-shapes.js` says what they are.
 - `faces`: how many faces each kind of block has. `solid`, `joins` and `fluid` are 1 or 0 for each kind.
+  `fluid` is 1 as well for what stands in water, such as kelp: its last faces are those of the water.
 - `faceQuads`: the quad of every face, kind after kind, as the difference to the face before.
 - `facePlaces`: how every face lies: its side (0 west, 1 east, 2 down, 3 up, 4 north, 5 south), plus 8 when it lies
   against the next block, 16 when it covers that whole side, 32 when it is clear.
