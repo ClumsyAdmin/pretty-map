@@ -1,0 +1,124 @@
+package com.minecraftcitiesnetwork.prettymap.build;
+
+import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
+import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
+import com.minecraftcitiesnetwork.prettymap.anvil.LitSection;
+import com.minecraftcitiesnetwork.prettymap.anvil.TestWorld;
+import com.minecraftcitiesnetwork.prettymap.city.RandomWorld;
+import com.minecraftcitiesnetwork.prettymap.store.LightFiles;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.logging.Logger;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class LightDrawingTest {
+
+    private static final ChunkPlace NEAR = new ChunkPlace(-1, -1);
+    private static final ChunkPlace FAR = new ChunkPlace(-32, -32);
+
+    @TempDir
+    private Path folder;
+    private long now;
+    private int touches;
+    private @Nullable Land land;
+
+    private final class Part implements LightDrawing.Shown {
+
+        @Override
+        public int cut(int patchX, int patchZ) {
+            return new LandCut(LightDrawingTest.this.land).number(patchX, patchZ);
+        }
+
+        @Override
+        public boolean holds(int blockX, int blockZ) {
+            return LightDrawingTest.this.land == null || LightDrawingTest.this.land.holds(blockX, blockZ);
+        }
+    }
+
+    /** A floor of stone, with this light everywhere above it. */
+    private void save(int savedAt, int light) throws IOException {
+        byte[] all = new byte[2048];
+        Arrays.fill(all, (byte) (light * 17));
+        TestWorld.writeLit(this.folder.resolve("region"), savedAt, List.of(NEAR, FAR), chunk -> List.of(
+                new LitSection(new ChunkSection(3, new String[] {"minecraft:stone"}, null), null),
+                new LitSection(new ChunkSection(4, new String[] {"minecraft:air"}, null), all)));
+        // Tests are quicker than the clocks of some disks
+        Files.setLastModifiedTime(this.folder.resolve("region/r.-1.-1.mca"), FileTime.fromMillis(1_000_000 + 1000L * this.touches++));
+    }
+
+    private @NotNull LightDrawing open() throws IOException {
+        List<ChunkLedger.Place> patches = new ArrayList<>();
+        for (int i = 0; i < 16; i++) {
+            patches.add(new ChunkLedger.Place(-1 - i % 4, -1 - i / 4));
+        }
+        LightDrawing light = new LightDrawing(this.folder.resolve("region"), this.folder, patches, new Part(), Logger.getLogger("test"));
+        light.showLooks(new RandomWorld.KnownLooks());
+        return light;
+    }
+
+    /** Returns how often it had something to do. */
+    private int finish(@NotNull LightDrawing light) {
+        this.now += 100_000;
+        int turns = 0;
+        while (light.goOn(this.now)) {
+            turns++;
+            Assertions.assertTrue(turns < 1000);
+        }
+        return turns;
+    }
+
+    private int light(@NotNull ChunkPlace chunk, int cellX, int cellZ) throws IOException {
+        return new LightFiles(this.folder).cells(-1, -1)[((chunk.z() & 31) * 8 + cellZ) * 256 + (chunk.x() & 31) * 8 + cellX] & 15;
+    }
+
+    @Test
+    void lampsShineWhereTheyWereSaved() throws IOException {
+        save(1, 9);
+        finish(open());
+        Assertions.assertEquals(9, light(NEAR, 7, 7));
+        Assertions.assertEquals(9, light(FAR, 0, 0));
+        Assertions.assertEquals(0, light(new ChunkPlace(-5, -5), 0, 0));
+    }
+
+    @Test
+    void onlyWhatWasSavedAgainIsReadAgain() throws IOException {
+        save(1, 9);
+        LightDrawing light = open();
+        Assertions.assertTrue(finish(light) > 0);
+        Assertions.assertEquals(0, finish(light));
+        save(2, 4);
+        finish(light);
+        Assertions.assertEquals(4, light(NEAR, 0, 0));
+        // The same time of saving: nothing says that there is anything new
+        save(2, 12);
+        finish(open());
+        Assertions.assertEquals(4, light(NEAR, 0, 0));
+    }
+
+    @Test
+    void hiddenLandDoesNotShine() throws IOException {
+        save(1, 9);
+        LightDrawing light = open();
+        finish(light);
+        this.land = (x, z) -> x < -300;
+        light.lookAgain();
+        finish(light);
+        Assertions.assertEquals(0, light(NEAR, 0, 0));
+        Assertions.assertEquals(9, light(FAR, 0, 0));
+        // Within a chunk as well
+        this.land = (x, z) -> x < -8;
+        light.lookAgain();
+        finish(light);
+        Assertions.assertEquals(9, light(NEAR, 3, 0));
+        Assertions.assertEquals(0, light(NEAR, 4, 0));
+    }
+}

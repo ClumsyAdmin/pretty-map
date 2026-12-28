@@ -43,6 +43,7 @@ public final class MapServer implements AutoCloseable {
     private static final Pattern DATA =
             Pattern.compile("/data/(shapes\\.json\\.gz|textures\\.gz|props\\.gz|(worlds/[a-z0-9_][a-z0-9_.-]*/)?"
                     + "(list\\.gz|rough\\.gz|tops\\.gz|(?:\\d|1[01])/-?\\d{1,7}_-?\\d{1,7}\\.gz"
+                    + "|light/(?:list|[0-3]/-?\\d{1,7}_-?\\d{1,7})\\.gz"
                     + "|tops/-?\\d{1,7}_-?\\d{1,7}(,-?\\d{1,7}_-?\\d{1,7}){0,31}\\.gz))");
     private static final Pattern PICTURE = Pattern.compile("/data/parts/([a-z0-9-]+)/([a-z0-9-]+)\\.png");
     private static final Pattern ICON = Pattern.compile("/icons/([a-z0-9_.-]{1,130})\\.png");

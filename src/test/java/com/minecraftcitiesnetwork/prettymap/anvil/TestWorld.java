@@ -48,6 +48,12 @@ public final class TestWorld {
     /** Writes the region files of some chunks, as they are now. */
     public static void write(@NotNull Path folder, int savedAt, @NotNull Collection<ChunkPlace> chunks,
                              @NotNull Function<ChunkPlace, List<ChunkSection>> blocks) throws IOException {
+        writeLit(folder, savedAt, chunks, blocks.andThen(sections -> sections.stream().map(section -> new LitSection(section, null)).toList()));
+    }
+
+    /** The same with the light of lamps. */
+    public static void writeLit(@NotNull Path folder, int savedAt, @NotNull Collection<ChunkPlace> chunks,
+                                @NotNull Function<ChunkPlace, List<LitSection>> blocks) throws IOException {
         Files.createDirectories(folder);
         Map<ChunkPlace, List<ChunkPlace>> regions = chunks.stream().collect(Collectors.groupingBy(
                 chunk -> new ChunkPlace(chunk.x() >> 5, chunk.z() >> 5)));
@@ -69,7 +75,7 @@ public final class TestWorld {
         }
     }
 
-    private static byte @NotNull [] chunk(@NotNull List<ChunkSection> sections) throws IOException {
+    private static byte @NotNull [] chunk(@NotNull List<LitSection> sections) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(new DeflaterOutputStream(bytes))) {
             out.writeByte(10);
@@ -78,7 +84,14 @@ public final class TestWorld {
             out.writeUTF("sections");
             out.writeByte(10);
             out.writeInt(sections.size());
-            for (ChunkSection section : sections) {
+            for (LitSection lit : sections) {
+                ChunkSection section = lit.blocks();
+                if (lit.light() != null) {
+                    out.writeByte(7);
+                    out.writeUTF("BlockLight");
+                    out.writeInt(lit.light().length);
+                    out.write(lit.light());
+                }
                 out.writeByte(1);
                 out.writeUTF("Y");
                 out.writeByte(section.y());

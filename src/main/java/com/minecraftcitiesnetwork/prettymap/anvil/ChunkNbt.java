@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -32,24 +33,35 @@ final class ChunkNbt {
 
     /** @param nbt starts with a chunk; what comes after it does not matter */
     @NotNull List<ChunkSection> sections(@NotNull ByteBuffer nbt) {
+        List<ChunkSection> sections = new ArrayList<>();
+        read(nbt, false, section -> sections.add(section.blocks()));
+        return sections;
+    }
+
+    /** The same with the light of lamps, which most of the map has no use for. */
+    @NotNull List<LitSection> litSections(@NotNull ByteBuffer nbt) {
+        List<LitSection> sections = new ArrayList<>();
+        read(nbt, true, sections::add);
+        return sections;
+    }
+
+    private void read(@NotNull ByteBuffer nbt, boolean hasLight, @NotNull Consumer<LitSection> to) {
         this.in = nbt;
         this.in.get();
         string();
-        List<ChunkSection> sections = new ArrayList<>();
         for (int type = this.in.get(); type != 0; type = this.in.get()) {
             if (string().equals("sections") && type == LIST) {
                 int kind = this.in.get();
                 for (int left = this.in.getInt(); left > 0; left--) {
-                    ChunkSection section = kind == COMPOUND ? section() : null;
+                    LitSection section = kind == COMPOUND ? section(hasLight) : null;
                     if (section != null) {
-                        sections.add(section);
+                        to.accept(section);
                     }
                 }
             } else {
                 skip(type);
             }
         }
-        return sections;
     }
 
     /** @param nbt starts with a chunk of a folder of entities, which are few enough to be read as a whole */
@@ -96,19 +108,34 @@ final class ChunkNbt {
         return new SavedEntity(facts, values);
     }
 
-    private @Nullable ChunkSection section() {
+    private @Nullable LitSection section(boolean hasLight) {
         int y = 0;
         Blocks blocks = null;
         Biomes biomes = Biomes.PLAINS;
+        byte[] light = null;
+        byte[] sky = null;
         for (int type = this.in.get(); type != 0; type = this.in.get()) {
             switch (string()) {
                 case "Y" -> y = ((Number) value(type)).intValue();
                 case "block_states" -> blocks = blocks(type);
                 case "biomes" -> biomes = biomes(type);
+                case "BlockLight" -> light = light(type, hasLight);
+                case "SkyLight" -> sky = light(type, hasLight);
                 default -> skip(type);
             }
         }
-        return blocks == null || blocks.kinds.length == 0 ? null : new ChunkSection(y, blocks.kinds, blocks.data, biomes);
+        return blocks == null || blocks.kinds.length == 0 ? null
+                : new LitSection(new ChunkSection(y, blocks.kinds, blocks.data, biomes), light, sky);
+    }
+
+    private byte @Nullable [] light(int type, boolean isWanted) {
+        if (type != BYTE_ARRAY || !isWanted) {
+            skip(type);
+            return null;
+        }
+        byte[] light = new byte[this.in.getInt()];
+        this.in.get(light);
+        return light;
     }
 
     private record Blocks(@NotNull String @NotNull [] kinds, long @Nullable [] data) {

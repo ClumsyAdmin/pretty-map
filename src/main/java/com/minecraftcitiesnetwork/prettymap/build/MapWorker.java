@@ -351,9 +351,9 @@ public final class MapWorker implements Runnable {
         long worked = this.clock.getCurrentThreadCpuTime();
         show();
         saveIfDue();
-        // With nothing to draw there is time to make the files smaller, one in each turn
+        // With nothing to draw there is time to look for lamps, and to make the files smaller, one in each turn
         boolean hasTidied = next == null && !isBusy && this.builders.busy() == 0 && this.pace.left(start, percent) <= 0
-                && this.worlds.stream().anyMatch(world -> world.tidy(now));
+                && this.worlds.stream().anyMatch(world -> world.light(now) || world.tidy(now));
         if (!isIdle || hasTidied) {
             this.pace.add(start, this.clock.getCurrentThreadCpuTime() - worked, percent);
         }

@@ -66,10 +66,11 @@ The ruler beside the coordinates starts it. Each click or tap on the map adds a 
 
 Heights are not exact: the map knows one for each 8 x 8 blocks, in steps of 2 blocks. In a test on one world the height was within 5 blocks for 9 of 10 places with grass or a road, but on steep rock it was often 10 blocks off, and sometimes 30. Slopes are measured over 16 blocks. A line longer than 16,000 blocks shows no slope and no heights along the way. On a map of a whole planet a line never crosses the edge in the west or east, so it can go the long way round.
 
-## Heights and the sea
+## Night, heights and the sea
 
-Three layers at the end of the list show how high things are. They are off until somebody switches them on.
+Four layers at the end of the list paint over the map. They are off until somebody switches them on.
 
+- **Night** makes the world dark, with the light of its lamps on streets and walls. Up close it also lights what lies under roofs and bridges, and windows glow where a lamp shines behind them. New lamps show once the server has saved the land around them, which takes some minutes. Only worlds under an open sky have it.
 - **Height colours** go from violet for low land over green to yellow for what is high. The sea keeps its own colour.
 - **Contour lines** run at every 5 blocks of height, also around buildings, and at every 10, 20 or more the farther away you are.
 - **Sea level** has a slider that raises the sea by up to 100 blocks and shows what would be under water: the deeper, the darker. It says which land lies lower than that, also behind a dam, and not how water would flow there.

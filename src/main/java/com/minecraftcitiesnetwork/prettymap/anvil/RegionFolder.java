@@ -74,6 +74,11 @@ public final class RegionFolder implements Closeable {
         return read(chunkX, chunkZ, this.reader::sections);
     }
 
+    /** The same with the light of lamps. */
+    public @Nullable List<LitSection> litChunk(int chunkX, int chunkZ) throws IOException {
+        return read(chunkX, chunkZ, this.reader::litSections);
+    }
+
     /**
      * Gives the unpacked data of a chunk to a reader and returns what that makes of it, or null when there is no such
      * chunk. The reader may be asked twice, and must not keep the data.

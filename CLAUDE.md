@@ -108,10 +108,15 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
 - `land.js` finds the land under a point of the window, and `onClick` there tells modules of clicks on it. It listens to the
   document: markers and players listen to the canvas and come first, the panel listens to the window and comes last.
 - `layers.js` is the list of what can be switched on and off. `markers.js` puts the layers of markers there, and modules theirs.
-- `relief.js` lists the layers of heights, contour lines and the sea level, and `relief-painter.js`, which loads with the first one that
+- `relief.js` lists the layers of heights, contour lines and the sea level, and `relief-painter.js`, which loads with the first one of these that
   is on, paints them over the finished city from the depth on `film.js`, before markers and players. A layer in the list can have an element `beside` it.
   A copy of the depth holds one point of each pixel, not its middle: `depth-spot.js` finds out which. Rough cells have the sea up to a block higher or lower.
-  On the globe it works out heights from the ball, as `BEND` in `shaders.js` does: change both together. It knows the open sea by its depth, which `BALL` and `SEA` there write.
+  On the globe `city-depth.js` works out heights from the ball, as `BEND` in `shaders.js` does: change both together. It knows the open sea by its depth, which `BALL` and `SEA` there write.
+- `relief.js` also has the layer Night. `night-painter.js` darkens the finished city and leaves it lighter where lamps shine, `lamps.js` brings
+  where that is, `rooms.js` the same under roofs and behind windows up close, and `city-depth.js` tells both painters which place of the world a pixel shows. The depth is copied once for both,
+  and up close once more without glass: where the two differ there is a window.
+- `LightDrawing` finds the lamps, in chunks as the server saved them and only while there is nothing to draw, a few at a time. `LampLight` picks
+  the light above the highest ground, and in boxes what lies under cover and can be seen from outside, and `LightFiles` writes both. It has nothing to do with pieces: light alone never draws the map anew.
 - `card.js` is what the panel says about one thing: `markers.js` and modules show theirs with it. `coordinates.js` tells and copies coordinates, there and in `where.js`.
 - `where.js` tells the coordinates under the mouse, or in the middle of the picture without one, and the height of the ground, which
   stays empty until it is known. Heights for people and modules come from `steepLandOf` in `marker-ground.js`, as GROUND alone lies

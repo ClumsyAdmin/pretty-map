@@ -18,6 +18,7 @@ import com.minecraftcitiesnetwork.prettymap.settings.WorldSettings;
 import com.minecraftcitiesnetwork.prettymap.shape.Climate;
 import com.minecraftcitiesnetwork.prettymap.shape.Packs;
 import com.minecraftcitiesnetwork.prettymap.store.GroundMap;
+import com.minecraftcitiesnetwork.prettymap.store.LightFiles;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
 import com.minecraftcitiesnetwork.prettymap.store.MapFolders;
 import com.minecraftcitiesnetwork.prettymap.store.PieceStore;
@@ -207,6 +208,9 @@ public final class PrettyMap implements AutoCloseable {
         if (name.startsWith("tops/")) {
             return new MapFile(files.ground.topsAt(TOPS.matcher(name).results().map(place -> new GroundMap.Place(
                     Integer.parseInt(place.group(1)), Integer.parseInt(place.group(2)))).toList()), false);
+        }
+        if (name.startsWith("light/")) {
+            return LightFiles.read(this.folder.resolve(folder), name.substring("light/".length()), wanted);
         }
         if (piece.matches()) {
             return files.store.read(new PieceStore.Key(Integer.parseInt(piece.group(1)),
