@@ -87,6 +87,12 @@ export class Sharpness {
 		this.#restSince = this.#restFrames = 0;
 	}
 
+	/** Something was drawn that says nothing about how fast the city is. */
+	pause() {
+		this.#since = null;
+		this.#restSince = this.#restFrames = 0;
+	}
+
 	count(now, isLoading) {
 		this.#restSince = this.#restFrames = 0;
 		this.#isSettled ||= !isLoading || now > SETTLED;

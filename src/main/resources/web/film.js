@@ -1,5 +1,6 @@
 // What a picture is drawn on before the canvas shows it. A canvas can smooth edges by itself, but then the browser
 // takes more memory for the depth of each point than it needs, and keeps it while nothing is drawn.
+import { makePrograms } from './graphics.js';
 
 /**
  * Chrome and its relatives empty the canvas before the first thing that is drawn after it was shown. In the middle of the
@@ -8,6 +9,24 @@
  */
 const EMPTIES_LATE = 'chrome' in window;
 
+/** Puts a kept picture back onto the film. */
+const KEPT = {
+	vertex: `#version 300 es
+void main() {
+	gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0, 1);
+}`,
+	fragment: `#version 300 es
+precision highp float;
+uniform sampler2D colours;
+out vec4 result;
+
+void main() {
+	result = vec4(texelFetch(colours, ivec2(gl_FragCoord.xy), 0).rgb, 1);
+}`,
+};
+/** Textures 0 to 5 belong to others. */
+const KEPT_UNIT = 6;
+
 export class Film {
 	#gl;
 	#frame = null;
@@ -15,6 +34,10 @@ export class Film {
 	#width = 0;
 	#height = 0;
 	#points = 0;
+	/** A copy of the picture, so that something can move in front of it: { frame, colours, depth }. */
+	#kept = null;
+	#isKept = false;
+	#showing;
 
 	constructor(gl) {
 		this.#gl = gl;
@@ -26,6 +49,58 @@ export class Film {
 		if (EMPTIES_LATE) this.#emptyCanvas();
 		if (!this.#frame || width !== this.#width || height !== this.#height || points !== this.#points) this.#make(width, height, points);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.#frame);
+		this.#isKept = false;
+	}
+
+	/** Copies what is on the film so far. That takes memory, so it is only done while something moves. */
+	keep() {
+		const gl = this.#gl, area = [0, 0, this.#width, this.#height];
+		this.#kept ??= this.#makeCopy();
+		gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.#kept.frame);
+		gl.blitFramebuffer(...area, ...area, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.#frame);
+		this.#isKept = true;
+	}
+
+	/** Begins with the kept picture. Returns the texture that says how far away everything in it is, or null without one. */
+	beginAgain() {
+		if (!this.#isKept) return null;
+		const gl = this.#gl, { colours, depth } = this.#kept;
+		if (EMPTIES_LATE) this.#emptyCanvas();
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.#frame);
+		gl.viewport(0, 0, this.#width, this.#height);
+		gl.depthMask(true);
+		gl.clear(gl.DEPTH_BUFFER_BIT);
+		this.#showing ??= makePrograms(gl, KEPT)[0];
+		gl.useProgram(this.#showing.program);
+		gl.uniform1i(this.#showing.at.colours, KEPT_UNIT);
+		gl.activeTexture(gl.TEXTURE0 + KEPT_UNIT);
+		gl.bindTexture(gl.TEXTURE_2D, colours);
+		gl.bindVertexArray(null);
+		gl.disable(gl.DEPTH_TEST);
+		gl.disable(gl.BLEND);
+		gl.disable(gl.CULL_FACE);
+		gl.colorMask(true, true, true, true);
+		gl.drawArrays(gl.TRIANGLES, 0, 3);
+		gl.colorMask(true, true, true, false);
+		gl.enable(gl.DEPTH_TEST);
+		return depth;
+	}
+
+	#makeCopy() {
+		const gl = this.#gl, frame = gl.createFramebuffer();
+		gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, frame);
+		const [colours, depth] = [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].map(([format, place]) => {
+			const texture = gl.createTexture();
+			gl.activeTexture(gl.TEXTURE0 + KEPT_UNIT);
+			gl.bindTexture(gl.TEXTURE_2D, texture);
+			gl.texStorage2D(gl.TEXTURE_2D, 1, format, this.#width, this.#height);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+			gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, place, gl.TEXTURE_2D, texture, 0);
+			return texture;
+		});
+		return { frame, colours, depth };
 	}
 
 	#emptyCanvas() {
@@ -78,5 +153,11 @@ export class Film {
 		for (const buffer of this.#buffers) this.#gl.deleteRenderbuffer(buffer);
 		this.#frame = null;
 		this.#buffers = [];
+		if (!this.#kept) return;
+		this.#gl.deleteFramebuffer(this.#kept.frame);
+		this.#gl.deleteTexture(this.#kept.colours);
+		this.#gl.deleteTexture(this.#kept.depth);
+		this.#kept = null;
+		this.#isKept = false;
 	}
 }

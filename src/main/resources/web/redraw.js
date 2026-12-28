@@ -1,6 +1,6 @@
 // The picture is only drawn when something changed. Whoever changes something says so here. Without changes the page
 // falls asleep and does nothing at all.
-export const redraw = { isNeeded: true };
+export const redraw = { isNeeded: true, isStirred: false };
 
 /** The page stays awake a little longer than needed: what moves often stops and goes on. */
 const AWAKE_MS = 1000;
@@ -8,6 +8,12 @@ let onFrame, onSleep, isRunning = false, awakeUntil = 0;
 
 export function touch() {
 	redraw.isNeeded = true;
+	wake();
+}
+
+/** Only what moves in front of the city looks different now, and the city itself does not: see `view.moving`. */
+export function stir() {
+	redraw.isStirred = true;
 	wake();
 }
 

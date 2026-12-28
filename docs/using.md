@@ -18,11 +18,11 @@ The map shows the coordinates under the mouse, and on a phone those in the middl
 
 ## Players
 
-With the module players, players are on the map of the world they are in, with their name and face. Spectators, invisible players, players hidden by a vanish plugin and those who used `/prettymap hide` are not. Without the module nobody is on it.
+With the module players, players are on the map of the world they are in. Near the camera they are little people with their own skin, who walk through the streets and disappear behind houses and trees. Farther away, from straight above, and where something stands before them, each is a face on a pin. Close up everybody has their name, and otherwise it shows under the mouse. Where many stand in one spot, not all pins have room: come closer, or use the list. Spectators, invisible players, players hidden by a vanish plugin and those who used `/prettymap hide` are not. Without the module nobody is on it.
 
 People can switch the players off for themselves under Layers. A player they follow stays on the map.
 
-For the faces your server gets the skins of players on the map from `textures.minecraft.net`, once for each skin, and keeps the 8 x 8 dots of the face in `plugins/PrettyMap/modules/players/faces/`. The browsers of visitors only ever ask your server. `faces: false` in the module's `config.yml` turns this off.
+For this your server gets the skins of players on the map from `textures.minecraft.net`, once for each skin, and keeps them in `plugins/PrettyMap/modules/players/faces/`. The browsers of visitors only ever ask your server. With `faces: false` in the module's `config.yml` all look the same: plain grey people and white pins.
 
 ## Commands
 

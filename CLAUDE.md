@@ -78,8 +78,12 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - `file.js` fetches files, and only the differences when the browser has an older version.
 - `mesher.js` runs in workers and turns pieces into faces with `mesh-blocks.js`, `mesh-cells.js` and `mesh-ground.js`.
 - PrettyMap itself knows nothing of players: all of that is in the module `players`, also its part of the page
-  (`modules/players/src/main/resources/page/players`). There `roster.js` holds who is on the map, `names.js` draws the names,
+  (`modules/players/src/main/resources/page/players`). There `roster.js` holds who is on the map, `names.js` decides who is a little person and who a pin, and draws pins and names,
   `list.js` the list, and `follow.js` moves the camera with a player, and `player-card.js` shows who it is and where. Changes that need no new picture must not call `touch()`.
+- `figures.js` is how each little person stands and walks, and `figure-painter.js`, which loads once somebody is near, draws them. It
+  also asks the graphics chip who is hidden; the answer comes with a later picture. `Skin` turns every skin into one kind.
+- What moves in front of the city goes into `view.moving` and calls `stir()`, not `touch()`: `film.js` then keeps the picture of the
+  city and its depth, and only what moves is drawn again. The next `touch()` ends that.
 - A module adds to the page with a `PagePart` (`PrettyMapPlugin.addPart`): scripts, styles, pictures, and news through
   `LiveFeed.send`. In the page `parts.js` is where they meet the rest, and `lead.js` lets one move the camera. Its files
   count for the version of the page, so open pages load anew when a module comes, goes or changes.
@@ -107,6 +111,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - `Packs` can change while the map runs (`PrettyMapPlugin.usePack`). `MapWorker` then reads all shapes again, and draws anew
   only when blocks look different. `PackLayers` picks the files for this version of the game, `Sprites` makes the pictures
   that have no file of their own.
+- `CardText` and `SettingReader` are for modules whose texts, lists and colours the owner of the server can choose. A line of a
+  card is left out when something in it is missing, so what must not be shown is simply not given to it.
 - The module `nexo` works at most about a millisecond in each tick (`FurnitureMap`). Nexo answers only questions about
   entities in a world, so `FurnitureLooks` asks with a stand-in, and `Notes` leaves out what changes without being seen.
 - Ask other plugins only for what is shown: Realty's lists look up the names of all owners.

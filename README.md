@@ -66,12 +66,13 @@ Small jars for `plugins/PrettyMap/modules/`. Take only those you want. [What eac
 
 | Jar | Needs | Shows |
 | --- | --- | --- |
-| `prettymap-players` | | Players with their names and faces |
+| `prettymap-players` | | Players as little people with their own skins |
 | `prettymap-realty` | Realty, WorldGuard | Plots for sale and for rent |
 | `prettymap-chestshop` | ChestShop and Treasury of [hibernia-economy](https://github.com/ParadauxIO/hibernia-economy) | Shops, and which sells an item for the least |
 | `prettymap-directions` | Directions, WorldGuard | Stations and bus stops |
 | `prettymap-chunkyborder` | Chunky, ChunkyBorder | The border of each world |
 | `prettymap-griefprevention` | GriefPrevention or GriefPrevention3D | Claims |
+| `prettymap-playerwarps` | PlayerWarps by Olzie | Warps, with search |
 | `prettymap-nexo` | Nexo 1.31 | Furniture and your own textures |
 
 ## More

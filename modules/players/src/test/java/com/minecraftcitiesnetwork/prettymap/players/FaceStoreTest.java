@@ -113,13 +113,13 @@ class FaceStoreTest {
     }
 
     private static @NotNull BufferedImage face(@NotNull BufferedImage skin) throws IOException {
-        return ImageIO.read(new ByteArrayInputStream(Face.from(png(skin))));
+        return ImageIO.read(new ByteArrayInputStream(Face.from(skin)));
     }
 
     /** Asks for the face the way the server does, again and again, for a second. */
     private @Nullable String waitForKey() throws InterruptedException {
         for (int i = 0; i < 100; i++) {
-            String key = this.store.keyOf(TEXTURE);
+            String key = this.store.keyOf(TEXTURE, false);
             if (key != null) {
                 return key;
             }
@@ -164,7 +164,7 @@ class FaceStoreTest {
         byte[] broken = png(skin(64));
         broken[20] ^= 77;
         for (byte[] wrong : new byte[][] {large, broken, "<html>".getBytes(), new byte[0]}) {
-            Assertions.assertThrows(IOException.class, () -> Face.from(wrong));
+            Assertions.assertThrows(IOException.class, () -> Skin.read(wrong));
         }
     }
 
@@ -189,12 +189,24 @@ class FaceStoreTest {
         this.answer = png(skin(64));
         Assertions.assertNull(this.store.read(KEY));
         Assertions.assertEquals(KEY, waitForKey());
-        Assertions.assertArrayEquals(Face.from(this.answer), this.store.read(KEY));
+        Assertions.assertArrayEquals(Face.from(Skin.read(this.answer)), this.store.read(KEY));
         this.store.close();
         this.store = open();
-        Assertions.assertArrayEquals(Face.from(this.answer), this.store.read(KEY));
+        Assertions.assertArrayEquals(Face.from(Skin.read(this.answer)), this.store.read(KEY));
         Assertions.assertEquals(KEY, waitForKey());
+        Assertions.assertArrayEquals(Skin.whole(Skin.read(this.answer), false), this.store.read(KEY + "-skin"));
         Assertions.assertEquals(List.of("/texture/" + TEXTURE), this.asked);
+    }
+
+    /** Older versions of the map kept only faces. */
+    @Test
+    void aFaceWithoutItsSkinIsFetchedAgain() throws IOException, InterruptedException {
+        this.answer = png(skin(64));
+        Path faces = Files.createDirectories(this.folder.resolve("faces"));
+        Files.write(faces.resolve(KEY + ".png"), new byte[1]);
+        Assertions.assertEquals(KEY, waitForKey());
+        Assertions.assertArrayEquals(Face.from(Skin.read(this.answer)), this.store.read(KEY));
+        Assertions.assertNotNull(this.store.read(KEY + "-skin"));
     }
 
     @Test
@@ -204,14 +216,14 @@ class FaceStoreTest {
         this.answer = png(skin(64));
         this.gate = new CountDownLatch(1);
         List<String> textures = IntStream.range(10, 20).mapToObj(String::valueOf).toList();
-        textures.forEach(this.store::keyOf);
+        textures.forEach(texture -> this.store.keyOf(texture, false));
         for (int i = 0; i < 500 && this.asked.size() < 4; i++) {
             Thread.sleep(10);
         }
         Thread.sleep(300);
         Assertions.assertEquals(4, this.asked.size());
         this.gate.countDown();
-        for (int i = 0; i < 500 && textures.stream().anyMatch(texture -> this.store.keyOf(texture) == null); i++) {
+        for (int i = 0; i < 500 && textures.stream().anyMatch(texture -> this.store.keyOf(texture, false) == null); i++) {
             Thread.sleep(10);
         }
         Assertions.assertEquals(textures.size(), this.asked.size());

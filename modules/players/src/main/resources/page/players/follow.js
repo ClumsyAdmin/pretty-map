@@ -4,8 +4,8 @@ import { touch } from '../redraw.js';
 import { moveTowards, shareOf, travel, zoomTowards } from '../travel.js';
 import { roster } from './roster.js';
 
-/** Farther away than FAR a player is a dot in the city, so the camera comes as close as NEAR. */
-const FAR = 400, NEAR = 250;
+/** Farther away than FAR a player is only a face on a pin, so the camera comes as close as NEAR. */
+const FAR = 180, NEAR = 100;
 /** The camera is this many milliseconds behind, which rounds off the corners players make. */
 const BEHIND = 250;
 

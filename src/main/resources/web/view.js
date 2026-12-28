@@ -201,16 +201,27 @@ function frame(now) {
 	pieces.unpack();
 	fitCanvas();
 	if (!redraw.isNeeded) {
-		sharpness.rest(now);
 		if (!hasLookedAhead) lookAhead();
+		if (redraw.isStirred) drawMoving(dt, now);
+		else sharpness.rest(now);
 		return;
 	}
-	redraw.isNeeded = false;
-	draw(dt, now);
+	draw(dt, now, false);
 	scriptMs = performance.now() - now;
 }
 
-function draw(dt, now) {
+/** Draws only what moves, in front of the last picture. The first time that takes a whole picture, to have one to keep. */
+function drawMoving(dt, now) {
+	const depth = film.beginAgain();
+	if (!depth) return draw(dt, now, true);
+	redraw.isStirred = false;
+	sharpness.pause();
+	window.view.moving?.draw(camera, now, depth);
+	film.end();
+}
+
+function draw(dt, now, isKept) {
+	redraw.isNeeded = redraw.isStirred = false;
 	pieces.frame++;
 	camera.aim(canvas.width, canvas.height);
 	pieces.startPicture();
@@ -225,6 +236,8 @@ function draw(dt, now) {
 	film.begin(sharpness.detail.points);
 	const near = painter.draw(items, camera);
 	window.view.overlay?.draw(camera, dt);
+	if (isKept) film.keep();
+	window.view.moving?.draw(camera, now, null);
 	film.end();
 	hasDrawn = true;
 	pieces.tidy();
@@ -275,6 +288,11 @@ window.view = {
 	get about() { return city.about; },
 	/** Draws over each picture: markers.js, once there are markers. */
 	overlay: null,
+	/**
+	 * Draws what moves in front of each picture, for a module. With `stir` it is drawn again and the city is not. Then it gets
+	 * a texture that says how far away the city is at each pixel, and otherwise null, as the film still knows.
+	 */
+	moving: null,
 	/** Called after each picture, with the time of its frame. */
 	afterPicture: [],
 	back, enter, cam: camera, canvas, gl, bench, renew, touch,
