@@ -3,7 +3,9 @@ const WIDE = 2048, LEAST_HIGH = 1024, MOST_HIGH = 4096;
 /** What was used in one of so many pictures before is likely to come back, and keeps its place if there is another. */
 const KEPT = 60;
 const UNIT = 2;
-const ICON = 24, DOT = 11, WIDEST_ICON = 96;
+const ICON = 36, DOT = 11, WIDEST_ICON = 144;
+/** Pictures up to this height are pixel art, and keep their hard edges when they are drawn larger. */
+const PIXEL_ART = 32;
 const FONT = '600 %px Inter, system-ui, sans-serif', TEXT = 13, HALO = 3;
 const css = colour => `#${(colour ?? 0).toString(16).padStart(6, '0')}`;
 
@@ -92,8 +94,7 @@ export class Sheet {
 		if (image) {
 			const height = ICON * size, width = Math.min(WIDEST_ICON * size, height * image.width / image.height);
 			return this.#entry(`icon ${icon} ${size}`, width, height, (brush, w, h) => {
-				// Small pictures are pixel art
-				brush.imageSmoothingEnabled = image.height > h;
+				brush.imageSmoothingEnabled = image.height > Math.min(h, PIXEL_ART);
 				brush.imageSmoothingQuality = 'high';
 				brush.drawImage(image, 0, 0, w, h);
 			});

@@ -9,8 +9,8 @@ shows the next one there.
 Edit `plugins/PrettyMap/markers.yml` and run `/prettymap reload`. The file has an example of every kind of marker. Open
 pages change at once. A mistake leaves out only that marker, and the answer to the command says which one.
 
-Your own icons are PNG files in `plugins/PrettyMap/icons/`. `icons/house.png` is the icon `house`. The page draws them 24
-pixels high, so 48 stays sharp on every screen.
+Your own icons are PNG files in `plugins/PrettyMap/icons/`. `icons/house.png` is the icon `house`. The page draws them 36
+pixels high, so 108 stays sharp on every screen. Pictures up to 32 pixels high are taken for pixel art and keep their hard edges.
 
 ## From a plugin
 
