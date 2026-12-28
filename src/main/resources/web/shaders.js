@@ -154,8 +154,9 @@ void main() {
 		colour.a = mix(colour.a, .97, sqrt(depth));
 	}
 	if (clear == 1.) {
-		// The clearer glass and water are, the more of the sky they reflect. CoarseCells has the same colours for afar
-		shown += SKY * (1. - colour.a);
+		// The clearer water and ice are, the more of the sky they reflect. CoarseCells has the same colours for afar.
+		// Coloured glass does so less, or it would look faded
+		shown += SKY * (1. - colour.a) * (1. - .75 * glass);
 	}
 	result = vec4(fog(shown), colour.a);
 }`,
@@ -208,7 +209,8 @@ void main() {
 	int side = int(kind >> 15 & 7u);
 	float sky = float(kind >> 18 & 7u) / 6.;
 	vec3 light = lightOf(side, open, sky);
-	light = mix(light, lightOf(3, 1., 1.), watery(own));
+	bool isLikeTop = (kind >> 18 & 7u) == 7u;
+	light = mix(light, lightOf(3, 1., 1.), isLikeTop ? 1. : watery(own));
 	result = vec4(fog(own * light), 1);
 }`,
 };
@@ -272,6 +274,6 @@ in vec3 place;
 void main() {
 	if (distance(place.xz, middle) < land) discard;
 	// All the way, or its far end would be a line across the sky
-	result = vec4(fog(vec3(.145, .396, .439), 1.), 1);
+	result = vec4(fog(vec3(.172, .441, .475), 1.), 1);
 }`,
 };

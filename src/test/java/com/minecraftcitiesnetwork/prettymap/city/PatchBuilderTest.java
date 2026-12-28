@@ -129,8 +129,17 @@ class PatchBuilderTest {
 
     @Test
     void iceShowsFromAfarWhatLiesBelowIt() {
+        checkIce(1);
+    }
+
+    @Test
+    void thickIceIsNotBrighter() {
+        checkIce(5);
+    }
+
+    private static void checkIce(int layers) {
         long[] data = new long[256];
-        Arrays.fill(data, 0, 16, 0x1111111111111111L);
+        Arrays.fill(data, 0, 16 * layers, 0x1111111111111111L);
         List<ChunkSection> ground = List.of(new ChunkSection(-4, new String[] {"red"}, null),
                 new ChunkSection(-3, new String[] {"air", "ice"}, data));
         Patch patch = new PatchBuilder(new TwoKinds()).build(new PatchView(0, 0, WorldKind.LAND), (x, z) -> ground);

@@ -33,6 +33,8 @@ final class CoarseCells {
 
     /** What has nothing above it is seen most, and counts so many times in the colour of its cell. */
     private static final float ON_TOP = 10;
+    /** What lies below the top of water hardly counts, so that it does not change the colour of the top. */
+    private static final float UNDER_WATER = .01f;
 
     /** Only these tiles are ever written down, with one cell around the patch. The others only say where something stands. */
     private static final int FIRST_SEEN = PatchBuilder.MARGIN / 4 - 1;
@@ -369,14 +371,27 @@ final class CoarseCells {
             float g = colour >> 8 & 255;
             float b = colour & 255;
             if (dense < 1 && y > start && this.fill[y - 1] > 0) {
-                r = dense * (r + (1 - dense) * SKY[0]) + (1 - dense) * this.red[y - 1];
-                g = dense * (g + (1 - dense) * SKY[1]) + (1 - dense) * this.green[y - 1];
-                b = dense * (b + (1 - dense) * SKY[2]) + (1 - dense) * this.blue[y - 1];
+                if (visible(blocks[from + y - 1]) == state) {
+                    // The page draws no faces between two of them
+                    r = this.red[y - 1];
+                    g = this.green[y - 1];
+                    b = this.blue[y - 1];
+                } else {
+                    r = Math.min(255, dense * (r + (1 - dense) * SKY[0]) + (1 - dense) * this.red[y - 1]);
+                    g = Math.min(255, dense * (g + (1 - dense) * SKY[1]) + (1 - dense) * this.green[y - 1]);
+                    b = Math.min(255, dense * (b + (1 - dense) * SKY[2]) + (1 - dense) * this.blue[y - 1]);
+                }
             }
             if (!wet && share > 0) {
                 floor = y;
                 ground = state;
-            } else if (wet && !wetAbove && y + 1 < layers) {
+            } else if (wet && wetAbove) {
+                // Seen only through the clear water of finer pieces beside it, where the ground would be
+                int under = this.looks.colour(floor < 0 ? lowest : ground);
+                r = under >> 16 & 255;
+                g = under >> 8 & 255;
+                b = under & 255;
+            } else if (wet && y + 1 < layers) {
                 // Water takes the colour of its depth, as the page draws it from near by
                 float depth = Math.min(7, (y - floor) / 3) / 7f;
                 float cover = .706f + .264f * (float) Math.sqrt(depth);
@@ -397,16 +412,8 @@ final class CoarseCells {
             this.red[y] = r;
             this.green[y] = g;
             this.blue[y] = b;
-            if (wet && !wetAbove) {
-                // The water below it in the same cell would make it darker
-                for (int under = y - 1; under > floor && under >= Math.max(start, y / 4 * 4); under--) {
-                    this.red[under] = r;
-                    this.green[under] = g;
-                    this.blue[under] = b;
-                }
-            }
             this.fill[y] = share;
-            this.weight[y] = shareAbove == 0 ? ON_TOP * share : share;
+            this.weight[y] = shareAbove == 0 ? ON_TOP * share : wet && wetAbove ? UNDER_WATER : share;
             if (share > 0) {
                 top = y;
             }
