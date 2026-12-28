@@ -52,10 +52,10 @@ void main() {
 	if (steep > 0.) onMap += side.xz / steep * (dot(side, ray) > 0. ? -1.5 : 1.5);
 	float rough = clamp(log2(pixel * far / 1.5) / 2., finest, ${(LEVELS - 1).toFixed(1)});
 	int level = int(rough);
-	float light = lightOf(level, onMap + world, height);
-	if (fract(rough) > 0.) light = mix(light, lightOf(level + 1, onMap + world, height), fract(rough));
-	float seen = 1. - .85 * clamp((length(ray) * far - fogFrom) / fogFrom, 0., 1.);
-	result = vec4(min(vec3(1), NIGHT + LAMP * pow(light / 15., 1.5) * seen), 1);
+	float light = isOpenSea(depth, place) ? 0. : lightOf(level, onMap + world, height);
+	if (fract(rough) > 0. && level < ${LEVELS - 1} && !isOpenSea(depth, place)) light = mix(light, lightOf(level + 1, onMap + world, height), fract(rough));
+	float fog = clamp((length(ray) * far - fogFrom) / fogFrom, 0., 1.);
+	result = vec4(min(vec3(1), mix(NIGHT, SKY, fog) + LAMP * pow(light / 15., 1.5) * (1. - .85 * fog)), 1);
 }`,
 };
 
@@ -85,7 +85,7 @@ class NightPainter {
 		gl.useProgram(program);
 		setPlace(gl, at, camera, about, depths);
 		gl.uniform1i(at.lamps, this.#lamps.keepAround(x, camera.z, camera.blocksPerPixel));
-		gl.uniform2iv(at['corners[0]'], this.#lamps.corners.map(file => file * 256));
+		gl.uniform2iv(at['corners[0]'], this.#lamps.corners);
 		gl.uniform2f(at.world, middleX, middleZ);
 		gl.uniform1f(at.around, around);
 		gl.uniform1f(at.finest, this.#lamps.finest);

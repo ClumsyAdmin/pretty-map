@@ -208,6 +208,21 @@ The version goes into the address of the file, so browsers keep every file until
 two contents, so none is used again, and a new map begins at a random one, as browsers may still have files of a map that
 was deleted. Older maps have a list without `files`; the plugin reads it and writes a new one.
 
+## Lamps at night
+
+Only the page's layer Night loads these, and only worlds of the kind `land` have them. `light/list.gz` lists the files: four
+int32 for each, the level, x, z, and the version, which is the CRC32 of the unpacked file. It is empty until the plugin has
+found the first lamps. A place that is not in it is dark.
+
+`light/<level>/<x>_<z>.gz?v=<version>` has 256 x 256 cells, row by row from the north west. A cell is 2, 8 or 32 blocks wide on
+level 0, 1 and 2, so a file covers 512, 2048 or 8192 blocks. First come 32768 bytes with four bits for each cell, the lower
+half of a byte first: how bright the lamps make the land there, from 0 to 15 as in the game. Then comes one byte for each cell
+that is not 0: by how much the height of that light, in steps of two blocks from the bottom of the world, differs from that of the
+lit cell before, modulo 256. The first counts from 0.
+
+Light comes from what the server saved with each chunk, so a new lamp shows some minutes after it was placed. `light/saved/` is what
+the plugin remembers to find chunks that were saved again. No page gets it.
+
 ## Changes
 
 `live?world=<name>` tells open pages what happens, as events:

@@ -35,6 +35,6 @@ The other columns come from each project's own documentation and files. Tell us 
 
 ## When another one suits you better
 
-- **BlueMap** if you need another platform than Paper, an older Minecraft version, a night view, or the map in an SQL database.
+- **BlueMap** if you need another platform than Paper, an older Minecraft version, or the map in an SQL database.
 - **squaremap** if a flat map is enough. It takes a little less work to draw, and less space.
 - **dynmap** if you need an older Minecraft version or storage in S3.

@@ -87,11 +87,12 @@ class WebApiTest {
         ground.put(0, 0, new Patch.Ground(0, 0, Patch.Ground.SPOTS, heights, new int[heights.length], new long[heights.length]));
         ground.draw(new PieceStore(this.folder));
         List<WebApi.Shown> worlds = List.of(new WebApi.Shown(world("overworld", area, WorldKind.LAND), ground, this.feed),
-                new WebApi.Shown(world("the_end", area, WorldKind.FLOATING),
+                new WebApi.Shown(world("the_end", new MapArea(0, 0, 50, 100, 63), WorldKind.FLOATING),
                         new GroundMap(this.folder.resolve("end.gz"), area.west(), area.north(), area.steps()), new LiveFeed()));
         this.api = new WebApi(() -> this.isOn, () -> worlds, new SomeExtras(), () -> this.now);
         this.server = new MapServer((path, wanted, has) -> null, () -> "Map", () -> "{}",
-                () -> new MapServer.Known("{}", Map.of()), world -> this.feed, new SomeExtras(), this.api, Logger.getLogger("test"));
+                () -> new MapServer.Known("{}", Map.of(), new MapServer.Card("Map", "", false, false)),
+                world -> this.feed, new SomeExtras(), this.api, Logger.getLogger("test"));
         this.server.moveTo(new WebAddress("127.0.0.1", 0, null));
     }
 
@@ -143,7 +144,7 @@ class WebApiTest {
     void worldsAreListed() throws IOException, InterruptedException {
         Assertions.assertEquals("{\"worlds\":[{\"id\":\"overworld\",\"name\":\"The overworld\",\"kind\":\"land\",\"middle\":[0,0],"
                 + "\"radius\":100,\"sea\":63},{\"id\":\"the_end\",\"name\":\"The the_end\",\"kind\":\"floating\",\"middle\":[0,0],"
-                + "\"radius\":100,\"sea\":63}]}", get(200, "worlds"));
+                + "\"radius\":100,\"half\":[50,100],\"sea\":63}]}", get(200, "worlds"));
     }
 
     @Test

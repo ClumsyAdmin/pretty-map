@@ -27,8 +27,10 @@ export class Lamps {
 	#coming = 0;
 	#timer;
 	#isClosed = false;
-	/** The first file from the west and north that is kept of each level, as pairs. */
+	/** The first cells from the west and north that are kept of each level, as pairs. */
 	corners = new Int32Array(LEVELS * 2);
+	/** The first level that is kept from so far away. */
+	finest = 0;
 
 	constructor(gl, folder) {
 		this.#gl = gl;
@@ -70,9 +72,10 @@ export class Lamps {
 	keepAround(x, z, blocksPerPixel) {
 		this.#bind();
 		this.#wanted = [];
-		for (let level = blocksPerPixel < FINEST_UNTIL ? 0 : 1; level < LEVELS; level++) {
+		this.finest = blocksPerPixel < FINEST_UNTIL ? 0 : 1;
+		for (let level = this.finest; level < LEVELS; level++) {
 			const width = WIDE * cellOf(level), west = Math.round(x / width) - KEPT / 2, north = Math.round(z / width) - KEPT / 2;
-			this.corners.set([west, north], level * 2);
+			this.corners.set([west * WIDE, north * WIDE], level * 2);
 			for (let i = 0; i < KEPT * KEPT; i++) {
 				const column = west + i % KEPT, row = north + (i / KEPT | 0), name = `${level}/${column}_${row}`;
 				const at = [modulo(column), modulo(row), level], place = this.#places[(level * KEPT + at[1]) * KEPT + at[0]];

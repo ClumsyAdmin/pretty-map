@@ -54,9 +54,12 @@ void main() {
 	if (depth == 1.) discard;   // the sky
 	vec2 place = floor(gl_FragCoord.xy) + spot, lens = place * lookAt.xy + lookAt.zw;
 	vec3 ray = right * lens.x + up * lens.y - back;
-	float far = distanceOf(depth), height = heightOf(depth, place), blocks = length(ray) * far;
+	bool isOpen = isOpenSea(depth, place);
+	if (isOpen && !hasSea) discard;
+	float far = isOpen && curve == 0. ? (sea - eye.y) / min(ray.y, -.0001) : distanceOf(depth);
+	float height = heightOf(depth, place), blocks = length(ray) * far;
 	vec2 onMap = eye.xz + unbend(ray * far);
-	bool isInside = half_.x > 0. ? all(lessThan(abs(onMap), half_)) : length(onMap) < land;
+	bool isInside = isOpen && curve == 0. || half_.x > 0. ? all(lessThan(abs(onMap), half_)) : length(onMap) < land;
 	if (hasSea && !isInside && height < sea + (curve > 0. ? 1. : -1.5)) discard;   // the sea around the world
 	result = vec4(0);
 
