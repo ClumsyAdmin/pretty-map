@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/logo.svg" alt="" width="128" height="128">
+
 # PrettyMap
 
 A fast 3D web map of your Minecraft world, for Paper
