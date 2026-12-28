@@ -1,6 +1,7 @@
 package com.minecraftcitiesnetwork.prettymap.build;
 
 import com.minecraftcitiesnetwork.prettymap.city.Patch;
+import com.minecraftcitiesnetwork.prettymap.store.GroundMap;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -26,5 +27,16 @@ class MapAreaTest {
                 }
             }
         }
+    }
+
+    @Test
+    void aMapWithCornersReachesIntoThem() {
+        MapArea area = new MapArea(0, 0, 2048, 1024, 63);
+        Assertions.assertTrue(area.holds(2047 / Patch.SIZE, 1023 / Patch.SIZE), "the corner");
+        Assertions.assertFalse(area.holds(0, 1024 / Patch.SIZE), "beyond its south");
+        Assertions.assertFalse(area.holds(2048 / Patch.SIZE, 0), "beyond its east");
+        Assertions.assertTrue(area.mayShow(2040 / 16, 1016 / 16));
+        Assertions.assertTrue(area.north() <= -1024 && area.north() > -1024 - GroundMap.STEP);
+        Assertions.assertTrue(area.size() * Patch.Ground.SPOT >= 4096);
     }
 }

@@ -1,6 +1,6 @@
 # PrettyMap
 
-Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prettymap`.
+Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `com.minecraftcitiesnetwork.prettymap`.
 
 - `./gradlew build` builds, tests and checks the style. The jar is `build/libs/prettymap-<version>.jar`.
 - `anvil` reads region files, `city` finds out what can be seen, `shape` reads models and textures, `store` writes the
@@ -36,6 +36,11 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   Paper server after changes there or to the relocation.
 - `preview` draws what chats show of a link, from the colours in the files of levels 1 and 8 to 11. It never saves a picture, never draws while the server is busy, and uses no
   Java2D, as small servers lack parts of the system for that. `LinkPreviews.find` and `readAddress` in `web/worlds.js` read the same addresses: change them together.
+- `WebApi` answers other websites under `/api/v1/`, only while `web-api` is on. Its addresses and what they give are fixed: add to them, but
+  change nothing (`docs/api.md`). It must not tell more than pages hear. A module answers there with `LiveFeed.answer`, which any thread may
+  call, so it only promises the answer. `VisitorLimit` believes `X-Forwarded-For` only from the same computer or a private network.
+- `GroundMap.heightsAt` is what plugins and websites hear of heights. Close to land that is not drawn it works out the ground itself, as
+  `tops.gz` has 0 there.
 - `docs/map-format.md` describes every file of the map. Change it together with `PieceWriter`, `Dense`, `web/piece.js` and
   `web/runs.js`.
 - The page starts in `web/view.js`, which puts the parts together. List every new part in `index.html`, or it loads late.
@@ -70,6 +75,10 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   of level 0 to 2 in fewer bytes, and `Cuts` finds where gzip should use other codes. What they show and the version stay.
   Everything else, such as `Difference`, knows only plain pieces, and `Dense.widen` and `widen` in `web/runs.js` must give back
   the very same bytes. Raise the number in `PieceStore.PACKING` when files should be packed in another way.
+- `Choices` keeps what the owner chose by command, as nobody but the owner writes to `settings.yml`. `PrettyMapSettings.with` puts both together.
+- The map starts with `PrettyMapPlugin.begin`, again after each failure. What may happen only once stands in `beginOnce`. Jars of modules are read
+  before, or their commands would be missing.
+- `Visits` knows only whether somebody from outside opened the page. Never keep addresses.
 - `keep.js` is the only one that touches `localStorage` and `sessionStorage`: some browsers forbid both. When the page cannot start,
   `sorry` in `index.html` says why, with details to copy for whoever runs the server, so it never just stays empty. Errors count
   only when there is no map a few seconds later, and those of scripts from elsewhere ("Script error.") never do. Every script tag has
@@ -96,18 +105,36 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - A module adds to the page with a `PagePart` (`PrettyMapPlugin.addPart`): scripts, styles, pictures, and news through
   `LiveFeed.send`. In the page `parts.js` is where they meet the rest, and `lead.js` lets one move the camera. Its files
   count for the version of the page, so open pages load anew when a module comes, goes or changes.
+- `land.js` finds the land under a point of the window, and `onClick` there tells modules of clicks on it. It listens to the
+  document: markers and players listen to the canvas and come first, the panel listens to the window and comes last.
 - `layers.js` is the list of what can be switched on and off. `markers.js` puts the layers of markers there, and modules theirs.
+- `relief.js` lists the layers of heights, contour lines and the sea level, and `relief-painter.js`, which loads with the first one that
+  is on, paints them over the finished city from the depth on `film.js`, before markers and players. A layer in the list can have an element `beside` it.
+  A copy of the depth holds one point of each pixel, not its middle: `depth-spot.js` finds out which. Rough cells have the sea up to a block higher or lower.
+  On the globe it works out heights from the ball, as `BEND` in `shaders.js` does: change both together. It knows the open sea by its depth, which `BALL` and `SEA` there write.
 - `card.js` is what the panel says about one thing: `markers.js` and modules show theirs with it. `coordinates.js` tells and copies coordinates, there and in `where.js`.
-- `where.js` tells the coordinates under the mouse, or in the middle of the picture without one.
+- `where.js` tells the coordinates under the mouse, or in the middle of the picture without one, and the height of the ground, which
+  stays empty until it is known. Heights for people and modules come from `steepLandOf` in `marker-ground.js`, as GROUND alone lies
+  deep inside hills; markers use `landOf`, which never climbs a house.
   A right-click opens its own small box, the only thing besides the panel that opens.
+- `measure.js` measures lines and areas, and `where.js` loads it with the first click on the ruler. `measure-line.js` works out the numbers and
+  `measure-picture.js` draws over the map. While it is open it hears of clicks before all others and calls `preventDefault()`, so
+  whoever listens for clicks on the map has to look at `defaultPrevented` or `parts.claims`.
+- `globe.js` curves the world into a ball, and `BEND` in `shaders.js` does the same for corners: change both together. The world stays
+  flat for everything else. Whoever puts a place on the screen asks `camera.toScreen`, which also says whether the ball hides it,
+  and never works with `matrix` alone. `UNBEND` goes back to the flat map, for biomes. Players are all pins while the world is curved.
+- While all of the ball is in the window it only spins around its poles: `freedomAt` in `globe.js` says how far it may tip, lean and turn.
+- `Camera.lift` keeps the middle of the ball in the middle of the window when the camera leans. It is in the matrix, so whoever turns a
+  pixel into a direction without the matrix has to add it, as `groundAt` and `lookAt` do.
+- `poles.js` finds the colours of the patches that cover the poles of a planet. The last pass of the ball in `shaders.js` paints them, together with its shade.
 - `homeOf` in `index.html` says where a world opens, as the settings want it. `Camera.keepInside` keeps everybody over the world, and
   whoever moves the camera towards a place asks `camera.within` first, or it never gets there.
 - `marker-signs.js` shows the names of icons under the mouse only, or always (`icon-names`). Names without an icon always show.
 - `panel.js` opens and closes the one panel of the page, which also holds the field of the search: search, players, worlds, layers, or the marker that was clicked. A new
-  part is a button and an element in `index.html`, or `panel.add` from a module; nothing opens anywhere else. Whoever takes a click on the map calls
+  part is a button and an element in `index.html`, or `panel.add` from a module, or `panel.join` for a button elsewhere on the page; nothing opens anywhere else. Whoever takes a click on the map calls
   `preventDefault()` on its `pointerup`, or the panel closes.
 - `modules/*` are modules of plugin-infrastructure, loaded from `plugins/PrettyMap/modules/`. `Modules` owns their lifecycle:
-  jars are read in `onEnable`, and start in the first tick, after commands are registered. PrettyMap knows nothing of them.
+  jars are read in `onEnable`, and start in the tick after the map begins. PrettyMap knows nothing of them.
   The entry class names no type of another plugin; a second class does. Their jars have to go through
   `prettymap-shared-relocation`, and the `-unshaded` jars are no use to anybody. Markers go through `api`.
 - `Land` says which columns of a world are drawn; a module gives it to `PrettyMapPlugin.showLand`. `LandCut` turns it into a

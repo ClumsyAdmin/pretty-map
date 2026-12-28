@@ -1,13 +1,9 @@
-// Tells the coordinates under the mouse. Without a mouse, or while it is not on the map, those in the middle of the picture.
-// A click on them copies them. A click on the map with the right button offers those of that place.
+// Tells the coordinates under the mouse, and how high the ground is there. Without a mouse, or while it is not on the map, those
+// in the middle of the picture. A click on them copies x and z. A click on the map with the right button offers those of that place.
 import { canCopy, clear, copyFrom, tell } from './coordinates.js';
-import { BOTTOM, GROUND } from './heights.js';
+import { BOTTOM } from './heights.js';
+import { placeAt } from './land.js';
 import './view.js';
-
-/** No land is higher than this. */
-const HIGHEST = 320;
-/** So many looks along the line from the eye find the land it meets first, and so many more find where. */
-const LOOKS = 200, CLOSER = 10;
 
 /** With the right button down the mouse turns the map. When it moved further than this, in pixels, it did not click. */
 const STILL = 6;
@@ -15,33 +11,19 @@ const STILL = 6;
 const EDGE = 12;
 
 const button = document.querySelector('#where'), spot = document.querySelector('#spot');
-let mouse = null, waiting = 0, pressed = null;
-
-/** The x and z of the land under a point of the window, also on hills. Buildings do not count. Null in the sky. */
-function placeAt(clientX, clientY) {
-	const ground = view.ground(clientX, clientY);
-	if (!ground) return null;
-	const eye = view.eye(), to = [ground[0], view.cam.y - BOTTOM, ground[1]];
-	const at = share => eye.map((from, i) => from + (to[i] - from) * share);
-	const shareAt = height => (height - BOTTOM - eye[1]) / (to[1] - eye[1]);
-	const isInside = share => {
-		const [x, y, z] = at(share);
-		return y + BOTTOM < view.heightAt(x, z, GROUND);
-	};
-	let above = Math.max(0, shareAt(HIGHEST)), step = (shareAt(BOTTOM) - above) / LOOKS;
-	for (let i = 0; i < LOOKS; i++, above += step) {
-		if (!isInside(above + step)) continue;
-		for (let j = 0; j < CLOSER; j++) {
-			step /= 2;
-			if (!isInside(above + step)) above += step;
-		}
-		const [x, , z] = at(above + step);
-		return [x, z];
-	}
-	return ground;
-}
+const ruler = document.querySelector('#ruler');
+let mouse = null, waiting = 0, pressed = null, ground = null;
 
 const shown = () => (mouse && placeAt(...mouse) || [view.cam.x, view.cam.z]).map(Math.floor);
+
+/** How high the ground is. Null as long as that is not known: it is on its way then, and brings a new picture. */
+function heightOf(x, z) {
+	let height = null;
+	const isKnown = ground && view.whenHeights(ground.blocksBeside(x, z), heights => {
+		height = Math.round(ground.steepLandOf(heights)(x, z));
+	});
+	return isKnown && height > BOTTOM ? height : null;
+}
 
 /** Offers the coordinates of a place, right where it was clicked. */
 function offer(x, y) {
@@ -60,7 +42,8 @@ function offer(x, y) {
 
 function renew() {
 	waiting = 0;
-	tell(button, shown());
+	const [x, z] = shown();
+	tell(button, [x, heightOf(x, z), z]);
 }
 
 const later = () => {
@@ -102,3 +85,11 @@ if (canCopy) {
 view.afterPicture.push(later);
 renew();
 button.hidden = false;
+// Only once the map is there, as nothing waits for it
+import('./marker-ground.js').then(part => {
+	ground = part;
+	later();
+});
+// What measures loads with the first click, and takes the button over
+ruler.onclick = () => import('./measure.js').then(({ start }) => start());
+ruler.hidden = false;

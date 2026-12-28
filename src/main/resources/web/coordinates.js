@@ -7,7 +7,7 @@ export const canCopy = Boolean(navigator.clipboard);
 const SAID = 1500;
 const last = new WeakMap();
 
-/** @param numbers x and z, or x, y and z */
+/** @param numbers x and z, or x, y and z. What is not known yet is null, and stays empty */
 export function tell(button, numbers) {
 	const names = numbers.length === 3 ? ['X', 'Y', 'Z'] : ['X', 'Z'], [box] = button.children;
 	if (box.children.length !== names.length * 2) {
@@ -18,7 +18,7 @@ export function tell(button, numbers) {
 		}));
 	}
 	box.querySelectorAll('b').forEach((element, i) => {
-		const now = String(numbers[i]);
+		const now = String(numbers[i] ?? '');
 		if (element.textContent !== now) element.textContent = now;
 	});
 }

@@ -1,0 +1,156 @@
+/* What measures on the map. measure.js loads this */
+#c.measuring:not(:active) {
+	cursor: crosshair !important;
+}
+
+#measured {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	fill: none;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	pointer-events: none;
+}
+
+#measured .area {
+	fill: #0063c0;
+	fill-opacity: .25;
+}
+
+#measured .edge {
+	stroke: #fff;
+	stroke-width: 6px;
+}
+
+#measured .line {
+	stroke: #0063c0;
+	stroke-width: 3px;
+}
+
+#measured .dots {
+	stroke: #0063c0;
+	stroke-width: 12px;
+	paint-order: stroke;
+}
+
+#measured .middle {
+	transform: translate(50%, 50%);
+	stroke: #fff;
+	stroke-width: 2px;
+	filter: drop-shadow(0 0 1px #000);
+}
+
+#measure {
+	overflow-y: auto;
+}
+
+#measure header {
+	display: flex;
+	align-items: center;
+}
+
+#measure strong {
+	flex: 1;
+	padding: 8px 12px;
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 20px;
+}
+
+#measure header button {
+	font-weight: 400;
+}
+
+#measure .close {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--row);
+	padding: 0;
+	color: var(--quiet);
+}
+
+#measure .close::before {
+	content: '';
+	width: 16px;
+	height: 16px;
+	background: currentColor;
+	-webkit-mask: var(--cross);
+	mask: var(--cross);
+}
+
+/* Each number has a place of its own, so that nothing moves while they change */
+#measure dl {
+	display: grid;
+	grid-template-columns: 1fr 1.15fr 1fr;
+	gap: 8px;
+	margin: 0;
+	padding: 4px 12px 8px;
+	line-height: 20px;
+	font-variant-numeric: tabular-nums;
+}
+
+#measure dt {
+	color: var(--quiet);
+	font-size: 13px;
+	font-weight: 400;
+	white-space: nowrap;
+}
+
+#measure dd {
+	margin: 0;
+	white-space: nowrap;
+}
+
+@media (max-width: 360px) {
+	#measure dl {
+		grid-template-columns: repeat(3, auto);
+		gap: 6px;
+	}
+
+	#measure dt {
+		font-size: 12px;
+	}
+}
+
+#measure figure {
+	position: relative;
+	flex: none;
+	height: 72px;
+	margin: 0 12px 8px 44px;
+	border-bottom: 1px solid var(--line);
+}
+
+#measure figure svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+}
+
+#measure path:first-child {
+	fill: var(--action);
+	fill-opacity: .15;
+}
+
+#measure path:last-child {
+	fill: none;
+	stroke: var(--action);
+	stroke-width: 2px;
+	stroke-linejoin: round;
+	vector-effect: non-scaling-stroke;
+}
+
+/* The highest and the lowest place */
+#measure span {
+	position: absolute;
+	right: calc(100% + 8px);
+	bottom: 0;
+	color: var(--quiet);
+	font-size: 12px;
+	font-weight: 400;
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
+}

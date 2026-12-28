@@ -167,8 +167,7 @@ class FigurePainter {
 	 */
 	draw(figures, camera, depth) {
 		if (!figures.length) return;
-		const gl = this.#gl, { eye } = camera;
-		const feet = figures.map(({ at }) => at.map((value, i) => value - eye[i]));
+		const gl = this.#gl, feet = figures.map(({ at }) => camera.from(...at));
 		gl.enable(gl.DEPTH_TEST);
 		gl.depthFunc(gl.LEQUAL);
 		gl.disable(gl.CULL_FACE);

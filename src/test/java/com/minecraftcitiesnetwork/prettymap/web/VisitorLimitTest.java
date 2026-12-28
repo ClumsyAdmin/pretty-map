@@ -1,0 +1,93 @@
+package com.minecraftcitiesnetwork.prettymap.web;
+
+import java.net.InetAddress;
+import java.util.concurrent.TimeUnit;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+
+class VisitorLimitTest {
+
+    private long now = Long.MAX_VALUE - 5;
+    private final VisitorLimit limit = new VisitorLimit(() -> this.now);
+
+    private int ask(@NotNull String from, @Nullable String named) {
+        return this.limit.count(InetAddress.ofLiteral(from), named);
+    }
+
+    private void use(int times, @NotNull String from, @Nullable String named) {
+        for (int i = 0; i < times; i++) {
+            Assertions.assertEquals(0, ask(from, named), from + " " + named + " " + i);
+        }
+    }
+
+    @Test
+    void whoAsksTooOftenWaitsAndOthersDoNot() {
+        use(VisitorLimit.ALLOWED, "203.0.113.1", null);
+        this.now += TimeUnit.SECONDS.toNanos(4);
+        Assertions.assertEquals(6, ask("203.0.113.1", null));
+        Assertions.assertEquals(0, ask("203.0.113.2", null));
+        this.now += TimeUnit.SECONDS.toNanos(6);
+        Assertions.assertEquals(0, ask("203.0.113.1", null));
+    }
+
+    @Test
+    void aNameFromFarAwayIsNotBelieved() {
+        for (int i = 0; i < VisitorLimit.ALLOWED; i++) {
+            Assertions.assertEquals(0, ask("203.0.113.1", "198.51.100." + i));
+        }
+        Assertions.assertTrue(ask("203.0.113.1", "198.51.100.200") > 0);
+    }
+
+    @Test
+    void behindAWebServerEverybodyHasTheirOwn() {
+        use(VisitorLimit.ALLOWED, "127.0.0.1", "198.51.100.1");
+        Assertions.assertTrue(ask("127.0.0.1", "198.51.100.1") > 0);
+        // What the visitor wrote stands first, and what the web server added last
+        Assertions.assertTrue(ask("127.0.0.1", "198.51.100.77, 198.51.100.1") > 0);
+        Assertions.assertTrue(ask("127.0.0.1", "198.51.100.1:5000") > 0);
+        use(VisitorLimit.ALLOWED, "10.0.0.4", "198.51.100.2");
+        use(VisitorLimit.ALLOWED, "fd00::4", "198.51.100.3");
+    }
+
+    @Test
+    void madeUpNamesDoNotGetPastTheLimitOfTheWebServer() {
+        for (int i = 0; i < VisitorLimit.ALLOWED_THROUGH_ONE; i++) {
+            Assertions.assertEquals(0, ask("127.0.0.1", "198.51." + i / 250 + "." + i % 250));
+        }
+        Assertions.assertTrue(ask("127.0.0.1", "198.51.200.1") > 0);
+    }
+
+    @Test
+    void whatIsNoAddressIsLeftOut() {
+        for (String odd : new String[] {"", ",", "localhost", "example.com", "[", "[]", "::1%lo0", "1.2.3.4.5", "a".repeat(9000),
+                "\u0000", "unknown", "[::1", "-1"}) {
+            Assertions.assertEquals(0, ask("127.0.0.1", odd), odd);
+        }
+        Assertions.assertEquals(0, this.limit.count(null, null));
+    }
+
+    @Test
+    void aWholeNetworkOfIpv6IsOneVisitor() {
+        for (int i = 0; i < VisitorLimit.ALLOWED; i++) {
+            Assertions.assertEquals(0, ask("2001:db8:1:2::" + Integer.toHexString(i), null));
+        }
+        Assertions.assertTrue(ask("2001:db8:1:2:ffff::1", null) > 0);
+        Assertions.assertEquals(0, ask("2001:db8:1:3::1", null));
+        use(VisitorLimit.ALLOWED - 1, "127.0.0.1", "[2001:db8:1:3::2]:443");
+        Assertions.assertTrue(ask("127.0.0.1", "2001:db8:1:3::3") > 0);
+    }
+
+    @Test
+    void manyVisitorsDoNotFillTheMemory() {
+        for (int i = 0; i < VisitorLimit.MOST_VISITORS; i++) {
+            Assertions.assertEquals(0, ask("203." + (i >> 16) + "." + (i >> 8 & 255) + "." + (i & 255), null));
+        }
+        for (int i = 0; i < VisitorLimit.ALLOWED; i++) {
+            Assertions.assertEquals(0, ask("204.0.0." + i, null));
+        }
+        Assertions.assertTrue(ask("204.0.1.1", null) > 0, "those who come later share one count");
+        Assertions.assertEquals(0, ask("203.0.0.1", null), "who was there keeps their own");
+    }
+}

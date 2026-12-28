@@ -52,11 +52,32 @@ export class Film {
 		this.#isKept = false;
 	}
 
+	/** So many points make a pixel. */
+	get points() {
+		return this.#points;
+	}
+
+	/**
+	 * Copies only how far away everything is, and returns the texture. `more` may draw into that copy, and the film stays as
+	 * it is.
+	 */
+	copyDepth(more) {
+		const gl = this.#gl, area = [0, 0, this.#width, this.#height];
+		this.#kept ??= this.#makeCopy();
+		gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.#kept.frame);
+		gl.blitFramebuffer(...area, ...area, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.#kept.frame);
+		more();
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.#frame);
+		return this.#kept.depth;
+	}
+
 	/** Copies what is on the film so far. That takes memory, so it is only done while something moves. */
 	keep() {
 		const gl = this.#gl, area = [0, 0, this.#width, this.#height];
 		this.#kept ??= this.#makeCopy();
 		gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.#kept.frame);
+		this.#kept.colours ??= this.#makeTexture(gl.RGBA8, gl.COLOR_ATTACHMENT0);
 		gl.blitFramebuffer(...area, ...area, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.#frame);
 		this.#isKept = true;
@@ -87,20 +108,23 @@ export class Film {
 		return depth;
 	}
 
+	/** The colours come with the first picture that is kept. */
 	#makeCopy() {
 		const gl = this.#gl, frame = gl.createFramebuffer();
 		gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, frame);
-		const [colours, depth] = [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].map(([format, place]) => {
-			const texture = gl.createTexture();
-			gl.activeTexture(gl.TEXTURE0 + KEPT_UNIT);
-			gl.bindTexture(gl.TEXTURE_2D, texture);
-			gl.texStorage2D(gl.TEXTURE_2D, 1, format, this.#width, this.#height);
-			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-			gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, place, gl.TEXTURE_2D, texture, 0);
-			return texture;
-		});
-		return { frame, colours, depth };
+		return { frame, colours: null, depth: this.#makeTexture(gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT) };
+	}
+
+	/** A part of the frame that is bound for drawing. */
+	#makeTexture(format, place) {
+		const gl = this.#gl, texture = gl.createTexture();
+		gl.activeTexture(gl.TEXTURE0 + KEPT_UNIT);
+		gl.bindTexture(gl.TEXTURE_2D, texture);
+		gl.texStorage2D(gl.TEXTURE_2D, 1, format, this.#width, this.#height);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+		gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, place, gl.TEXTURE_2D, texture, 0);
+		return texture;
 	}
 
 	#emptyCanvas() {

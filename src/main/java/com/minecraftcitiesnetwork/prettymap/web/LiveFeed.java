@@ -1,10 +1,12 @@
 package com.minecraftcitiesnetwork.prettymap.web;
 
+import com.google.gson.JsonElement;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import org.jetbrains.annotations.NotNull;
@@ -23,6 +25,8 @@ public final class LiveFeed {
      * misses nothing after it.
      */
     private final Map<String, Supplier<String>> greetings = new TreeMap<>();
+    /** What websites can ask parts, by the names of those. */
+    private final Map<String, Supplier<CompletableFuture<JsonElement>>> answers = new ConcurrentHashMap<>();
     /** Which version of the markers there is. Null while nobody has said so. */
     private String markers;
     /** The highest version of any file that pages were told about. */
@@ -46,7 +50,28 @@ public final class LiveFeed {
         this.greetings.put(part, greeting);
     }
 
+    /**
+     * Lets websites ask for something that a part knows, at {@code /api/v1/<part>}. {@link #forget} ends that.
+     *
+     * @param answer is called from any thread, about once a second at most and only while somebody asks. It must not wait,
+     *               and promises JSON. That must not say more than pages hear, as anybody can read it
+     */
+    public void answer(@NotNull String part, @NotNull Supplier<CompletableFuture<JsonElement>> answer) {
+        this.answers.put(part, answer);
+    }
+
+    boolean hasAnswer(@NotNull String part) {
+        return this.answers.containsKey(part);
+    }
+
+    /** Null when the part has nothing to say to websites. */
+    @Nullable CompletableFuture<JsonElement> ask(@NotNull String part) {
+        Supplier<CompletableFuture<JsonElement>> answer = this.answers.get(part);
+        return answer == null ? null : answer.get();
+    }
+
     public synchronized void forget(@NotNull String part) {
+        this.answers.remove(part);
         this.greetings.remove(part);
     }
 

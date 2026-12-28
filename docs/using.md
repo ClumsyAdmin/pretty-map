@@ -12,6 +12,10 @@ Discord and other chats show a picture of the place from above below such a link
 
 For the pictures, set `link` in `settings.yml` to the address of the map, which chats have to be able to open without logging in. With `link-previews: false` there are none.
 
+## Large worlds
+
+Up to 40,000 blocks from the middle to each side. Such worlds need memory for the view from afar: by our estimate about 340 MB for 66,000 x 33,000 blocks. We have not run one that large.
+
 ## As an app
 
 People can install the map as an app, with its own icon and window: on an iPhone with Share and "Add to Home Screen", in Chrome and Edge with "Install". Chrome and Edge offer that only over [https](https.md). The map still needs a connection.
@@ -24,11 +28,53 @@ The app has the name in `title`. For your own icon, put a square PNG file, best 
 
 A file from before there was a list still works, and its map stays as it is. When you change to the list, put the world you already have first.
 
+## As a globe
+
+A world can curve into a ball when somebody zooms far out, with everything on it: names, lines, areas and players. While all of the ball is in view it only spins, with north on top. Closer up one can move, tilt and turn it freely, and up close it is as flat as ever. It is off until you set `globe` for a world in `settings.yml`:
+
+- `part` puts the land on one side of the ball, with sea all around. This suits any world.
+- `whole` wraps the map right around the ball, west to east and pole to pole. This is for maps of the whole Earth or another planet. Give those `radius` and `radius-z`, which make the map a rectangle, best twice as wide as long.
+
+```yaml
+worlds:
+  - world: earth
+    title: Earth
+    middle-x: 0
+    middle-z: 0
+    radius: 16000
+    radius-z: 8000
+    globe: whole
+```
+
+With `whole`, everything runs together in one point at the top and bottom of the ball. A round patch in the colour of the land or sea around it covers that, and hides what is built there until one zooms in.
+
+Visitors who prefer a flat map can switch the globe off with the button beside 2D and 3D. Their browser remembers it.
+
+## Only from above
+
+With `only-flat: true` in `settings.yml` nobody can tilt or turn the map, and its buttons for 2D and 3D are gone.
+
 ## Search
 
 People can search for players, for the names of markers in all layers of the open world, also in those that are switched off, and for coordinates such as `120 -40`.
 
-The map shows the coordinates under the mouse, and on a phone those in the middle of the map. A click there copies them, as `2814 ~ 4152`, which can be pasted into commands such as `/tp`. With `copy-coordinates-as: '{x} {z}'` in `settings.yml` it is the numbers alone. A right-click on the map offers the coordinates of that place, and a click on a player or a marker shows theirs.
+The map shows the coordinates under the mouse and how high the ground is there, and on a phone those in the middle of the map. A click there copies x and z, as `2814 ~ 4152`, which can be pasted into commands such as `/tp`. With `copy-coordinates-as: '{x} {z}'` in `settings.yml` it is the numbers alone. A right-click on the map offers the coordinates of that place, and a click on a player or a marker shows theirs.
+
+## Measuring
+
+The ruler beside the coordinates starts it. Each click or tap on the map adds a point, and a click on the first point closes the line. The panel shows how long the line is, the height difference between its ends or the area it goes around, the steepest slope, and how high the ground is along it. With the keyboard, move the map and press Enter for a point in the middle. Escape ends it; the points are still there when it is opened again, until Clear or another world.
+
+Heights are not exact: the map knows one for each 8 x 8 blocks, in steps of 2 blocks. In a test on one world the height was within 5 blocks for 9 of 10 places with grass or a road, but on steep rock it was often 10 blocks off, and sometimes 30. Slopes are measured over 16 blocks. A line longer than 16,000 blocks shows no slope and no heights along the way. On a map of a whole planet a line never crosses the edge in the west or east, so it can go the long way round.
+
+## Heights and the sea
+
+Three layers at the end of the list show how high things are. They are off until somebody switches them on.
+
+- **Height colours** go from violet for low land over green to yellow for what is high. The sea keeps its own colour.
+- **Contour lines** run at every 5 blocks of height, also around buildings, and at every 10, 20 or more the farther away you are.
+- **Sea level** has a slider that raises the sea by up to 100 blocks and shows what would be under water: the deeper, the darker. It says which land lies lower than that, also behind a dam, and not how water would flow there.
+
+Close up heights are exact to the block. From far away the map is drawn in cells of several blocks, which count as high as their top, and on the globe heights are rougher still. The Nether and the End have no sea to raise.
 
 ## Players
 
@@ -38,21 +84,34 @@ People can switch the players off for themselves under Layers. A player they fol
 
 For this your server gets the skins of players on the map from `textures.minecraft.net`, once for each skin, and keeps them in `plugins/PrettyMap/modules/players/faces/`. The browsers of visitors only ever ask your server. With `faces: false` in the module's `config.yml` all look the same: plain grey people and white pins.
 
+## Finding the map
+
+Once the map has a link, `/map` gives it to everybody. It also stands in the game's pause menu, for players who join from then on.
+
+A link in a chat such as Discord shows the `title` of `settings.yml` and a picture of [the place](#links-to-a-place). Put a picture named `preview.png` into `plugins/PrettyMap/`, and links to the whole map show that instead. The browser's tab has the `server-icon.png` of your server.
+
 ## Commands
 
 | Command | What it does | Permission |
 | --- | --- | --- |
 | `/prettymap` | Gives a link to the map | Everybody |
-| `/prettymap status` | Says how much is left to draw and how many pages are open | `prettymap.admin` |
+| `/prettymap here` | Gives a link to the place where you stand. Only you see it | Everybody |
+| `/prettymap accept` | Agrees to the download of Minecraft's textures and starts the map; tries again when that went wrong | `prettymap.admin` |
+| `/prettymap link <address>` | Says where players can open the map | `prettymap.admin` |
+| `/prettymap status` | Says how much is left to draw, how many pages are open, and whether somebody from outside could open the map | `prettymap.admin` |
 | `/prettymap redraw` | Draws everything again; the old map stays on show | `prettymap.admin` |
-| `/prettymap reload` | Reads the title, the link, the drawing speed, the address, port and certificate, `markers.yml`, the icons, also that of the app, and the settings of modules again; worlds, packs and aliases need a restart | `prettymap.admin` |
+| `/prettymap reload` | Reads the title, the link, whether websites may use the [API](api.md), the drawing speed, the address, port and certificate, `markers.yml`, the icons, also that of the app, and the settings of modules again; worlds, packs and aliases need a restart | `prettymap.admin` |
 | `/prettymap hide` | Takes you off the map, also after a restart. Needs the module players | `prettymap.hide` |
 | `/prettymap show` | Shows you on the map, also when you fly, glide or ride. This is how everybody begins. Needs the module players | `prettymap.hide` |
 | `/prettymap show pin` | Shows you only as a pin with your face and name, not your height, which way you look or whether you fly, glide or ride. Needs the module players | `prettymap.hide` |
 
 `/map` does the same as `/prettymap`. `aliases` in `settings.yml` changes that name or adds more.
 
-Operators have `prettymap.admin`, everybody has `prettymap.hide`.
+What you choose with `accept` and `link` is kept in `plugins/PrettyMap/by-command.properties`. `settings.yml` is never changed, and a link in there counts more.
+
+Operators have `prettymap.admin`; without operators, give it with your permissions plugin, such as `/lp group admin permission set prettymap.admin true` in LuckPerms. The console may use every command except `here`, `hide` and `show`.
+
+Everybody has `prettymap.hide`.
 
 ## Your own resource packs
 

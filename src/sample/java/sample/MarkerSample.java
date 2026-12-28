@@ -26,7 +26,7 @@ import org.jetbrains.annotations.NotNull;
 /**
  * Tries out PrettyMap's API with made-up markers. It is for testing only and not part of PrettyMap.
  *
- * <p>/markersample crowd points areas, time, worlds, city, awkward, move times, off, clear, or world name
+ * <p>/markersample crowd points areas, time, worlds, city, awkward, move times, heights x z, off, clear, or world name
  */
 public final class MarkerSample extends JavaPlugin {
 
@@ -47,8 +47,9 @@ public final class MarkerSample extends JavaPlugin {
             case "worlds" -> getServer().getWorlds().forEach(each -> shapes(map, each));
             case "awkward" -> awkward(map, world);
             case "move" -> move(map, world, Integer.parseInt(args[1]));
+            case "heights" -> heights(map, world, Integer.parseInt(args[1]), Integer.parseInt(args[2]));
             case "off" -> getServer().getPluginManager().disablePlugin(this);
-            case "clear" -> List.of("points", "areas", "places", "plots", "towns", "trains", "awkward", "moving", "timed", "shapes")
+            case "clear" -> List.of("points", "areas", "places", "plots", "towns", "trains", "awkward", "moving", "timed", "shapes", "heights")
                     .forEach(id -> map.layer(this, id, id).delete());
             case "world" -> new WorldCreator(args[1]).createWorld();
             default -> {
@@ -149,6 +150,15 @@ public final class MarkerSample extends JavaPlugin {
                 new Shape.Point(60, 75, -40))).label("Line").colour(0xE8590C).width(4).build());
         shapes.put(world, "box", Marker.box(-60, 50, 10, -20, 85, 50).label("Box").colour(0x2B8A3E).build());
         shapes.put(world, "circle", Marker.circle(50, 30, 25, 70).label("Circle").colour(0xD6336C).build());
+    }
+
+    /** Says how high a place is, and puts a point onto its roof. */
+    private void heights(@NotNull PrettyMapApi map, @NotNull World world, int x, int z) {
+        map.heights(world, x, z).ifPresentOrElse(heights -> {
+            getLogger().info("Ground at " + heights.ground() + ", roof at " + heights.roof());
+            map.layer(this, "heights", "Heights").put(world, x + " " + z,
+                    Marker.point(x, heights.roof(), z).label("Roof at " + heights.roof()).build());
+        }, () -> getLogger().info("The map has nothing there"));
     }
 
     /** Text that would do harm if a page took it for HTML. */

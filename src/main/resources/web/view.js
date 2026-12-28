@@ -5,8 +5,10 @@ import { City } from './city.js';
 import { Controls } from './controls.js';
 import { Fader } from './fade.js';
 import { Film } from './film.js';
+import { GLOBE } from './globe.js';
 import { openGraphics, reopenWhenLost, whenSeen } from './graphics.js';
 import { forNow } from './keep.js';
+import { isShown, toggle } from './layers.js';
 import { lead } from './lead.js';
 import { listen } from './news.js';
 import { Painter, startPainter } from './painter.js';
@@ -18,7 +20,7 @@ import { addressOf, listWorlds, LOOKS, readAddress } from './worlds.js';
 
 /** A page around the view may set this: it is told before and after each picture, and keeps its own address. */
 const app = window.embedded;
-const canvas = document.querySelector('#c');
+const canvas = document.querySelector('#c'), globeButton = document.querySelector('#globe');
 const gl = openGraphics(canvas);
 const PLACE = ['x', 'z', 'd', 'p', 'r'];
 /** Sharper than two pixels per point nobody can see. */
@@ -108,7 +110,36 @@ async function enter(id, place) {
 function open() {
 	markWorld(city.about.id);
 	document.body.style.background = `rgb(${LOOKS[city.about.kind].sky.map(value => Math.round(value * 255))})`;
+	globeButton.hidden = !city.about.globe;
+	coverPoles();
 	stopListening = listen(city, renew, openNewPage);
+}
+
+globeButton.ariaPressed = isShown(GLOBE);
+globeButton.onclick = () => {
+	// Whoever sees all of the world goes on seeing all of it
+	const isAllSeen = camera.d >= camera.farthest * .9;
+	toggle(GLOBE);
+	globeButton.ariaPressed = isShown(GLOBE);
+	controls.stopZoom();
+	if (isAllSeen) camera.d = camera.farthest;
+	touch();
+};
+
+/** At its poles a planet runs together in one point. */
+async function coverPoles() {
+	const { about } = city;
+	painter.poles = null;
+	if (about.globe !== 'whole' || !about.half) return;
+	try {
+		const { coloursAtPoles } = await import('./poles.js'), [north, south] = await coloursAtPoles(city);
+		if (city.about !== about || !north && !south) return;
+		painter.poles = [north ?? south, south ?? north];
+		touch();
+	} catch (error) {
+		// It only looks less nice without
+		console.warn(error);
+	}
 }
 
 /** The scripts of this page are from before an update, and may not understand the files of today. */
@@ -239,6 +270,7 @@ function draw(dt, now, isKept) {
 	if (pieces.frame % LOOK_AHEAD_EVERY === 0) lookAhead();
 	film.begin(sharpness.detail.points);
 	const near = painter.draw(items, camera);
+	window.view.relief?.draw(camera, film, painter);
 	window.view.overlay?.draw(camera, dt);
 	if (isKept) film.keep();
 	window.view.moving?.draw(camera, now, null);
@@ -290,6 +322,8 @@ function bench(count = 30) {
 // For the page around the view, for parts.js, and for tests
 window.view = {
 	get about() { return city.about; },
+	/** Paints over the city, under everything else: relief.js, while one of its layers is on. */
+	relief: null,
 	/** Draws over each picture: markers.js, once there are markers. */
 	overlay: null,
 	/**

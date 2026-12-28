@@ -4,12 +4,15 @@ import com.minecraftcitiesnetwork.prettymap.preview.LinkPreviews;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
 import com.minecraftcitiesnetwork.prettymap.store.Pack;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.BlockingQueue;
@@ -22,6 +25,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.eclipse.jetty.http.HttpField;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
@@ -52,6 +56,9 @@ public final class MapServer implements AutoCloseable {
             Map.entry("jpeg", "image/jpeg"), Map.entry("webp", "image/webp"), Map.entry("svg", "image/svg+xml"),
             Map.entry("json", "application/json"), Map.entry("gz", "application/octet-stream"),
             Map.entry("webmanifest", "application/manifest+json"));
+    /** Pictures of the server's owner, for the tab and for links in a chat. */
+    public static final String ICON_OF_SERVER = "server-icon.png";
+    public static final String PREVIEW = "preview.png";
     private static final String KEEP = "public, max-age=31536000, immutable";
     private static final String ASK = "no-cache";
     private static final String NEVER = "no-store";
@@ -59,6 +66,8 @@ public final class MapServer implements AutoCloseable {
     private static final String SHARE = "max-age=10";
     /** The land may change, but a chat need not ask again at once. */
     private static final String MINUTES = "public, max-age=300";
+    /** For what websites ask, so that a web server in front can answer many of them. */
+    private static final String SECOND = "public, max-age=1";
     private static final String APP_ICON = "/app.png";
     private static final int BEAT_SECONDS = 20;
 
@@ -77,7 +86,9 @@ public final class MapServer implements AutoCloseable {
     private final LinkPreviews previews;
     /** The address of the map that its owner has set, or an empty text. */
     private final Supplier<String> link;
+    private final WebApi api;
     private final PageFiles pageFiles = new PageFiles();
+    private final Visits visits = new Visits();
     /** The icon of the map as an app, for owners without one of their own. */
     private final byte[] appIcon = Objects.requireNonNull(PageFiles.read(APP_ICON));
 
@@ -86,8 +97,19 @@ public final class MapServer implements AutoCloseable {
      *
      * @param about JSON that the page needs before anything else
      * @param files packed files that the first picture needs, by their addresses. They have to be small
+     * @param card  what others show of the page
      */
-    public record Known(@NotNull String about, @NotNull Map<String, byte[]> files) {
+    public record Known(@NotNull String about, @NotNull Map<String, byte[]> files, @NotNull Card card) {
+    }
+
+    /**
+     * What tabs and chats show of the page. Chats run no scripts, so it has to stand in index.html.
+     *
+     * @param link       where the page can be opened, or an empty text
+     * @param hasIcon    whether there is an icon of the server
+     * @param hasPreview whether there is a picture for chats
+     */
+    public record Card(@NotNull String title, @NotNull String link, boolean hasIcon, boolean hasPreview) {
     }
 
     /** What comes from the memory of the plugin and not from files. */
@@ -112,11 +134,13 @@ public final class MapServer implements AutoCloseable {
      * @param known   what index.html brings along of that and of the drawn map, so that a page need not ask first
      * @param previews what chats show of links to the map
      * @param link    the address of the map from outside, or an empty text when its owner did not say
+     * @param api     what websites and programs may ask
      * @param feeds   finds the news of a world by its name, which is empty when the page did not name one
      */
     public MapServer(@NotNull MapFiles files, @NotNull Supplier<String> title, @NotNull Supplier<String> about,
                      @NotNull Supplier<Known> known, @NotNull Function<String, LiveFeed> feeds, @NotNull Extras extras,
-                     @NotNull LinkPreviews previews, @NotNull Supplier<String> link, @NotNull Logger logger) throws IOException {
+                     @NotNull LinkPreviews previews, @NotNull Supplier<String> link,
+                     @NotNull WebApi api, @NotNull Logger logger) throws IOException {
         this.files = files;
         this.title = title;
         this.about = about;
@@ -125,6 +149,7 @@ public final class MapServer implements AutoCloseable {
         this.extras = extras;
         this.previews = previews;
         this.link = link;
+        this.api = api;
         this.logger = logger;
         this.server = new WebServer(new Answers(), RENEWAL, logger);
     }
@@ -132,6 +157,11 @@ public final class MapServer implements AutoCloseable {
     /** The port that is open, or -1. */
     public int port() {
         return this.server.port();
+    }
+
+    /** Who could open the page so far. */
+    public @NotNull Visits visits() {
+        return this.visits;
     }
 
     /**
@@ -206,43 +236,52 @@ public final class MapServer implements AutoCloseable {
                     .getBytes(StandardCharsets.UTF_8), "webmanifest", ASK);
         } else if (path.equals(APP_ICON)) {
             byte[] own = this.extras.appIcon();
-            icon(exchange, own == null ? this.appIcon : own);
+            sendPicture(exchange, own == null ? this.appIcon : own);
         } else if (ICON.matcher(path).matches()) {
-            icon(exchange, this.extras.icon(path.substring("/icons/".length(), path.length() - ".png".length())));
+            sendPicture(exchange, this.extras.icon(path.substring("/icons/".length(), path.length() - ".png".length())));
         } else if (DATA.matcher(path).matches()) {
             data(exchange, path.substring("/data/".length()));
+        } else if (path.equals("/" + ICON_OF_SERVER) || path.equals("/" + PREVIEW)) {
+            MapFile file = this.files.read(path.substring(1), -1, -1);
+            sendPicture(exchange, file == null ? null : file.packed());
         } else if (path.startsWith("/data/parts/")) {
             picture(exchange, PICTURE.matcher(path));
+        } else if (path.startsWith(WebApi.PATH) && this.api.isOn()) {
+            api(exchange, path.substring(WebApi.PATH.length()));
         } else {
             page(exchange, path.equals("/") ? PageFiles.START : path);
         }
     }
 
     private void page(@NotNull Exchange exchange, @NotNull String path) throws IOException {
-        PageFiles.PageFile file = path.equals(PageFiles.START) ? this.pageFiles.start(this.known.get(), tags(exchange))
-                : this.pageFiles.find(path);
+        PageFiles.PageFile file = path.equals(PageFiles.START) ? start(exchange) : this.pageFiles.find(path);
         if (file == null) {
             empty(exchange, 404);
             return;
+        }
+        if (file.name().equals(PageFiles.START)) {
+            this.visits.add(exchange.request.getConnectionMetaData().getRemoteSocketAddress() instanceof InetSocketAddress from
+                    ? from.getAddress() : null, exchange.asked(HttpHeader.X_FORWARDED_FOR));
         }
         byte[] content = file.packed();
         if (isKnown(exchange, '"' + Integer.toHexString(Arrays.hashCode(content)) + '"')) {
             return;
         }
-        exchange.set(HttpHeader.VARY, "Accept-Encoding");
-        String accepted = exchange.asked(HttpHeader.ACCEPT_ENCODING);
-        if (accepted != null && accepted.contains("gzip")) {
-            exchange.set(HttpHeader.CONTENT_ENCODING, "gzip");
-        } else {
-            content = Pack.unzip(content);
-        }
+        content = packedOrNot(exchange, content);
         String keep = file.isFixed() ? KEEP : file.name().equals(PageFiles.START) ? ASK : SHARE;
         send(exchange, content, ending(path), keep);
     }
 
-    /** What chats show of this address. */
-    private @NotNull String tags(@NotNull Exchange exchange) {
+    private @NotNull PageFiles.PageFile start(@NotNull Exchange exchange) throws IOException {
+        Known now = this.known.get();
         String asked = place(exchange);
+        // The owner's picture stands for all of the map, but not for a place on it
+        boolean isOwn = asked.isEmpty() && now.card().hasPreview() && !now.card().link().isEmpty();
+        return this.pageFiles.start(now, isOwn ? "" : tags(exchange, asked));
+    }
+
+    /** What chats show of this address. */
+    private @NotNull String tags(@NotNull Exchange exchange, @NotNull String asked) {
         LinkPreviews.Place place = this.previews.find(asked);
         String address = address(exchange);
         return place == null || address == null ? "" : LinkPreviews.tags(place, this.title.get(), address, asked);
@@ -287,7 +326,52 @@ public final class MapServer implements AutoCloseable {
         }
     }
 
-    private static void icon(@NotNull Exchange exchange, byte @Nullable [] picture) {
+    private void api(@NotNull Exchange exchange, @NotNull String path) throws IOException {
+        // Every website may read the answers, also those that say what is wrong
+        exchange.response.getHeaders().put(HttpHeader.ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+        List<HttpField> named = exchange.request.getHeaders().getFields(HttpHeader.X_FORWARDED_FOR);
+        InetAddress from = exchange.request.getConnectionMetaData().getRemoteSocketAddress() instanceof InetSocketAddress address
+                ? address.getAddress() : null;
+        // The answer may come from the thread of the game, which has better things to do than to send it
+        this.api.answer(path, exchange.query(), from, named.isEmpty() ? null : named.getLast().getValue())
+                .whenCompleteAsync((reply, problem) -> {
+                    try {
+                        if (problem != null) {
+                            throw new IOException(problem);
+                        }
+                        send(exchange, reply);
+                    } catch (IOException | RuntimeException ex) {
+                        this.logger.log(Level.WARNING, "The map could not answer a website.", ex);
+                        empty(exchange, HttpStatus.INTERNAL_SERVER_ERROR_500);
+                    }
+                }, this.threads);
+    }
+
+    private static void send(@NotNull Exchange exchange, @NotNull WebApi.Reply reply) throws IOException {
+        exchange.response.setStatus(reply.status());
+        if (reply.retryAfter() > 0) {
+            exchange.set(HttpHeader.RETRY_AFTER, String.valueOf(reply.retryAfter()));
+            exchange.response.getHeaders().put("Access-Control-Expose-Headers", "Retry-After");
+        }
+        byte[] content = reply.content();
+        if (reply.isPacked()) {
+            content = packedOrNot(exchange, content);
+        }
+        send(exchange, content, "json", reply.status() == HttpStatus.OK_200 ? SECOND : NEVER);
+    }
+
+    /** As it is for those who take it packed. */
+    private static byte @NotNull [] packedOrNot(@NotNull Exchange exchange, byte @NotNull [] packed) throws IOException {
+        exchange.set(HttpHeader.VARY, "Accept-Encoding");
+        String accepted = exchange.asked(HttpHeader.ACCEPT_ENCODING);
+        if (accepted == null || !accepted.contains("gzip")) {
+            return Pack.unzip(packed);
+        }
+        exchange.set(HttpHeader.CONTENT_ENCODING, "gzip");
+        return packed;
+    }
+
+    private static void sendPicture(@NotNull Exchange exchange, byte @Nullable [] picture) {
         if (picture == null) {
             empty(exchange, 404);
         } else if (!isKnown(exchange, '"' + Integer.toHexString(Arrays.hashCode(picture)) + '"')) {

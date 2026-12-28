@@ -26,7 +26,8 @@ final class Worlds {
     }
 
     static @NotNull MapWorld describe(@NotNull World world, @NotNull WorldSettings settings) {
-        MapArea area = new MapArea(settings.middleX(), settings.middleZ(), settings.radius(), world.getSeaLevel());
+        MapArea area = new MapArea(settings.middleX(), settings.middleZ(), settings.radius(), settings.radiusZ(),
+                world.getSeaLevel());
         return new MapWorld(idOf(world), settings.title(),
                 world.getWorldPath().resolve("region"), area, kind(world));
     }

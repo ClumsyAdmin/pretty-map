@@ -1,7 +1,7 @@
 name: PrettyMap
 version: "${version}"
 main: com.minecraftcitiesnetwork.prettymap.PrettyMapPlugin
-api-version: "26.3"
+api-version: "26.2"
 description: A light, fast 3D web map that keeps itself up to date
 
 # Only for the modules that show their things. PrettyMap itself needs none of them.

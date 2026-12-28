@@ -1,8 +1,8 @@
 # Minecraft's textures belong to Mojang and are not part of this plugin.
-# Set this to true to agree that your server downloads its own copy from Mojang.
+# /prettymap accept agrees that your server downloads its own copy from Mojang, and so does true here.
 accept-mojang-download: false
 
-# The worlds on the map, and the round piece of each that is shown. The page opens with the first one.
+# The worlds on the map, and the piece of each that is shown. The page opens with the first one.
 # To show the Nether as well, take the # away. Any other world works the same way.
 worlds:
   - world: world
@@ -10,6 +10,11 @@ worlds:
     middle-x: 0
     middle-z: 0
     radius: 3000
+    # A map is round. With radius-z it has corners: radius says how far it goes west and east, and radius-z north and south.
+#    radius-z: 1500
+    # Curves the world into a ball when somebody zooms far out. part puts the land on one side of it, with sea all around.
+    # whole wraps a map of a whole planet around it, such as one of the Earth, and works best when it is twice as wide as long.
+#    globe: part
     # How it looks when somebody opens it. x and z are in the middle of the window, blocks is how many of them fit
     # across the shorter side of the window, and view is flat, angled or 3d. Without these lines the whole world
     # is shown from above, or what is there of a new one.
@@ -24,9 +29,12 @@ worlds:
 #    middle-z: 0
 #    radius: 500
 
-# The name in the browser's tab, and of the map as an app. The file app-icon.png in this folder, a square of 512 pixels,
-# gives the app your own icon.
+# The name in the browser's tab, in chats that show a link to the map, in the game's pause menu, and of the map as an app.
+# The file app-icon.png in this folder, a square of 512 pixels, gives the app your own icon.
 title: Map
+
+# With true the map is only seen from straight above: nobody can tilt or turn it, and the buttons 2D and 3D are gone.
+only-flat: false
 
 # The names of icons: hover shows them while the mouse is on the icon, and always shows as many as there is room for.
 # Their side is above, below, left or right. Names without an icon, such as those of towns, always show.
@@ -43,6 +51,7 @@ address: 0.0.0.0
 port: 8110
 
 # The address that players type into their browser, such as https://map.example.com. /prettymap gives it to them as a link.
+# /prettymap link sets it as well, but what stands here counts more.
 link: ''
 
 # Whether Discord and other chats show a picture of the place below a link to the map. It is drawn when they ask for it, and
@@ -53,6 +62,10 @@ link-previews: true
 # taken within an hour. docs/https.md has the other ways.
 certificate: ''
 certificate-key: ''
+
+# Lets other websites and programs ask the map for worlds, heights, markers and players, under /api/v1/. They hear nothing
+# that the page does not show. docs/api.md describes it.
+web-api: false
 
 # How much of the processor drawing may use, in percent of one core. With more than 100, up to 800, more threads read
 # and build new land, so the first drawing is done sooner. It stops by itself while the server is busy.
