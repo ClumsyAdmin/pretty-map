@@ -26,6 +26,11 @@ public interface Looks {
     /** How much of its place a block fills, from 0 to 1. */
     float fill(int state);
 
+    /** How much of what lies behind it a block hides that is half clear, such as ice, from 0 to 1. Water has its own rule. */
+    default float dense(int state) {
+        return 1;
+    }
+
     /** How much of the block below it a block without a place of its own hides, such as grass or snow, from 0 to 1. */
     default float cover(int state) {
         return .65f;
