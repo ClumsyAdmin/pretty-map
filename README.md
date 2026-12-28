@@ -12,9 +12,11 @@ A fast 3D web map of your Minecraft world, for Paper
 
 </div>
 
-| In the streets | Flat | With markers |
-| --- | --- | --- |
-| <img src="docs/images/street.jpg" alt="Buildings and train tracks from close by"> | <img src="docs/images/flat.jpg" alt="The same city from straight above"> | <img src="docs/images/markers.jpg" alt="Train lines, stations and places on the map"> |
+| In the streets | Flat |
+| --- | --- |
+| <img src="docs/images/street.jpg" alt="Buildings and train tracks from close by"> | <img src="docs/images/flat.jpg" alt="The same city from straight above"> |
+| **With markers** | **As a globe** |
+| <img src="docs/images/markers.jpg" alt="Train lines, stations and places on the map"> | <img src="docs/images/globe.jpg" alt="Another world as a planet, from far away"> |
 
 - **Quick to draw:** a city 6 km across in about a minute, in 56 MB on disk.
 - **Always up to date:** a new block shows in less than a second, on pages that are open too.
