@@ -31,7 +31,7 @@ public record PrettyMapSettings(
 
     private static final int DEFAULT_PORT = 8110;
     private static final List<String> SIDES = List.of("above", "below", "left", "right");
-    private static final String X_AND_Z = "{x} {z}";
+    private static final String X_AND_Z = "{x} ~ {z}";
     private static final int DEFAULT_PERCENT = 50;
     /** With more than this the one thread that reads and writes for all builders would hold them up. */
     private static final int MOST_PERCENT = 800;

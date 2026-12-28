@@ -14,7 +14,7 @@ A file from before there was a list still works, and its map stays as it is. Whe
 
 People can search for players, for the names of markers in all layers of the open world, also in those that are switched off, and for coordinates such as `120 -40`.
 
-The map shows the coordinates under the mouse, and on a phone those in the middle of the map. A click there copies them, as `2814 4152`. With `copy-coordinates-as: '{x} ~ {z}'` in `settings.yml` it is `2814 ~ 4152`, which can be pasted into commands such as `/tp`. A right-click on the map offers the coordinates of that place, and a click on a player or a marker shows theirs.
+The map shows the coordinates under the mouse, and on a phone those in the middle of the map. A click there copies them, as `2814 ~ 4152`, which can be pasted into commands such as `/tp`. With `copy-coordinates-as: '{x} {z}'` in `settings.yml` it is the numbers alone. A right-click on the map offers the coordinates of that place, and a click on a player or a marker shows theirs.
 
 ## Players
 
