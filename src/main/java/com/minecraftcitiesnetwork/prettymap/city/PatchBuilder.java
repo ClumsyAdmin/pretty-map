@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.prettymap.city;
 
+import com.minecraftcitiesnetwork.prettymap.anvil.Biomes;
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
 import java.lang.invoke.MethodHandles;
@@ -10,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -286,9 +288,11 @@ public final class PatchBuilder {
 
     /**
      * Biomes lie above each other too. What counts is the one of the highest ground, as what stands on it is mostly in the
-     * same, and in water that of its surface.
+     * same. Water has that of its own surface, also below a bridge.
      */
     private void readBiomes(@NotNull PatchView view, @NotNull Box chunk, @NotNull List<ChunkSection> sections) {
+        List<ChunkSection> wet = sections.stream().filter(this::hasWater)
+                .sorted(Comparator.comparingInt(ChunkSection::y).reversed()).toList();
         for (int z = chunk.z(); z < chunk.endZ(); z += BiomeMap.CELL) {
             for (int x = chunk.x(); x < chunk.endX(); x += BiomeMap.CELL) {
                 int ground = 1;
@@ -303,11 +307,68 @@ public final class PatchBuilder {
                 while (ground < this.height && this.looks.isWater(this.blocks[highest * this.height + ground])) {
                     ground++;
                 }
-                view.biomes.put(x / BiomeMap.CELL, z / BiomeMap.CELL, this.looks.biome(biomeAt(sections, x, ground - 1, z),
-                        view.patchX * Patch.SIZE - MARGIN + x + BiomeMap.CELL / 2,
-                        view.patchZ * Patch.SIZE - MARGIN + z + BiomeMap.CELL / 2));
+                int worldX = view.patchX * Patch.SIZE - MARGIN + x + BiomeMap.CELL / 2;
+                int worldZ = view.patchZ * Patch.SIZE - MARGIN + z + BiomeMap.CELL / 2;
+                String ofGround = biomeAt(sections, x, ground - 1, z);
+                String ofWater = biomeOfWater(wet, x, z, ofGround);
+                BiomeColours colours = this.looks.biome(ofGround, worldX, worldZ);
+                if (!ofWater.equals(ofGround)) {
+                    colours = new BiomeColours(colours.grass(), colours.leaves(),
+                            this.looks.biome(ofWater, worldX, worldZ).water());
+                }
+                view.biomes.put(x / BiomeMap.CELL, z / BiomeMap.CELL, colours);
             }
         }
+    }
+
+    private boolean hasWater(@NotNull ChunkSection section) {
+        for (String kind : section.kinds()) {
+            if (this.looks.isWater(this.looks.numberOf(kind))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The biome of the highest water in 4 x 4 columns, or that of the ground when there is none.
+     *
+     * @param wet the sections with water, from the top down
+     */
+    private @NotNull String biomeOfWater(@NotNull List<ChunkSection> wet, int x, int z, @NotNull String ofGround) {
+        if (wet.stream().allMatch(section -> hasOnly(section, x, z, ofGround))) {
+            // Nearly everywhere. Looking for the water itself takes much longer
+            return ofGround;
+        }
+        for (ChunkSection section : wet) {
+            int bottom = Math.max(0, section.y() * 16 - BOTTOM);
+            int highest = -1;
+            for (int i = 0; i < BiomeMap.CELL * BiomeMap.CELL; i++) {
+                int column = (z - this.box.z() + i / BiomeMap.CELL) * this.box.wide() + x - this.box.x() + i % BiomeMap.CELL;
+                int y = Math.min(this.height, section.y() * 16 - BOTTOM + 16) - 1;
+                while (y >= bottom && y > highest && !isSeenWater(this.blocks[column * this.height + y])) {
+                    y--;
+                }
+                highest = y >= bottom ? Math.max(highest, y) : highest;
+            }
+            if (highest >= 0) {
+                return biomeAt(wet, x, highest, z);
+            }
+        }
+        return ofGround;
+    }
+
+    private boolean isSeenWater(int state) {
+        return Columns.isSomething(state) && this.looks.isWater(state);
+    }
+
+    private static boolean hasOnly(@NotNull ChunkSection section, int x, int z, @NotNull String biome) {
+        for (int y = 0; y < Biomes.WIDE; y++) {
+            if (!section.biomes().at((x & 15) / BiomeMap.CELL, y, (z & 15) / BiomeMap.CELL).equals(biome)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static @NotNull String biomeAt(@NotNull List<ChunkSection> sections, int x, int y, int z) {

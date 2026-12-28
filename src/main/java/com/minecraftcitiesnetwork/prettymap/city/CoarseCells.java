@@ -448,8 +448,7 @@ final class CoarseCells {
     }
 
     private void paintWith(@NotNull BiomeColours next) {
-        // Equal ones are nearly always the same object
-        if (next != this.paints) {
+        if (!next.equals(this.paints)) {
             this.paints = next;
             this.turn++;
         }

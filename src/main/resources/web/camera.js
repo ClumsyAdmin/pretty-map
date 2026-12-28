@@ -187,10 +187,13 @@ export class Camera {
 		this.wideEdges = this.#edges(.6);
 	}
 
-	/** Keeps the middle of the ball in the middle of the window, or it would slide down when the camera leans. */
+	/**
+	 * Keeps the middle of the ball in the middle of the window, or it would slide down when the camera leans. It begins with nothing,
+	 * as the middle of a world that is nearly flat is far below: a small share of that would already let the picture hop.
+	 */
 	#liftOf({ centre: [x, y, z], amount }) {
 		const along = row => this.matrix[row] * x + this.matrix[row + 4] * y + this.matrix[row + 8] * z;
-		return Math.min(MOST_LIFT, -amount * along(1) / along(3));
+		return Math.min(MOST_LIFT, -amount * amount * along(1) / along(3));
 	}
 
 	/** The four sides of the picture as planes: a point is inside when its product with all of them is above 0. */

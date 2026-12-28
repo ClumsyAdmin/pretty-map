@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.prettymap.city;
 
 import com.minecraftcitiesnetwork.prettymap.anvil.Biomes;
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
@@ -123,6 +124,28 @@ class BiomeMapTest {
                 new ChunkSection(-2, new String[] {"minecraft:water"}, null, Biomes.of(all("test:marsh")))));
         List<BiomeColours> read = first(patch, 0).biomes();
         Assertions.assertEquals(LOOKS.biome("test:marsh", 0, 0), read.getFirst());
+    }
+
+    /** A bridge can be so high that it lies in another biome than the water below it. */
+    @Test
+    void waterBelowABridgeKeepsItsOwnBiome() {
+        Patch patch = new PatchBuilder(LOOKS).build(new PatchView(0, 0, WorldKind.LAND), (chunkX, chunkZ) -> {
+            List<ChunkSection> sections = new ArrayList<>(List.of(
+                    new ChunkSection(-4, new String[] {"minecraft:stone"}, null, Biomes.of(all("test:cold"))),
+                    new ChunkSection(-3, new String[] {"minecraft:water"}, null, Biomes.of(all("test:marsh")))));
+            if (chunkX == 0) {
+                long[] deck = new long[256];
+                Arrays.fill(deck, 0, 16, 0x1111111111111111L);
+                sections.add(new ChunkSection(-1, new String[] {"minecraft:air", "minecraft:stone"}, deck,
+                        Biomes.of(all("test:cold"))));
+            }
+            return sections;
+        });
+        BiomeColours above = LOOKS.biome("test:cold", 0, 0);
+        BiomeColours below = LOOKS.biome("test:marsh", 0, 0);
+        // The bridge covers the first 16 of the 64 blocks
+        BiomeColours read = first(patch, 0).biomes().get(8 * BiomeMap.PIECE + 2);
+        Assertions.assertEquals(new BiomeColours(above.grass(), above.leaves(), below.water()), read);
     }
 
     private static @NotNull String @NotNull [] all(@NotNull String name) {

@@ -57,7 +57,7 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
   a plane would be a tower. What is thin or lies flat, such as snow and crops, only gives its colour (`Looks.cover`).
 - `Skin` is one true colour for each block that is seen from above. Cells of 2 and 4 blocks wear it on their highest face
   (`WEARS_SKIN` in `web/mesh-cells.js`), so streets stay sharp from afar without more faces.
-- `BiomeMap` has the colours of the biomes for each 4 x 4 blocks, taken where the highest ground is, and `BiomePaints` works them out as
+- `BiomeMap` has the colours of the biomes for each 4 x 4 blocks, taken where the highest ground is, for water at the highest water, and `BiomePaints` works them out as
   the game does. Pieces of level 0 carry them, and `CoarseCells` paints with them what is seen from afar. No face knows its
   biome: the shader looks the colour up by place, only for what is painted and only in pieces with more than one biome.
 - Water has the same share of its biome's colour in `CoarseCells`, `web/shaders.js` and `web/waters.js`. Change them together.
