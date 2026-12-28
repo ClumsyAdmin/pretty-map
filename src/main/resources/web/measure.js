@@ -1,7 +1,8 @@
 // Measures on the map: each click adds a point, and a click on the first one closes the line. where.js loads this once
 // somebody wants to. It goes on for as long as its part of the panel is open, and the points are still there afterwards.
 import { placeAt } from './land.js';
-import { areaOf, blocksOf, cornersOf, groundOf, isTooLong, lengthOf, placesOn, steepestOf } from './measure-line.js';
+import { smoothLandOf } from './marker-ground.js';
+import { areaOf, blocksOf, cornersOf, isCrossed, isTooLong, lengthOf, placesOn, steepestOf } from './measure-line.js';
 import { MeasurePicture } from './measure-picture.js';
 import { panel } from './panel.js';
 import { parts } from './parts.js';
@@ -17,6 +18,8 @@ const MOST = 500;
 const FLAT = 8, FLATTEST = 200;
 /** From this part of its height on it has room for two numbers above each other. */
 const ROOM = .4;
+/** Stands where there is no number to tell. */
+const NONE = '\u2013';
 
 const { canvas } = view, opener = document.querySelector('#ruler');
 const box = document.createElement('section');
@@ -48,19 +51,21 @@ const inBlocks = number => `${Math.round(number).toLocaleString('en')} ${Math.ro
 
 /** Something about the line is different. */
 function renew() {
-	const corners = cornersOf(points, isClosed), places = placesOn(corners), isKnown = !isTooLong(corners), me = last = {};
+	const corners = cornersOf(points, isClosed), places = isTooLong(corners) ? null : placesOn(corners), me = last = {};
 	length.textContent = inBlocks(lengthOf(corners));
 	otherName.textContent = isClosed ? 'Area' : 'Height difference';
-	if (isClosed) other.textContent = inBlocks(areaOf(points));
-	view.whenHeights(blocksOf(isKnown ? places : corners), known => {
+	// A line that crosses itself goes around some parts the other way, so there is no one area
+	if (isClosed) other.textContent = isCrossed(points) ? NONE : inBlocks(areaOf(points));
+	const drawn = places ?? corners;
+	view.whenHeights(blocksOf(drawn), known => {
 		if (me !== last) return;
-		const groundAt = groundOf(known, view.about.sea), heights = places.map(([x, z]) => groundAt(x, z));
-		picture.take(places.map(([x, z], i) => [x, heights[i], z]), points.map(([x, z]) => [x, groundAt(x, z), z]), isClosed);
+		const groundAt = smoothLandOf(known, view.about.sea), heights = drawn.map(([x, z]) => groundAt(x, z));
+		picture.take(drawn.map(([x, z], i) => [x, heights[i], z]), points.map(([x, z]) => [x, groundAt(x, z), z]), isClosed);
 		picture.draw();
 		const difference = points.length ? Math.round(heights.at(-1) - heights[0]) : 0;
 		if (!isClosed) other.textContent = `${difference > 0 ? '+' : ''}${inBlocks(difference)}`.replace('-', '\u2212');
-		slope.textContent = isKnown ? `${points.length ? Math.round(steepestOf(places, heights) * 100) : 0}%` : '\u2013';
-		showChart(isKnown && points.length > 1 ? places : [], heights);
+		slope.textContent = places ? `${points.length ? Math.round(steepestOf(places, heights) * 100) : 0}%` : NONE;
+		showChart(places && points.length > 1 ? places : [], heights);
 	});
 }
 
@@ -86,19 +91,10 @@ function click(x, y, near) {
 		return renew();
 	}
 	// Where heights are still missing the place is a little off, and only with a view from the side
-	const place = placeAt(x, y, landNow())?.map(at => Math.floor(at) + .5);
+	const place = placeAt(x, y)?.map(at => Math.floor(at) + .5);
 	if (!place || place.join() === points.at(-1)?.join()) return;
 	points.push(place);
 	renew();
-}
-
-/** The land as far as it is known. */
-function landNow() {
-	let land;
-	view.whenHeights([], heights => {
-		land = groundOf(heights, view.about.sea);
-	});
-	return land;
 }
 
 function forget() {
@@ -110,6 +106,13 @@ function forget() {
 function showMiddle(isShown) {
 	isByKeys = isShown;
 	picture.showMiddle(isShown);
+}
+
+/** Or Enter would press the button again, instead of adding a point. */
+function goOnByKeys(button) {
+	if (!button.matches(':focus-visible')) return;
+	button.blur();
+	showMiddle(true);
 }
 
 function draw() {
@@ -184,8 +187,12 @@ undo.onclick = () => {
 	if (isClosed) isClosed = false;
 	else points.pop();
 	renew();
+	goOnByKeys(undo);
 };
-clear.onclick = forget;
+clear.onclick = () => {
+	forget();
+	goOnByKeys(clear);
+};
 close.onclick = () => panel.close();
 renew();
 

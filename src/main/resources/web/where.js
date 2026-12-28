@@ -2,7 +2,7 @@
 // in the middle of the picture. A click on them copies x and z. A click on the map with the right button offers those of that place.
 import { canCopy, clear, copyFrom, tell } from './coordinates.js';
 import { BOTTOM } from './heights.js';
-import { placeAt } from './land.js';
+import { knowLand, placeAt } from './land.js';
 import './view.js';
 
 /** With the right button down the mouse turns the map. When it moved further than this, in pixels, it did not click. */
@@ -86,7 +86,7 @@ view.afterPicture.push(later);
 renew();
 button.hidden = false;
 // Only once the map is there, as nothing waits for it
-import('./marker-ground.js').then(part => {
+knowLand().then(part => {
 	ground = part;
 	later();
 });

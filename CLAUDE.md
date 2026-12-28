@@ -105,7 +105,8 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
 - A module adds to the page with a `PagePart` (`PrettyMapPlugin.addPart`): scripts, styles, pictures, and news through
   `LiveFeed.send`. In the page `parts.js` is where they meet the rest, and `lead.js` lets one move the camera. Its files
   count for the version of the page, so open pages load anew when a module comes, goes or changes.
-- `land.js` finds the land under a point of the window, and `onClick` there tells modules of clicks on it. It listens to the
+- `land.js` finds the land under a point of the window (`placeAt`): it follows the line of sight down to the hills, so ask it and
+  never the flat ground of the camera. `onClick` there tells modules of clicks on the land. It listens to the
   document: markers and players listen to the canvas and come first, the panel listens to the window and comes last.
 - `layers.js` is the list of what can be switched on and off. `markers.js` puts the layers of markers there, and modules theirs.
 - `relief.js` lists the layers of heights, contour lines and the sea level, and `relief-painter.js`, which loads with the first one of these that

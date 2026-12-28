@@ -125,7 +125,7 @@ The server looks for players once a second and only while somebody asks, so an a
 
 **Behind a web server** such as Caddy or nginx, the map counts by the last address in `X-Forwarded-For`. It only believes that from the same computer or a private network, and all that comes through one web server can ask 3000 times in 10 seconds. Caddy sends the header by itself. nginx needs the line in [https.md](https.md#nginx), or all visitors only have those 3000 together.
 
-**With Cloudflare in front and nothing else**, visitors who come through the same machine of Cloudflare share the 100. Add `/api/` to the paths of the cache rule in [https.md](https.md#cloudflare), and Cloudflare answers most of the same questions itself.
+**With Cloudflare in front and nothing else**, visitors who come through the same machine of Cloudflare share the 100. Do not add `/api/` to the cache rule in [https.md](https.md#cloudflare): browsers could then keep old answers for hours, also of where players were.
 
 ### For modules
 

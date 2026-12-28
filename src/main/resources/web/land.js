@@ -11,14 +11,33 @@ const LOOKS = 200, CLOSER = 10;
 /** A hand that moved further, or stayed longer, did not click. In pixels and milliseconds. */
 const STILL = 6, BRIEF = 500;
 
+let ground = null, loading = null;
+
+/** Loads what knows the land itself. Without it hills count as lower than they are, as GROUND lies deep inside them. */
+export const knowLand = () => loading ??= import('./marker-ground.js').then(part => {
+	ground = part;
+	return part;
+});
+
+/** Tells how high the land is at any place, as far as heights are here. */
+function landNow() {
+	if (!ground) return (x, z) => view.heightAt(x, z, GROUND);
+	const { kind, sea } = view.about;
+	let land;
+	view.whenHeights([], heights => {
+		land = ground.smoothLandOf(heights, kind === 'floating' ? BOTTOM : sea);
+	});
+	return land;
+}
+
 /** The x and z of the land under a point of the window, also on hills. Buildings do not count. Null in the sky. */
-export function placeAt(clientX, clientY, heightAt = (x, z) => view.heightAt(x, z, GROUND)) {
+export function placeAt(clientX, clientY) {
 	const ground = view.ground(clientX, clientY);
 	// Around a planet one comes back to the same places
 	const onMap = ([x, z]) => [view.cam.nearest(x, view.about.middle[0]), z];
 	// From so far away that the world is a ball hills do not matter
 	if (!ground || view.cam.ball) return ground && onMap(ground);
-	const eye = view.eye(), to = [ground[0], view.cam.y - BOTTOM, ground[1]];
+	const heightAt = landNow(), eye = view.eye(), to = [ground[0], view.cam.y - BOTTOM, ground[1]];
 	const at = share => eye.map((from, i) => from + (to[i] - from) * share);
 	const shareAt = height => (height - BOTTOM - eye[1]) / (to[1] - eye[1]);
 	const isInside = share => {
@@ -39,7 +58,7 @@ export function placeAt(clientX, clientY, heightAt = (x, z) => view.heightAt(x, 
 }
 
 const hearers = [];
-let hand = null, ground = null;
+let hand = null;
 
 /**
  * Calls `hear` with { x, y, z } whenever somebody clicks or taps the map, but not a marker or a player. When it returns true
@@ -51,9 +70,7 @@ export function onClick(hear) {
 	document.addEventListener('pointerdown', press);
 	document.addEventListener('pointerup', release);
 	// where.js tells heights with it too, so it comes in any case
-	import('./marker-ground.js').then(part => {
-		ground = part;
-	});
+	knowLand();
 }
 
 /** The height that where.js would tell, as far as heights are here. */
