@@ -81,6 +81,9 @@ final class CoarseCells {
     private float[] water = new float[0];
     /** What the biome paints this column with. */
     private BiomeColours paints = Looks.WHITE;
+    /** The colour of each kind of block with these paints, below the turn in which it was worked out. */
+    private long[] painted = new long[1024];
+    private long turn;
     /** The colour of the last top, with what can be seen of its sides. */
     private float topRed;
     private float topGreen;
@@ -107,6 +110,7 @@ final class CoarseCells {
     @NotNull Result build(@NotNull Columns.Cells from, int bottom, int high, @NotNull WorldKind kind,
                           @NotNull GroundSums ground, @NotNull Skin skin, @NotNull BiomeMap biomes) {
         this.box = from.box();
+        this.turn++;
         this.wide = this.box.wide();
         // On multiples of 4 and with room above
         int layers = ((Math.max(high, bottom + 1) - 1) / 4 + 2) * 4 - bottom;
@@ -168,7 +172,7 @@ final class CoarseCells {
                 addPlaces(blocks, column, quarter, start, end);
                 continue;
             }
-            this.paints = same != null ? same : biomes.ofColumn(x + this.box.x(), z + this.box.z());
+            paintWith(same != null ? same : biomes.ofColumn(x + this.box.x(), z + this.box.z()));
             int top = column(blocks, column, start, end, layers);
             skin.put(x + this.box.x() - PatchBuilder.MARGIN, z + this.box.z() - PatchBuilder.MARGIN,
                     top < 0 ? 0 : 1 + fifteen(this.red[top], this.green[top], this.blue[top]),
@@ -443,8 +447,29 @@ final class CoarseCells {
         return top;
     }
 
+    private void paintWith(@NotNull BiomeColours next) {
+        // Equal ones are nearly always the same object
+        if (next != this.paints) {
+            this.paints = next;
+            this.turn++;
+        }
+    }
+
     /** The colour of a block in this column. */
     private int colourOf(int state) {
+        if (state >= this.painted.length) {
+            this.painted = Arrays.copyOf(this.painted, state * 2);
+        }
+        long known = this.painted[state];
+        if (known >> 24 == this.turn) {
+            return (int) known & 0xffffff;
+        }
+        int colour = paint(state);
+        this.painted[state] = this.turn << 24 | colour;
+        return colour;
+    }
+
+    private int paint(int state) {
         int own = this.looks.colour(state);
         int paint = this.looks.paint(state);
         if (paint == 0) {
