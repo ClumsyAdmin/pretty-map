@@ -109,6 +109,7 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
 - `relief.js` lists the layers of heights, contour lines and the sea level, and `relief-painter.js`, which loads with the first one that
   is on, paints them over the finished city from the depth on `film.js`, before markers and players. A layer in the list can have an element `beside` it.
   A copy of the depth holds one point of each pixel, not its middle: `depth-spot.js` finds out which. Rough cells have the sea up to a block higher or lower.
+  On the globe it works out heights from the ball, as `BEND` in `shaders.js` does: change both together. It knows the open sea by its depth, which `BALL` and `SEA` there write.
 - `card.js` is what the panel says about one thing: `markers.js` and modules show theirs with it. `coordinates.js` tells and copies coordinates, there and in `where.js`.
 - `where.js` tells the coordinates under the mouse, or in the middle of the picture without one, and the height of the ground, which
   stays empty until it is known. Heights for people and modules come from `steepLandOf` in `marker-ground.js`, as GROUND alone lies

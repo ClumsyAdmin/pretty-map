@@ -56,7 +56,7 @@ The map shows the coordinates under the mouse and how high the ground is there, 
 
 The ruler beside the coordinates starts it. Each click or tap on the map adds a point, and a click on the first point closes the line. The panel shows how long the line is, the height difference between its ends or the area it goes around, the steepest slope, and how high the ground is along it. With the keyboard, move the map and press Enter for a point in the middle. Escape ends it; the points are still there when it is opened again, until Clear or another world.
 
-Heights are not exact: the map knows one for each 8 x 8 blocks, in steps of 2 blocks. In a test on one world the height was within 5 blocks for 9 of 10 places with grass or a road, but on steep rock it was often 10 blocks off, and sometimes 30. Slopes are measured over 16 blocks. A line longer than 16,000 blocks shows no slope and no heights along the way.
+Heights are not exact: the map knows one for each 8 x 8 blocks, in steps of 2 blocks. In a test on one world the height was within 5 blocks for 9 of 10 places with grass or a road, but on steep rock it was often 10 blocks off, and sometimes 30. Slopes are measured over 16 blocks. A line longer than 16,000 blocks shows no slope and no heights along the way. On a map of a whole planet a line never crosses the edge in the west or east, so it can go the long way round.
 
 ## Heights and the sea
 
@@ -66,7 +66,7 @@ Three layers at the end of the list show how high things are. They are off until
 - **Contour lines** run at every 5 blocks of height, also around buildings, and at every 10, 20 or more the farther away you are.
 - **Sea level** has a slider that raises the sea by up to 100 blocks and shows what would be under water: the deeper, the darker. It says which land lies lower than that, also behind a dam, and not how water would flow there.
 
-Close up heights are exact to the block. From far away the map is drawn in cells of several blocks, which count as high as their top. The Nether and the End have no sea to raise.
+Close up heights are exact to the block. From far away the map is drawn in cells of several blocks, which count as high as their top, and on the globe heights are rougher still. The Nether and the End have no sea to raise.
 
 ## Players
 
