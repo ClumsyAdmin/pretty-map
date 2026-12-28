@@ -99,6 +99,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - A module adds to the page with a `PagePart` (`PrettyMapPlugin.addPart`): scripts, styles, pictures, and news through
   `LiveFeed.send`. In the page `parts.js` is where they meet the rest, and `lead.js` lets one move the camera. Its files
   count for the version of the page, so open pages load anew when a module comes, goes or changes.
+- `land.js` finds the land under a point of the window, and `onClick` there tells modules of clicks on it. It listens to the
+  document: markers and players listen to the canvas and come first, the panel listens to the window and comes last.
 - `layers.js` is the list of what can be switched on and off. `markers.js` puts the layers of markers there, and modules theirs.
 - `card.js` is what the panel says about one thing: `markers.js` and modules show theirs with it. `coordinates.js` tells and copies coordinates, there and in `where.js`.
 - `where.js` tells the coordinates under the mouse, or in the middle of the picture without one.

@@ -18,3 +18,21 @@ Settings of a module are in `plugins/PrettyMap/modules/<name>/config.yml`, and `
 A plot's new price or tenant shows within about a second. Every hour all plots are read again. A changed border shows at once too, and only the land where it was and where it is now is drawn again. A new, changed or deleted claim shows within about two seconds, and within half a minute when a command or another plugin did it without telling (`read-again-after`). A new, changed or removed warp shows within about three seconds, and within half a minute when it was changed on another server of the network. All shops are read again every minute. Furniture shows in about half a second; lamps and doors that another plugin switches can take longer.
 
 Modules use [plugin-infrastructure](https://github.com/MCCitiesNetwork/plugin-infrastructure). To write one, start from a folder in `modules/`. A plugin of its own can put markers on the map as well: [docs/markers.md](markers.md).
+
+## Hearing clicks on the map
+
+A script that a module adds to the page can hear where the map was clicked or tapped:
+
+```js
+import { onClick } from '../land.js';
+
+onClick(({ x, y, z }) => {
+	if (!isMeasuring) return false;
+	addPoint(x, y, z);
+	return true;
+});
+```
+
+`x` and `z` are the place on the land, also on a hill, and not rounded. Buildings do not count. `y` is about the height of the land there, known for each 8 x 8 blocks in steps of 2, and -64 where there is no land. Far away from the middle of the picture the exact height may still be on its way, and `y` is too low until then. `view.whenHeights` waits for it.
+
+Return `true` to take the click: no other module hears of it, and the open panel stays open. A click on a marker or a player belongs to them and does not come here. Neither does dragging, pinching, holding for longer than half a second, a right click, or a click on the sky. Return at once, so not from an `async` function. The server hears nothing of clicks.
