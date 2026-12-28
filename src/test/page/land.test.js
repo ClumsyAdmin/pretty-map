@@ -1,0 +1,65 @@
+// How high land is, from the two heights the page knows of each spot. Without a browser: node --test src/test/page/
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { BOTTOM, GROUND } from '../../main/resources/web/heights.js';
+import { insideLandOf, landOf, smoothLandOf, steepLandOf } from '../../main/resources/web/marker-ground.js';
+
+const NONE = -500;
+
+/** Heights from what lies at each spot of 8 x 8 blocks: [ground, roofs]. */
+function world(spotAt) {
+	const at = (x, z, which) => spotAt(Math.floor(x / 8), Math.floor(z / 8))[which === GROUND ? 0 : 1];
+	return { at, atLeast: at };
+}
+
+test('markers do not climb houses', () => {
+	const land = landOf(world((x, z) => [64, x === 3 && z === 3 ? 100 : 64]));
+	assert.equal(land(25, 25), 64);
+	assert.equal(land(0, 0), 64);
+});
+
+test('on a slope land is higher than the lowest place around', () => {
+	const gentle = world(x => [60 + 4 * x, 64 + 4 * x]), steep = world(x => [60 + 8 * x, 68 + 8 * x]);
+	assert.equal(landOf(gentle)(0, 0), 64);
+	assert.equal(landOf(steep)(0, 0), 60, 'markers take what is so steep for a house');
+	assert.equal(steepLandOf(steep)(0, 0), 68, 'people hear the height of the slope itself');
+});
+
+test('land is never below the ground or above the roofs', () => {
+	let seed = 5;
+	const random = most => (seed = seed * 48_271 % 2_147_483_647) % most, spots = new Map();
+	const heights = world((x, z) => {
+		const name = `${x},${z}`;
+		if (!spots.has(name)) spots.set(name, [40 + random(30), 0].map((v, i, all) => i ? all[0] + random(40) : v));
+		return spots.get(name);
+	});
+	for (const land of [landOf(heights), steepLandOf(heights)]) {
+		for (let i = 0; i < 300; i++) {
+			const x = random(400) - 200, z = random(400) - 200;
+			const [ground, roofs] = [heights.at(x, z, GROUND), heights.at(x, z, 1 - GROUND)];
+			assert.ok(land(x, z) >= ground && land(x, z) <= roofs, `${x}, ${z}: ${land(x, z)} in ${ground} to ${roofs}`);
+		}
+	}
+});
+
+test('the short way to tell what is inside land agrees with the land itself', () => {
+	let seed = 9;
+	const random = most => (seed = seed * 48_271 % 2_147_483_647) % most, spots = new Map();
+	// Hills, houses, holes with nothing, and the edge of the map, where only roofs are known
+	const heights = world((x, z) => {
+		const name = `${x},${z}`;
+		if (!spots.has(name)) {
+			const ground = 40 + random(30), kind = random(12);
+			spots.set(name, kind === 0 ? [BOTTOM, BOTTOM] : kind === 1 ? [BOTTOM, ground] : [ground, ground + random(40)]);
+		}
+		return spots.get(name);
+	});
+	const land = smoothLandOf(heights, NONE), isInside = insideLandOf(heights, NONE);
+	let inside = 0;
+	for (let i = 0; i < 4000; i++) {
+		const x = random(4000) / 10 - 200, z = random(4000) / 10 - 200, height = random(180) - 60;
+		assert.equal(isInside(x, height, z), height < land(x, z), `${x}, ${height}, ${z}: land at ${land(x, z)}`);
+		inside += isInside(x, height, z);
+	}
+	assert.ok(inside > 400 && inside < 3600, `${inside} of 4000 inside`);
+});

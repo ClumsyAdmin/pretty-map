@@ -15,9 +15,11 @@ import com.minecraftcitiesnetwork.prettymap.store.StepsReader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -252,6 +254,80 @@ class MapUpdateTest {
         compareFiles(map, 0);
     }
 
+    /** Files are written one after the other, so some are new after a kill, and the others from before. */
+    @Test
+    void aKillBetweenTwoFilesLosesNothing() throws IOException {
+        saveWorld();
+        WorldDrawing map = open("map", new Memory());
+        drawAll(map);
+        map.show(this.clock += 100_000, change -> { });
+        map.save(0);
+        for (int round = 0; round < Math.max(8, ROUNDS / 2); round++) {
+            Map<Path, byte[]> before = everything();
+            if (round % 3 < 2) {
+                // High enough to be seen from afar
+                int x = this.random.nextInt(-240, 240);
+                int z = this.random.nextInt(-240, 240);
+                this.world.fill(x, 100, z, x + 30, 120 + round, z + 30, 7);
+            } else {
+                int reach = this.random.nextInt(60, 300);
+                this.land = (x, z) -> Math.hypot(x, z) < reach;
+                map.showOnly(this.land);
+            }
+            drawNow(map);
+            map.show(this.clock += 100_000, change -> { });
+            killBetween(before);
+            map = open("map", new Memory());
+            drawNow(map);
+            map.show(this.clock += 100_000, change -> { });
+            compareFiles(map, round);
+            // All of it again: where land ends, more is drawn anew than needed, which would hide what is missing
+            this.land = null;
+            map.showOnly(null);
+            drawNow(map);
+            map.show(this.clock += 100_000, change -> { });
+            map.save(0);
+        }
+    }
+
+    private @NotNull Map<Path, byte[]> everything() throws IOException {
+        Map<Path, byte[]> all = new HashMap<>();
+        try (Stream<Path> files = Files.walk(this.folder.resolve("map"))) {
+            for (Path file : files.filter(Files::isRegularFile).toList()) {
+                all.put(file, Files.readAllBytes(file));
+            }
+        }
+        return all;
+    }
+
+    /** Takes back what was written last, as if the server had been killed before that. */
+    private void killBetween(@NotNull Map<Path, byte[]> before) throws IOException {
+        Map<Path, byte[]> now = everything();
+        List<Path> written = new ArrayList<>(now.keySet());
+        // Notes are written ahead of the files
+        written.removeIf(file -> file.toString().endsWith(".log") || Arrays.equals(now.get(file), before.get(file)));
+        Map<Path, FileTime> times = new HashMap<>();
+        for (Path file : written) {
+            times.put(file, Files.getLastModifiedTime(file));
+        }
+        written.sort(Comparator.comparing(times::get));
+        if (written.isEmpty()) {
+            return;
+        }
+        // Of the rough levels there are few files, so each level gets the same chance
+        List<Path> folders = written.stream().map(Path::getParent).distinct().toList();
+        Path folder = folders.get(this.random.nextInt(folders.size()));
+        List<Path> ends = written.stream().filter(file -> file.getParent().equals(folder)).toList();
+        int end = written.indexOf(ends.get(this.random.nextInt(ends.size())));
+        for (Path file : written.subList(end, written.size())) {
+            if (before.containsKey(file)) {
+                Files.write(file, before.get(file));
+            } else {
+                Files.delete(file);
+            }
+        }
+    }
+
     /** The land from afar covers a square on a coarse grid, which is another one then. */
     @Test
     void anotherRadiusOrMiddleKeepsTheLand() throws IOException {
@@ -323,7 +399,7 @@ class MapUpdateTest {
         Assertions.assertTrue(map.isSaveDue(now + 70_000));
         drawNow(map);
         map.save(now);
-        this.world.change(0, 0);
+        this.world.fill(0, 100, 0, 9, 200, 9, 7);
         drawNow(map);
         Assertions.assertFalse(map.isSaveDue(now + 290_000));
         Assertions.assertTrue(map.isSaveDue(now + 310_000));
@@ -339,10 +415,10 @@ class MapUpdateTest {
         show(map);
         this.isWatched = false;
         long start = LATER - 100_000;
-        this.world.change(0, 0);
+        this.world.fill(0, 100, 0, 9, 200, 9, 7);
         map.notice(start);
         Assertions.assertNull(map.next(start + 25_000));
-        this.world.change(0, 0);
+        this.world.fill(0, 100, 0, 9, 200, 9, 1);
         map.notice(start + 25_000);
         WorldDrawing.Task task = map.next(start + 35_000);
         Assertions.assertNotNull(task, "it does not wait longer because of the second one");

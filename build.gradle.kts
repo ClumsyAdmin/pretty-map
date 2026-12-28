@@ -122,7 +122,7 @@ tasks {
         val done = layout.buildDirectory.file("page-test/done")
         inputs.files(scripts).withPathSensitivity(PathSensitivity.RELATIVE)
         outputs.file(done)
-        commandLine("node", "--test", "src/test/page/*.test.js")
+        commandLine("node", "--no-warnings", "--test", "src/test/page/*.test.js")
         doLast { done.get().asFile.writeText("") }
     }
 

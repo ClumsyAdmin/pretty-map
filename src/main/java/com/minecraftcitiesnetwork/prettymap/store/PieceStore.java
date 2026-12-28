@@ -158,7 +158,8 @@ public final class PieceStore {
         this.journal.clear();
     }
 
-    @NotNull Set<Key> unsure() {
+    /** Files that were written after the list was last saved, when the server was killed since. What is made of them may be behind. */
+    public @NotNull Set<Key> unsure() {
         return this.unsure;
     }
 

@@ -68,7 +68,7 @@ class DenseTest {
         return out.array();
     }
 
-    private static @NotNull ByteBuffer file(byte @NotNull [] @NotNull ... pieces) {
+    static @NotNull ByteBuffer file(byte @NotNull [] @NotNull ... pieces) {
         // With something behind the end, as buffers are used again
         int size = 16 + Arrays.stream(pieces).mapToInt(piece -> piece.length).sum();
         ByteBuffer out = ByteBuffer.allocate(size + 50).order(ByteOrder.LITTLE_ENDIAN);

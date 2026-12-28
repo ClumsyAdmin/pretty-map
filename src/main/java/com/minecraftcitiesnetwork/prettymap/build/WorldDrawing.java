@@ -164,6 +164,8 @@ final class WorldDrawing {
         this.ground = new GroundMap(this.store, this.area.west(), this.area.north(), this.area.steps());
         // From older versions, which did not find the land again in a map of another size
         Files.deleteIfExists(folder.resolve("ground.gz"));
+        // After a kill the finest pictures may be new, and those made of them not. Drawn again, the finest come out the same
+        this.pictures.note(this.store.unsure());
         drawLostLand();
         startAfterKill();
     }
