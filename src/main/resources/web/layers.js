@@ -17,7 +17,10 @@ const chosen = (() => {
 
 export const isShown = ({ id, shown }) => chosen[id] ?? shown;
 
-/** Lists the layers of a part of the page, in their order. `onSwitch` is called after a click on any of them. */
+/**
+ * Lists the layers of a part of the page, in their order. `onSwitch` is called after a click on any of them. The element
+ * `beside` of a layer stands at the free end of its row.
+ */
 export function listLayers(group, layers, onSwitch) {
 	groups.set(group, [...layers].map(layer => ({ layer, onSwitch })));
 	const sorted = [...groups.values()].flat()
@@ -36,8 +39,8 @@ export function listLayers(group, layers, onSwitch) {
 			button.setAttribute('aria-pressed', isShown(layer));
 			onSwitch();
 		};
-		return button;
-	});
+		return layer.beside ? [button, layer.beside] : button;
+	}).flat();
 	if (wanted.length !== list.children.length || wanted.some((button, i) => list.children[i] !== button)) {
 		list.replaceChildren(...wanted);
 	}

@@ -73,7 +73,7 @@ box.addEventListener('keydown', event => {
 	// Otherwise the map would move too
 	event.stopPropagation();
 	event.preventDefault();
-	const stops = [openerOf(current), ...current.querySelectorAll('button, a')].filter(stop => stop?.offsetParent);
+	const stops = [openerOf(current), ...current.querySelectorAll('button, a, input')].filter(stop => stop?.offsetParent);
 	stops[Math.max(0, stops.indexOf(document.activeElement) + steps)]?.focus();
 });
 

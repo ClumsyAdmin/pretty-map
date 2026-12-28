@@ -296,7 +296,7 @@ class MapServerTest {
         this.server.show(List.of(sample()));
         String page = get("/").body();
         String waiting = page.substring(page.indexOf("<template id=\"later\">"), page.indexOf("</template>"));
-        for (String script : new String[] {"/where.js", "/sample/sample.js", "/search.js"}) {
+        for (String script : new String[] {"/where.js", "/sample/sample.js", "/search.js", "/relief.js"}) {
             Assertions.assertTrue(waiting.contains(script + "\"></script>"), script);
             Assertions.assertEquals(1, page.split(script + "\"></script>", -1).length - 1, script);
             // Sent for at once all the same

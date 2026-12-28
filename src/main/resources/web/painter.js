@@ -39,6 +39,8 @@ export class Painter {
 	/** Which of the two programs for blocks is in use, and the biome that the one for a single biome knows. */
 	#inUse;
 	#shown;
+	/** The pieces of blocks in the last picture, from far to near. */
+	#clear = [];
 	/** Draws furniture and the like, once there is any in the picture. */
 	#props;
 	/** Faces in the last picture. */
@@ -89,7 +91,8 @@ export class Painter {
 		if (this.only !== 'far') this.#drawProps(blocks, camera);
 		this.#drawColumns(seen, camera);
 		if (this.#city.about.kind === 'land') this.#drawSea(camera);
-		this.#drawClear(blocks.reverse(), camera);
+		this.#clear = blocks.reverse();
+		this.#drawClear(this.#clear, camera);
 		return blocks.length;
 	}
 
@@ -117,7 +120,7 @@ export class Painter {
 		const gl = this.#gl;
 		gl.useProgram(program);
 		gl.uniformMatrix4fv(at.matrix, false, new Float32Array(camera.matrix));
-		gl.uniform1f(at.fogFrom, Math.max(2600, camera.reach * 1.7));
+		gl.uniform1f(at.fogFrom, camera.fogFrom);
 		gl.uniform3fv(at.skyColour, this.#look.sky);
 		gl.uniform3fv(at.daylight, this.#look.light);
 		const { width, height } = gl.canvas, lens = 1 / camera.zoom;
@@ -271,6 +274,24 @@ export class Painter {
 		gl.enable(gl.BLEND);
 		gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 		gl.depthMask(false);
+		this.#drawClearFaces(items, camera);
+		gl.depthMask(true);
+	}
+
+	/** Draws the glass and water of the last picture once more, for a depth in which they count. */
+	drawClearDepth(camera) {
+		if (!this.#tints || !this.#clear.some(({ piece }) => piece.clear)) return;
+		const gl = this.#gl, { faces } = this;
+		gl.disable(gl.BLEND);
+		gl.enable(gl.CULL_FACE);
+		gl.bindVertexArray(this.#corners);
+		this.#drawClearFaces(this.#clear, camera);
+		this.faces = faces;
+	}
+
+	#drawClearFaces(items, camera) {
+		const gl = this.#gl;
+		gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
 		this.#startBlocks(items, camera, 1);
 		for (const { piece, amount } of items) {
 			if (!piece.clear) continue;
@@ -278,7 +299,6 @@ export class Painter {
 			gl.uniform1f(at.amount, amount);
 			this.#drawAll(piece, piece.clear, at, camera);
 		}
-		gl.depthMask(true);
 	}
 
 	#drawAll(piece, list, at, { eye }) {

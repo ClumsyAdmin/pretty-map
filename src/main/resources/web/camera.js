@@ -111,6 +111,11 @@ export class Camera {
 			this.#city.heights.atLeast(x + dx, z + dz, GROUND)));
 	}
 
+	/** From how far away the colour of the sky covers more and more. */
+	get fogFrom() {
+		return Math.max(2600, this.reach * 1.7);
+	}
+
 	/** Works out the matrix, and what lies in the picture. Heights in here are counted from the bottom of the world. */
 	aim(width, height) {
 		const degrees = this.shownPitch ?? this.p, pitch = radians(degrees), turn = radians(this.r);
@@ -128,7 +133,7 @@ export class Camera {
 		const right = [Math.cos(turn), 0, Math.sin(turn)];
 		const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2],
 			back[0] * right[1] - back[1] * right[0]];
-		Object.assign(this, { back, right, up, forward: [Math.sin(turn), 0, -Math.cos(turn)] });
+		Object.assign(this, { near, far, back, right, up, forward: [Math.sin(turn), 0, -Math.cos(turn)] });
 
 		const eye = [this.x + back[0] * this.reach, this.y - BOTTOM + back[1] * this.reach, this.z + back[2] * this.reach];
 		eye[1] = Math.max(eye[1], this.#city.heights.atLeast(eye[0], eye[2], GROUND) - BOTTOM + 3);
