@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.prettymap.preview;
 
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBuffer;
+import java.awt.image.DataBufferInt;
 import java.awt.image.IndexColorModel;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -51,12 +52,11 @@ final class PictureFile {
     }
 
     static byte @NotNull [] jpeg(char @NotNull [] dots, int width) throws IOException {
-        int[] full = new int[dots.length];
+        BufferedImage picture = new BufferedImage(width, dots.length / width, BufferedImage.TYPE_INT_RGB);
+        int[] full = ((DataBufferInt) picture.getRaster().getDataBuffer()).getData();
         for (int i = 0; i < dots.length; i++) {
             full[i] = PlacePicture.full(dots[i]);
         }
-        BufferedImage picture = new BufferedImage(width, dots.length / width, BufferedImage.TYPE_INT_RGB);
-        picture.getRaster().setDataElements(0, 0, width, dots.length / width, full);
         return write(picture, "jpeg", QUALITY);
     }
 

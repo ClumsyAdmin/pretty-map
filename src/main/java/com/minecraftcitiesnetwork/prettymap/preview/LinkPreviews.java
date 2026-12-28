@@ -6,9 +6,14 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
-import java.util.concurrent.Semaphore;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -21,8 +26,11 @@ import org.jetbrains.annotations.Nullable;
 /**
  * What chats show below a link to the map: a picture of the place, drawn when they ask for it. It is never on the disk, and
  * stays in memory for a minute, as a chat with many readers may ask more than once.
+ *
+ * <p>The game comes first: one thread that gives way to all others draws, rests after each picture, and does nothing while the
+ * server is busy. A chat then shows the link without a picture.
  */
-public final class LinkPreviews {
+public final class LinkPreviews implements AutoCloseable {
 
     /** Nobody looks from farther away. */
     private static final double FARTHEST = 30_000;
@@ -31,9 +39,12 @@ public final class LinkPreviews {
     private static final Pattern PLACE = Pattern.compile("(?:([a-z0-9_][a-z0-9_.-]{0,130})(?:/|$))?"
             + "(?:(-?\\d{1,8}),(-?\\d{1,8}),(\\d{1,6})(?:,-?\\d{1,9}){0,2})?");
     /** So many pictures are drawn in a minute, whoever asks, and so many wait for their turn. */
-    private static final int MOST_IN_A_MINUTE = 60;
+    private static final int MOST_IN_A_MINUTE = 20;
     private static final int MOST_WAITING = 4;
     private static final int KEPT = 12;
+    private static final long REST = TimeUnit.SECONDS.toMillis(1);
+    /** The thread ends when nobody asks for so many seconds. */
+    private static final int IDLE = 10;
     private static final long MINUTE = TimeUnit.MINUTES.toNanos(1);
 
     /**
@@ -60,7 +71,7 @@ public final class LinkPreviews {
     public record Place(@NotNull World world, int x, int z, double blocksHigh, boolean isHome) {
     }
 
-    /** Too many ask at once. */
+    /** Too many ask at once, or the server has enough to do. */
     public static final class BusyException extends Exception {
 
         private static final long serialVersionUID = 1;
@@ -73,24 +84,46 @@ public final class LinkPreviews {
     private record Key(@NotNull String world, int x, int z, @NotNull PlacePicture.Scale scale) {
     }
 
+    /** One picture, and the rest after it. */
+    private record Drawing(@NotNull FutureTask<Preview> task, long rest) implements Runnable {
+
+        @Override
+        public void run() {
+            this.task.run();
+            try {
+                Thread.sleep(this.rest);
+            } catch (InterruptedException ex) {
+                // The map is being closed
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
     private final Function<String, World> worlds;
     private final BooleanSupplier isOn;
+    private final BooleanSupplier isServerBusy;
     private final LongSupplier clock;
+    private final long rest;
     private final Executor afterAMinute;
     private final Map<Key, Preview> kept = new LinkedHashMap<>();
     private final long[] drawnAt = new long[MOST_IN_A_MINUTE];
     private int drawn;
-    private final Semaphore waiting = new Semaphore(MOST_WAITING);
+    private final ThreadPoolExecutor painter = new ThreadPoolExecutor(1, 1, IDLE, TimeUnit.SECONDS, new ArrayBlockingQueue<>(MOST_WAITING),
+            Thread.ofPlatform().name("PrettyMap previews").priority(Thread.MIN_PRIORITY).daemon().factory());
 
     /** @param worlds finds a world by its name, and the first one without a name. Null: there is none */
-    public LinkPreviews(@NotNull Function<String, World> worlds, @NotNull BooleanSupplier isOn) {
-        this(worlds, isOn, System::nanoTime, CompletableFuture.delayedExecutor(1, TimeUnit.MINUTES));
+    public LinkPreviews(@NotNull Function<String, World> worlds, @NotNull BooleanSupplier isOn, @NotNull BooleanSupplier isServerBusy) {
+        this(worlds, isOn, isServerBusy, System::nanoTime, CompletableFuture.delayedExecutor(1, TimeUnit.MINUTES), REST);
     }
 
-    LinkPreviews(@NotNull Function<String, World> worlds, @NotNull BooleanSupplier isOn, @NotNull LongSupplier clock,
-                 @NotNull Executor afterAMinute) {
+    /** @param rest for so many milliseconds after each picture */
+    LinkPreviews(@NotNull Function<String, World> worlds, @NotNull BooleanSupplier isOn, @NotNull BooleanSupplier isServerBusy,
+                 @NotNull LongSupplier clock, @NotNull Executor afterAMinute, long rest) {
         this.worlds = worlds;
         this.isOn = isOn;
+        this.isServerBusy = isServerBusy;
+        this.rest = rest;
+        this.painter.allowCoreThreadTimeOut(true);
         this.clock = clock;
         this.afterAMinute = afterAMinute;
         Arrays.fill(this.drawnAt, clock.getAsLong() - MINUTE);
@@ -113,41 +146,72 @@ public final class LinkPreviews {
         return new Place(world, Integer.parseInt(named.group(2)), Integer.parseInt(named.group(3)), distance * SEEN, false);
     }
 
-    /** The picture of a place. One is drawn at a time. */
+    /** The picture of a place. Whoever asks waits until it is drawn. */
     public @NotNull Preview draw(@NotNull Place place) throws IOException, BusyException {
-        if (!this.waiting.tryAcquire()) {
+        Key key = new Key(place.world.id, place.x, place.z, PlacePicture.Scale.of(place.blocksHigh));
+        Preview before = keptOf(key);
+        if (before != null) {
+            return before;
+        }
+        if (this.isServerBusy.getAsBoolean()) {
             throw new BusyException();
         }
+        FutureTask<Preview> task = new FutureTask<>(() -> drawNext(key, place.world));
         try {
-            return drawNext(new Key(place.world.id, place.x, place.z, PlacePicture.Scale.of(place.blocksHigh)), place.world);
-        } finally {
-            this.waiting.release();
+            this.painter.execute(new Drawing(task, this.rest));
+            return task.get();
+        } catch (RejectedExecutionException | CancellationException ex) {
+            throw new BusyException();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new BusyException();
+        } catch (ExecutionException ex) {
+            if (ex.getCause() instanceof BusyException busy) {
+                throw busy;
+            }
+            throw new IOException("Could not draw a preview", ex.getCause());
         }
     }
 
-    private synchronized @NotNull Preview drawNext(@NotNull Key key, @NotNull World world) throws IOException, BusyException {
-        Preview before = this.kept.get(key);
+    /** Only on the thread of previews. */
+    private @NotNull Preview drawNext(@NotNull Key key, @NotNull World world) throws IOException, BusyException {
+        Preview before = keptOf(key);
         if (before != null) {
             return before;
         }
         long now = this.clock.getAsLong();
-        if (now - this.drawnAt[this.drawn % MOST_IN_A_MINUTE] < MINUTE) {
+        // It may have become busy while this one waited
+        if (this.isServerBusy.getAsBoolean() || now - this.drawnAt[this.drawn % MOST_IN_A_MINUTE] < MINUTE) {
             throw new BusyException();
         }
         this.drawnAt[this.drawn++ % MOST_IN_A_MINUTE] = now;
         char[] dots = PlacePicture.draw(world.files::read, world.kind, key.x, key.z, key.scale);
         Preview preview = key.scale.isOfSquares() ? new Preview(PictureFile.png(dots, PlacePicture.WIDTH), "png")
                 : new Preview(PictureFile.jpeg(dots, PlacePicture.WIDTH), "jpeg");
-        if (this.kept.size() >= KEPT) {
-            this.kept.remove(this.kept.keySet().iterator().next());
-        }
-        this.kept.put(key, preview);
+        keep(key, preview);
         this.afterAMinute.execute(() -> forget(key, preview));
         return preview;
     }
 
+    private synchronized @Nullable Preview keptOf(@NotNull Key key) {
+        return this.kept.get(key);
+    }
+
+    private synchronized void keep(@NotNull Key key, @NotNull Preview preview) {
+        if (this.kept.size() >= KEPT) {
+            this.kept.remove(this.kept.keySet().iterator().next());
+        }
+        this.kept.put(key, preview);
+    }
+
     private synchronized void forget(@NotNull Key key, @NotNull Preview preview) {
         this.kept.remove(key, preview);
+    }
+
+    /** Whoever still waits gets nothing. */
+    @Override
+    public void close() {
+        this.painter.shutdownNow().forEach(waiting -> ((Drawing) waiting).task.cancel(false));
     }
 
     /**

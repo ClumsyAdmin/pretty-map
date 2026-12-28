@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.prettymap.preview;
 
 import com.minecraftcitiesnetwork.prettymap.city.Picture;
 import com.minecraftcitiesnetwork.prettymap.city.Piece;
+import java.util.Arrays;
 import org.jetbrains.annotations.NotNull;
 
 /**
@@ -30,13 +31,14 @@ final class MapTile {
      * The colours from west to east and then north to south, as in a {@link Picture}. 0 is where there is nothing.
      *
      * @param file as it is when it is not packed
+     * @param all  where they go
      */
-    static char @NotNull [] read(byte @NotNull [] file, int level) {
-        return new MapTile(file).read(level < Picture.FIRST);
+    static void read(byte @NotNull [] file, int level, char @NotNull [] all) {
+        Arrays.fill(all, (char) 0);
+        new MapTile(file).read(level < Picture.FIRST, all);
     }
 
-    private char @NotNull [] read(boolean hasCells) {
-        char[] all = new char[WIDE * WIDE];
+    private void read(boolean hasCells, char @NotNull [] all) {
         int from = 4 * Integer.BYTES;
         for (int i = 0; i < 4; i++) {
             int length = pair(i * Integer.BYTES) | pair(i * Integer.BYTES + 2) << 16;
@@ -50,7 +52,6 @@ final class MapTile {
                 copy(all, ((i >> 1) * WIDE + (i & 1)) * Picture.WIDE);
             }
         }
-        return all;
     }
 
     private void copy(char @NotNull [] to, int corner) {

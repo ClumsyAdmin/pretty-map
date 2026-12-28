@@ -10,9 +10,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
@@ -28,9 +30,11 @@ class LinkPreviewsTest {
 
     private long now;
     private boolean isOn = true;
-    private int files;
+    private volatile boolean isBusy;
+    private volatile int files;
     private final List<Runnable> later = new ArrayList<>();
-    private final LinkPreviews previews = new LinkPreviews(this::world, () -> this.isOn, () -> this.now, this.later::add);
+    private final LinkPreviews previews = new LinkPreviews(this::world, () -> this.isOn, () -> this.isBusy, () -> this.now,
+            this.later::add, 0);
 
     private LinkPreviews.World world(@NotNull String id) {
         return id.isEmpty() || id.equals("the_end") ? new LinkPreviews.World(id.isEmpty() ? "overworld" : id, "A <World>",
@@ -137,14 +141,42 @@ class LinkPreviewsTest {
 
     @Test
     void onlySoManyAreDrawnInAMinute() throws IOException, LinkPreviews.BusyException {
-        for (int i = 0; i < 60; i++) {
+        for (int i = 0; i < 20; i++) {
             draw(i + ",0,150");
         }
         // One that is still here costs nothing
-        draw("59,0,150");
-        Assertions.assertThrows(LinkPreviews.BusyException.class, () -> draw("60,0,150"));
+        draw("19,0,150");
+        Assertions.assertThrows(LinkPreviews.BusyException.class, () -> draw("20,0,150"));
         this.now += 60_000_000_000L;
-        draw("60,0,150");
+        draw("20,0,150");
+    }
+
+    @Test
+    void whileTheServerIsBusyNothingIsDrawn() throws IOException, LinkPreviews.BusyException {
+        draw("0,0,150");
+        int before = this.files;
+        this.isBusy = true;
+        Assertions.assertThrows(LinkPreviews.BusyException.class, () -> draw("5,0,150"));
+        // One that is still here costs nothing
+        draw("0,0,150");
+        Assertions.assertEquals(before, this.files);
+        this.isBusy = false;
+        draw("5,0,150");
+    }
+
+    @Test
+    void aThreadThatGivesWayDrawsAndEndsWithTheMap() throws IOException, LinkPreviews.BusyException {
+        AtomicReference<Thread> painter = new AtomicReference<>();
+        LinkPreviews others = new LinkPreviews(id -> new LinkPreviews.World("overworld", "World", WorldKind.LAND, new int[] {0, 0, 900},
+                (level, x, z) -> {
+                    painter.set(Thread.currentThread());
+                    return null;
+                }), () -> true, () -> false);
+        others.draw(others.find("0,0,150"));
+        Assertions.assertEquals(Thread.MIN_PRIORITY, painter.get().getPriority());
+        others.close();
+        Assertions.assertTimeoutPreemptively(Duration.ofSeconds(5), () -> painter.get().join());
+        Assertions.assertThrows(LinkPreviews.BusyException.class, () -> others.draw(others.find("9,0,150")));
     }
 
     @Test

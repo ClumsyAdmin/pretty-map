@@ -56,7 +56,7 @@ class MapServerTest {
                         Map.of("data/list.gz", new byte[] {1, 2, 3})),
                 world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, new SomeExtras(),
                 new LinkPreviews(id -> new LinkPreviews.World("overworld", "Overworld", WorldKind.LAND, new int[] {0, 0, 900},
-                        (level, x, z) -> null), () -> true), () -> this.link, Logger.getLogger("test"));
+                        (level, x, z) -> null), () -> true, () -> false), () -> this.link, Logger.getLogger("test"));
         this.server.moveTo(new WebAddress("127.0.0.1", 0, null));
     }
 

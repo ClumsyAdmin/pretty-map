@@ -89,6 +89,7 @@ public final class PrettyMap implements AutoCloseable {
     private final MapWorker worker;
     private final Thread thread;
     private final MapServer server;
+    private final LinkPreviews previews;
     /** By their place in the settings, whenever they were added. */
     private final Map<Integer, Shown> worlds = new ConcurrentSkipListMap<>();
     private final Logger logger;
@@ -117,8 +118,9 @@ public final class PrettyMap implements AutoCloseable {
         this.props = new PropFiles(folder);
         this.worker = new MapWorker(this.packs, this.shapes, this.props, around.isServerBusy(), () -> settings.get().corePercent(), this::tell, logger);
         PrettyMapSettings now = settings.get();
+        this.previews = new LinkPreviews(this::worldFor, () -> settings.get().linkPreviews(), around.isServerBusy());
         this.server = new MapServer(this::read, () -> settings.get().title(), this::about, this::known, this::feedFor, extras,
-                new LinkPreviews(this::worldFor, () -> settings.get().linkPreviews()), () -> settings.get().link(), logger);
+                this.previews, () -> settings.get().link(), logger);
         try {
             this.server.moveTo(now.webAddress());
         } catch (IOException ex) {
@@ -398,6 +400,7 @@ public final class PrettyMap implements AutoCloseable {
         this.worker.stop();
         this.worlds.values().forEach(shown -> shown.feed.closeAll());
         this.server.close();
+        this.previews.close();
         try {
             this.thread.join(STOP_WITHIN);
             if (this.thread.isAlive()) {

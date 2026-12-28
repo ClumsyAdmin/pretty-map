@@ -4,8 +4,7 @@ import com.minecraftcitiesnetwork.prettymap.city.WorldKind;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
 import com.minecraftcitiesnetwork.prettymap.store.Pack;
 import java.io.IOException;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.Arrays;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -67,27 +66,25 @@ final class PlacePicture {
     private PlacePicture() {
     }
 
-    /** The colours of all dots, with five bits each of red, green and blue. */
+    /** The colours of all dots, with five bits each of red, green and blue. One file after the other, so that little is in memory. */
     static char @NotNull [] draw(@NotNull Files files, @NotNull WorldKind kind, int x, int z, @NotNull Scale scale) throws IOException {
         char[] out = new char[WIDTH * HEIGHT];
-        Map<Long, char[]> tiles = new HashMap<>();
-        int west = Math.floorDiv(x, scale.blocks) - WIDTH / scale.dots / 2;
-        int north = Math.floorDiv(z, scale.blocks) - HEIGHT / scale.dots / 2;
-        int sky = switch (kind) {
+        Arrays.fill(out, (char) switch (kind) {
             case LAND -> colour(169, 205, 234);
             case ROOFED -> colour(45, 14, 13);
             case FLOATING -> colour(16, 13, 25);
-        };
-        for (int row = 0; row < HEIGHT; row++) {
-            for (int column = 0; column < WIDTH;) {
-                int cellX = west + column / scale.dots;
-                int cellZ = north + row / scale.dots;
-                char[] tile = tile(tiles, files, scale.level, Math.floorDiv(cellX, MapTile.WIDE), Math.floorDiv(cellZ, MapTile.WIDE));
-                int from = Math.floorMod(cellZ, MapTile.WIDE) * MapTile.WIDE;
-                int inTile = Math.floorMod(cellX, MapTile.WIDE);
-                for (int end = Math.min(WIDTH, column + (MapTile.WIDE - inTile) * scale.dots); column < end; column++) {
-                    int colour = tile.length == 0 ? 0 : tile[from + west + column / scale.dots - cellX + inTile];
-                    out[row * WIDTH + column] = (char) (colour == 0 ? sky : colour - 1);
+        });
+        char[] tile = new char[MapTile.WIDE * MapTile.WIDE];
+        int west = Math.floorDiv(x, scale.blocks) - WIDTH / scale.dots / 2;
+        int north = Math.floorDiv(z, scale.blocks) - HEIGHT / scale.dots / 2;
+        int east = west + Math.ceilDiv(WIDTH, scale.dots);
+        int south = north + Math.ceilDiv(HEIGHT, scale.dots);
+        for (int tileZ = Math.floorDiv(north, MapTile.WIDE); tileZ * MapTile.WIDE < south; tileZ++) {
+            for (int tileX = Math.floorDiv(west, MapTile.WIDE); tileX * MapTile.WIDE < east; tileX++) {
+                MapFile file = files.read(scale.level, tileX, tileZ);
+                if (file != null) {
+                    MapTile.read(Pack.unzip(file.packed()), scale.level, tile);
+                    copy(tile, tileX * MapTile.WIDE - west, tileZ * MapTile.WIDE - north, scale.dots, out);
                 }
             }
         }
@@ -95,15 +92,24 @@ final class PlacePicture {
         return out;
     }
 
-    private static char @NotNull [] tile(@NotNull Map<Long, char[]> tiles, @NotNull Files files, int level, int x, int z) throws IOException {
-        long key = (long) x << 32 | z & 0xffffffffL;
-        char[] tile = tiles.get(key);
-        if (tile == null) {
-            MapFile file = files.read(level, x, z);
-            tile = file == null ? new char[0] : MapTile.read(Pack.unzip(file.packed()), level);
-            tiles.put(key, tile);
+    /** @param left where the tile begins in the picture, in colours; what lies outside is left out */
+    private static void copy(char @NotNull [] tile, int left, int top, int dots, char @NotNull [] out) {
+        int firstColumn = Math.max(0, left * dots);
+        int lastColumn = Math.min(WIDTH, (left + MapTile.WIDE) * dots);
+        int lastRow = Math.min(HEIGHT, (top + MapTile.WIDE) * dots);
+        for (int row = Math.max(0, top * dots); row < lastRow; row += dots) {
+            int from = (row / dots - top) * MapTile.WIDE - left;
+            for (int column = firstColumn; column < lastColumn; column++) {
+                int colour = tile[from + column / dots];
+                if (colour != 0) {
+                    out[row * WIDTH + column] = (char) (colour - 1);
+                }
+            }
+            // The rows below look the same
+            for (int same = row + 1; same < Math.min(HEIGHT, row + dots); same++) {
+                System.arraycopy(out, row * WIDTH + firstColumn, out, same * WIDTH + firstColumn, lastColumn - firstColumn);
+            }
         }
-        return tile;
     }
 
     /** By hand: Java's own drawing needs parts of the system that small servers often lack. */
