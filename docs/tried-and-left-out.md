@@ -151,3 +151,33 @@ those two:
 These are pictures in a row. Why it was left out: the page took 2.0 instead of 0.85 seconds to load, leaving out what is hidden
 made small holes, and WebGL would have to stay for browsers without WebGPU, so everything would have to be written twice. What
 would change this: a clear gain on a weak laptop or a phone, where it has not been tried.
+
+## All scripts of the page in one file (December 2026)
+
+The first picture needs about 60 scripts. A trial put them into one file and started them from there. Time until the first
+picture of a first visit in Chrome, with the city:
+
+| Line | 60 files | One file |
+| --- | --- | --- |
+| http, 150 ms away, 5 Mbit/s | 2272 ms | 1080 ms |
+| http, 30 ms away, 50 Mbit/s | 522 ms | 251 ms |
+| https, 150 ms away, 5 Mbit/s | 1113 ms | 991 ms |
+| https, 30 ms away, 50 Mbit/s | 268 ms | 260 ms |
+
+Why it was left out: https comes with HTTP/2, which sends many files at once, so there is little to gain. The scripts of
+modules would have to be rewritten as well, and errors would no longer name the file they come from. Whoever measures this
+with a test certificate has to make Chrome trust it. Otherwise Chrome keeps no files, and one file looks much better than it is.
+What would change this: many servers that stay on plain http and have visitors from far away.
+
+## Smaller savings that were not worth it (December 2026)
+
+Measured on an M4.
+
+| Idea | What it would save | Why it was left out |
+| --- | --- | --- |
+| Ending the workers of the page while it sleeps | 60 to 95 MB in the browser | The first move afterwards would wait for new ones. |
+| Packing `blocks.txt` | 0.9 of the city's 49 MB, once | When this file is lost, every piece of level 0 shows wrong blocks. Plain lines are the safest. |
+| Looking only at some places when picking what to draw next | Below 1 % of the drawing in a world of 20,000 blocks | It matters only in worlds of 66,000 blocks with 8 cores or more. |
+| Less memory for each block of the world | Up to 870 MB in a world of 66,000 blocks, 87 MB with 20,000, 9 MB with 6,000 | Few worlds are that large. |
+| Comparing markers less often | 1.6 ms a minute for 5,000 shops, off the main thread | There is nothing to gain. |
+| Reading claims in smaller steps | 3 to 8 ms on the main thread for 10,000 claims, at most once a second and only after a claim changed | There is little to gain. |
