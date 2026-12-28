@@ -190,6 +190,11 @@ public final class MapWorker implements Runnable {
         return this.left;
     }
 
+    /** Whether new land has to wait, as the server needs its time for other things. */
+    public boolean isWaiting() {
+        return this.left > 0 && this.isServerBusy.getAsBoolean();
+    }
+
     /** Whether nothing is drawn any more until the next start: the map was stopped, or could not go on. */
     public boolean hasEnded() {
         return this.hasEnded;

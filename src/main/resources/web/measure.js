@@ -48,18 +48,17 @@ const inBlocks = number => `${Math.round(number).toLocaleString('en')} ${Math.ro
 
 /** Something about the line is different. */
 function renew() {
-	const corners = cornersOf(points, isClosed), places = placesOn(corners), me = last = {};
+	const corners = cornersOf(points, isClosed), places = placesOn(corners), isKnown = !isTooLong(corners), me = last = {};
 	length.textContent = inBlocks(lengthOf(corners));
 	otherName.textContent = isClosed ? 'Area' : 'Height difference';
 	if (isClosed) other.textContent = inBlocks(areaOf(points));
-	view.whenHeights(blocksOf(places), known => {
+	view.whenHeights(blocksOf(isKnown ? places : corners), known => {
 		if (me !== last) return;
 		const groundAt = groundOf(known, view.about.sea), heights = places.map(([x, z]) => groundAt(x, z));
 		picture.take(places.map(([x, z], i) => [x, heights[i], z]), points.map(([x, z]) => [x, groundAt(x, z), z]), isClosed);
 		picture.draw();
 		const difference = points.length ? Math.round(heights.at(-1) - heights[0]) : 0;
 		if (!isClosed) other.textContent = `${difference > 0 ? '+' : ''}${inBlocks(difference)}`.replace('-', '\u2212');
-		const isKnown = !isTooLong(corners);
 		slope.textContent = isKnown ? `${points.length ? Math.round(steepestOf(places, heights) * 100) : 0}%` : '\u2013';
 		showChart(isKnown && points.length > 1 ? places : [], heights);
 	});

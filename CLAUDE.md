@@ -1,6 +1,6 @@
 # PrettyMap
 
-Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prettymap`.
+Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `com.minecraftcitiesnetwork.prettymap`.
 
 - `./gradlew build` builds, tests and checks the style. The jar is `build/libs/prettymap-<version>.jar`.
 - `anvil` reads region files, `city` finds out what can be seen, `shape` reads models and textures, `store` writes the
@@ -73,6 +73,10 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   of level 0 to 2 in fewer bytes, and `Cuts` finds where gzip should use other codes. What they show and the version stay.
   Everything else, such as `Difference`, knows only plain pieces, and `Dense.widen` and `widen` in `web/runs.js` must give back
   the very same bytes. Raise the number in `PieceStore.PACKING` when files should be packed in another way.
+- `Choices` keeps what the owner chose by command, as nobody but the owner writes to `settings.yml`. `PrettyMapSettings.with` puts both together.
+- The map starts with `PrettyMapPlugin.begin`, again after each failure. What may happen only once stands in `beginOnce`. Jars of modules are read
+  before, or their commands would be missing.
+- `Visits` knows only whether somebody from outside opened the page. Never keep addresses.
 - `keep.js` is the only one that touches `localStorage` and `sessionStorage`: some browsers forbid both. When the page cannot start,
   `sorry` in `index.html` says why, with details to copy for whoever runs the server, so it never just stays empty. Errors count
   only when there is no map a few seconds later, and those of scripts from elsewhere ("Script error.") never do. Every script tag has
@@ -113,6 +117,13 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - `measure.js` measures lines and areas, and `where.js` loads it with the first click on the ruler. `measure-line.js` works out the numbers and
   `measure-picture.js` draws over the map. While it is open it hears of clicks before all others and calls `preventDefault()`, so
   whoever listens for clicks on the map has to look at `defaultPrevented` or `parts.claims`.
+- `globe.js` curves the world into a ball, and `BEND` in `shaders.js` does the same for corners: change both together. The world stays
+  flat for everything else. Whoever puts a place on the screen asks `camera.toScreen`, which also says whether the ball hides it,
+  and never works with `matrix` alone. `UNBEND` goes back to the flat map, for biomes. Players are all pins while the world is curved.
+- While all of the ball is in the window it only spins around its poles: `freedomAt` in `globe.js` says how far it may tip, lean and turn.
+- `Camera.lift` keeps the middle of the ball in the middle of the window when the camera leans. It is in the matrix, so whoever turns a
+  pixel into a direction without the matrix has to add it, as `groundAt` and `lookAt` do.
+- `poles.js` finds the colours of the patches that cover the poles of a planet. The last pass of the ball in `shaders.js` paints them, together with its shade.
 - `homeOf` in `index.html` says where a world opens, as the settings want it. `Camera.keepInside` keeps everybody over the world, and
   whoever moves the camera towards a place asks `camera.within` first, or it never gets there.
 - `marker-signs.js` shows the names of icons under the mouse only, or always (`icon-names`). Names without an icon always show.
@@ -120,7 +131,7 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   part is a button and an element in `index.html`, or `panel.add` from a module, or `panel.join` for a button elsewhere on the page; nothing opens anywhere else. Whoever takes a click on the map calls
   `preventDefault()` on its `pointerup`, or the panel closes.
 - `modules/*` are modules of plugin-infrastructure, loaded from `plugins/PrettyMap/modules/`. `Modules` owns their lifecycle:
-  jars are read in `onEnable`, and start in the first tick, after commands are registered. PrettyMap knows nothing of them.
+  jars are read in `onEnable`, and start in the tick after the map begins. PrettyMap knows nothing of them.
   The entry class names no type of another plugin; a second class does. Their jars have to go through
   `prettymap-shared-relocation`, and the `-unshaded` jars are no use to anybody. Markers go through `api`.
 - `Land` says which columns of a world are drawn; a module gives it to `PrettyMapPlugin.showLand`. `LandCut` turns it into a

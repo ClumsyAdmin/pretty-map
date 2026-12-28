@@ -380,7 +380,7 @@ final class WorldDrawing {
 
     private @NotNull List<ChunkLedger.Place> patches() {
         List<ChunkLedger.Place> all = new ArrayList<>();
-        int reach = this.area.radius() / Patch.SIZE + 1;
+        int reach = this.area.reach() / Patch.SIZE + 1;
         int x = Math.floorDiv(this.area.middleX(), Patch.SIZE);
         int z = Math.floorDiv(this.area.middleZ(), Patch.SIZE);
         for (int i = z - reach; i <= z + reach; i++) {

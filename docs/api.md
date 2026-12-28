@@ -42,7 +42,7 @@ All answers are JSON. `world` is the `id` of a world. Without it you get the fir
 {"worlds":[{"id":"overworld","name":"Overworld","kind":"land","middle":[0,0],"radius":3000,"sea":63}]}
 ```
 
-`kind` is `land`, `roofed` as the Nether, or `floating` as the End. The map is round, with this `middle` (x, z) and `radius`.
+`kind` is `land`, `roofed` as the Nether, or `floating` as the End. The map is round, with this `middle` (x, z) and `radius`. One with corners also has `half`: how far it reaches from the middle to the east and to the south. `radius` is the larger of both then.
 
 ### Heights
 

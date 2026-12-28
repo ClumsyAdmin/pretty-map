@@ -1,9 +1,10 @@
 // Draws the chosen pieces.
+import { mayCurve, setBall } from './globe.js';
 import { BIOMES_UNIT, drawFaces, FACES_UNIT, loadTextures, makeCorners, SKIN_UNIT, startPrograms } from './graphics.js';
 import { BLOCKS, LAST_CELLS, PROPS, widthOf } from './levels.js';
 import { BIOMES_WIDE } from './piece.js';
 import { touch } from './redraw.js';
-import { BLOCKS as BLOCK_SHADERS, CELLS, COLUMNS, MIXED_BLOCKS, SEA } from './shaders.js';
+import { BALL, BLOCKS as BLOCK_SHADERS, CELLS, COLUMNS, MIXED_BLOCKS, SEA } from './shaders.js';
 import { Waters } from './waters.js';
 import { LOOKS } from './worlds.js';
 
@@ -11,6 +12,17 @@ import { LOOKS } from './worlds.js';
 const ROOMS_UNTIL = 150, SMALL_UNTIL = 220;
 
 const TRY_AGAIN = 5000;
+/** Around the ball, when the world is one. */
+const SPACE = [.035, .06, .12];
+/** How dark the edge of the ball is. */
+const SHADE = .85;
+/** How much farther away its sea is taken to be: on a planet, which has land or water everywhere, by this share of its radius. */
+const BELOW_PLANET = .012, BELOW = 3;
+export const seaBelow = ({ ball, isPlanet }) => isPlanet ? ball.radius * BELOW_PLANET : BELOW;
+/** The patches at the poles of a planet begin and are solid at these parts of the way there from the equator. */
+const PATCH_FROM = .915, PATCH_SOLID = .945;
+/** They come while the ball gets round, between these two. Up close everything that is built there can be seen. */
+const PATCH_FADES = .55, PATCH_THERE = .85;
 /** The open sea, until the page knows the map's own. */
 const WATER = [.17, .32, .58];
 /** Where the colours of grass, leaves and water lie among the tints. */
@@ -19,7 +31,7 @@ const FIRST_PAINT = 3, LAST_PAINT = 12;
 const BIOME = 4;
 
 /** Long before the first picture: these take the graphics chip a while. */
-export const startPainter = gl => startPrograms(gl, BLOCK_SHADERS, CELLS, COLUMNS, SEA, MIXED_BLOCKS);
+export const startPainter = gl => startPrograms(gl, BLOCK_SHADERS, CELLS, COLUMNS, SEA, MIXED_BLOCKS, ...mayCurve ? [BALL] : []);
 
 export class Painter {
 	#gl;
@@ -30,6 +42,7 @@ export class Painter {
 	#sea;
 	/** For pieces of blocks with several biomes. */
 	#mixed;
+	#ball;
 	#corners;
 	#textures = [];
 	#tints;
@@ -45,6 +58,8 @@ export class Painter {
 	#props;
 	/** Faces in the last picture. */
 	faces = 0;
+	/** The colours of the patches at the poles, or null without any. */
+	poles = null;
 	/** For measuring: 'near' or 'far' draws only those pieces, and `all` also what lies outside the picture. */
 	only = null;
 	all = false;
@@ -53,7 +68,7 @@ export class Painter {
 	constructor(gl, city, programs) {
 		this.#gl = gl;
 		this.#city = city;
-		[this.#blocks, this.#cells, this.#columns, this.#sea, this.#mixed] = programs();
+		[this.#blocks, this.#cells, this.#columns, this.#sea, this.#mixed, this.#ball] = programs();
 		this.#corners = makeCorners(gl);
 	}
 
@@ -90,9 +105,11 @@ export class Painter {
 		if (this.only !== 'near') this.#drawCells(seen, camera);
 		if (this.only !== 'far') this.#drawProps(blocks, camera);
 		this.#drawColumns(seen, camera);
-		if (this.#city.about.kind === 'land') this.#drawSea(camera);
+		if (camera.ball) this.#drawBall(camera);
+		else if (this.#city.about.kind === 'land') this.#drawSea(camera);
 		this.#clear = blocks.reverse();
 		this.#drawClear(this.#clear, camera);
+		if (camera.ball) this.#shadeBall(camera);
 		return blocks.length;
 	}
 
@@ -112,7 +129,7 @@ export class Painter {
 	#isInPicture(piece, camera) {
 		if (this.all || piece.level > LAST_CELLS || piece.height === undefined) return true;
 		const width = widthOf(piece.level), cell = width / 64, { eye } = camera;
-		return camera.sees(piece.x * width - eye[0] - 2, piece.lowest * cell - eye[1] - 2, piece.z * width - eye[2] - 2,
+		return camera.sees(camera.westOf(piece.x * width, width) - 2, piece.lowest * cell - eye[1] - 2, piece.z * width - eye[2] - 2,
 			width + 4, piece.height * cell + 4);
 	}
 
@@ -124,9 +141,10 @@ export class Painter {
 		gl.uniform3fv(at.skyColour, this.#look.sky);
 		gl.uniform3fv(at.daylight, this.#look.light);
 		const { width, height } = gl.canvas, lens = 1 / camera.zoom;
-		gl.uniform4f(at.lookAt, 2 / height * lens, 2 / height * lens, -width / height * lens, -lens);
+		gl.uniform4f(at.lookAt, 2 / height * lens, 2 / height * lens, -width / height * lens, -(1 + camera.lift) * lens);
 		if (at.faces) gl.uniform1i(at.faces, FACES_UNIT);
 		if (at.waters) gl.uniformMatrix4fv(at.waters, false, this.#waters.matrix);
+		setBall(gl, at, camera.ball);
 		return at;
 	}
 
@@ -148,8 +166,7 @@ export class Painter {
 
 	/** Gets both programs ready. That for several biomes only when it is needed. */
 	#startBlocks(items, camera, clear) {
-		const gl = this.#gl, { right, up, back } = camera, texel = 1 / (BIOME * BIOMES_WIDE);
-		const across = [right[0], right[2], up[0], up[2], -back[0], -back[2]].map(part => part * texel);
+		const gl = this.#gl, { right, up, back } = camera, across = [...right, ...up, ...back.map(part => -part)];
 		for (const program of items.some(({ piece }) => piece.biomes?.texture) ? [this.#mixed, this.#blocks] : [this.#blocks]) {
 			const at = this.#use(program, camera);
 			gl.uniform1i(at.quads, 0);
@@ -159,20 +176,21 @@ export class Painter {
 			gl.uniform1f(at.clear, clear);
 			if (!at.biomes) continue;
 			gl.uniform1i(at.biomes, BIOMES_UNIT);
-			gl.uniformMatrix3x2fv(at.across, false, across);
+			gl.uniformMatrix3fv(at.across, false, across);
+			gl.uniform1f(at.texel, 1 / (BIOME * BIOMES_WIDE));
 		}
 		this.#inUse = this.#blocks;
 		this.#shown = null;
 	}
 
 	/** Says how grass, leaves and water look in a piece. Returns where the program that draws it has its numbers. */
-	#showBiomes({ x, z, biomes }, { eye }) {
+	#showBiomes({ x, z, biomes }, camera) {
 		const gl = this.#gl, width = widthOf(BLOCKS), program = biomes?.texture ? this.#mixed : this.#blocks, { at } = program;
 		if (program !== this.#inUse) gl.useProgram(program.program);
 		this.#inUse = program;
 		if (biomes?.texture) {
-			const over = (eye, corner) => ((eye - corner * width) / BIOME + 1) / BIOMES_WIDE;
-			gl.uniform2f(at.eyeOver, over(eye[0], x), over(eye[2], z));
+			const over = corner => (1 - corner / BIOME) / BIOMES_WIDE;
+			gl.uniform2f(at.eyeOver, over(camera.westOf(x * width, width)), over(z * width - camera.eye[2]));
 			gl.activeTexture(gl.TEXTURE0 + BIOMES_UNIT);
 			gl.bindTexture(gl.TEXTURE_2D_ARRAY, biomes.texture);
 			gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
@@ -259,12 +277,50 @@ export class Painter {
 	}
 
 	#drawSea(camera) {
-		const gl = this.#gl, at = this.#use(this.#sea, camera), { sea, middle, radius, water = WATER } = this.#city.about;
+		const gl = this.#gl, at = this.#use(this.#sea, camera), { sea, middle, radius, half, water = WATER } = this.#city.about;
 		gl.uniform3f(at.at, 0, sea + 61 - camera.eye[1], 0);
+		// A planet has no end to the west and east
+		gl.uniform2f(at.half_, camera.isPlanet ? 1e9 : half?.[0] ?? 0, half?.[1] ?? 0);
 		gl.uniform2f(at.middle, middle[0] - camera.eye[0], middle[1] - camera.eye[2]);
 		gl.uniform1f(at.land, radius - 20);
 		gl.uniform3fv(at.water, water);
+		gl.uniform1i(at.isBehind, 0);
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+		// And where nobody has been yet, but never over a valley that lies lower than the sea
+		gl.uniform1i(at.isBehind, 1);
+		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+	}
+
+	#drawBall(camera) {
+		const gl = this.#gl, at = this.#use(this.#ball, camera), { amount } = camera.ball;
+		gl.uniformMatrix3fv(at.turn, false, [...camera.right, ...camera.up, ...camera.back]);
+		gl.uniform1f(at.shade, 0);
+		gl.uniform3fv(at.water, this.#city.about.water ?? WATER);
+		gl.uniform1f(at.below, seaBelow(camera));
+		gl.uniform3fv(at.space, this.#look.sky.map((value, i) => value + (SPACE[i] - value) * amount));
+		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+	}
+
+	/** Darker towards the edge, land and sea alike. */
+	#shadeBall(camera) {
+		const gl = this.#gl, at = this.#use(this.#ball, camera);
+		gl.uniformMatrix3fv(at.turn, false, [...camera.right, ...camera.up, ...camera.back]);
+		gl.uniform1f(at.shade, SHADE * camera.ball.amount);
+		const { poles } = this, end = poles ? this.#city.about.half[1] * camera.ball.curve : 0;
+		const there = Math.min(1, Math.max(0, (camera.ball.amount - PATCH_FADES) / (PATCH_THERE - PATCH_FADES)));
+		gl.uniform3f(at.patches, poles ? there : 0, end * PATCH_FROM, end * PATCH_SOLID);
+		if (poles) {
+			gl.uniform3fv(at.north, poles[0]);
+			gl.uniform3fv(at.south, poles[1]);
+		}
+		gl.enable(gl.BLEND);
+		gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+		gl.depthMask(false);
+		// Only where something was drawn, so mountains at the edge get their shade as well and the sky does not
+		gl.depthFunc(gl.GREATER);
+		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+		gl.depthFunc(gl.LEQUAL);
+		gl.depthMask(true);
 	}
 
 	/** Glass and water, from far to near. */
@@ -301,19 +357,21 @@ export class Painter {
 		}
 	}
 
-	#drawAll(piece, list, at, { eye }) {
-		const gl = this.#gl, width = widthOf(piece.level);
-		gl.uniform3f(at.at, piece.x * width - eye[0], -eye[1], piece.z * width - eye[2]);
+	#drawAll(piece, list, at, camera) {
+		const { eye } = camera, gl = this.#gl, width = widthOf(piece.level);
+		gl.uniform3f(at.at, camera.westOf(piece.x * width, width), -eye[1], piece.z * width - eye[2]);
 		gl.bindTexture(gl.TEXTURE_2D, list.texture);
 		drawFaces(gl, at.first, 0, list.count);
 		this.faces += list.count;
 	}
 
 	/** Leaves out the sides that face away from the eye, and draws the rest in as few calls as possible. */
-	#drawSides(piece, count, sides, at, { eye }) {
-		const gl = this.#gl, width = widthOf(piece.level), cell = width / 64;
-		const x = piece.x * width - eye[0], z = piece.z * width - eye[2], bottom = piece.lowest * cell - eye[1];
-		const canBeSeen = [x + width > 0, x < 0, bottom + piece.height * cell > 0, bottom < 0, z + width > 0, z < 0, true];
+	#drawSides(piece, count, sides, at, camera) {
+		const { eye, ball } = camera, gl = this.#gl, width = widthOf(piece.level), cell = width / 64;
+		const x = camera.westOf(piece.x * width, width), z = piece.z * width - eye[2], bottom = piece.lowest * cell - eye[1];
+		const canBeSeen = ball ? ball.sidesOf(x, bottom, z, width, piece.height * cell)
+			: [x + width > 0, x < 0, bottom + piece.height * cell > 0, bottom < 0, z + width > 0, z < 0];
+		canBeSeen[6] = true;
 		gl.uniform3f(at.at, x, -eye[1], z);
 		gl.bindTexture(gl.TEXTURE_2D, piece.solid.texture);
 		let from = 0, faces = 0, next = 0;

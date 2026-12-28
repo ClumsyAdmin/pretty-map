@@ -1,0 +1,34 @@
+package com.minecraftcitiesnetwork.prettymap.command;
+
+import com.minecraftcitiesnetwork.prettymap.PrettyMap;
+import com.minecraftcitiesnetwork.prettymap.settings.PrettyMapSettings;
+import java.util.function.Consumer;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+/** What the command asks of the plugin. Main thread only, and so are all answers. */
+public interface MapOwner {
+
+    /** How far the map is. */
+    enum State { NOT_ACCEPTED, STARTING, FAILED, RUNNING }
+
+    @NotNull State state();
+
+    /** Null unless it is running. */
+    @Nullable PrettyMap map();
+
+    @NotNull PrettyMapSettings settings();
+
+    /**
+     * Agrees to the download and starts the map, or tries again after that went wrong.
+     *
+     * @param done hears whether the map runs now
+     */
+    void accept(@NotNull Consumer<Boolean> done);
+
+    /** Players get this address from now on. The answer says how that went. */
+    void chooseLink(@NotNull String link, @NotNull Consumer<String> answer);
+
+    /** Reads the settings and markers again, and says how that went, maybe in several messages. */
+    void reload(@NotNull Consumer<String> answer);
+}

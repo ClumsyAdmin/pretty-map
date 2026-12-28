@@ -4,24 +4,44 @@ import com.minecraftcitiesnetwork.prettymap.city.Patch;
 import com.minecraftcitiesnetwork.prettymap.store.GroundMap;
 
 /**
- * The round piece of a world that is on the map.
+ * The piece of a world that is on the map: round, or with corners.
  *
+ * @param radius   how far it reaches from the middle, and with corners how far west and east
+ * @param radiusZ  how far it reaches north and south when it has corners, or 0 when it is round
  * @param seaLevel the height of the first block above the sea
  */
-public record MapArea(int middleX, int middleZ, int radius, int seaLevel) {
+public record MapArea(int middleX, int middleZ, int radius, int radiusZ, int seaLevel) {
+
+    public MapArea(int middleX, int middleZ, int radius, int seaLevel) {
+        this(middleX, middleZ, radius, 0, seaLevel);
+    }
+
+    public boolean isRound() {
+        return this.radiusZ == 0;
+    }
+
+    /** How far it reaches north and south. */
+    public int reachZ() {
+        return isRound() ? this.radius : this.radiusZ;
+    }
+
+    /** How far it reaches at most. */
+    public int reach() {
+        return Math.max(this.radius, this.radiusZ);
+    }
 
     public int west() {
         return Math.floorDiv(this.middleX - this.radius, GroundMap.STEP) * GroundMap.STEP;
     }
 
     public int north() {
-        return Math.floorDiv(this.middleZ - this.radius, GroundMap.STEP) * GroundMap.STEP;
+        return Math.floorDiv(this.middleZ - reachZ(), GroundMap.STEP) * GroundMap.STEP;
     }
 
     /** How many steps of {@link GroundMap#STEP} blocks the map is wide and long. */
     public int steps() {
         int east = Math.floorDiv(this.middleX + this.radius, GroundMap.STEP) * GroundMap.STEP;
-        int south = Math.floorDiv(this.middleZ + this.radius, GroundMap.STEP) * GroundMap.STEP;
+        int south = Math.floorDiv(this.middleZ + reachZ(), GroundMap.STEP) * GroundMap.STEP;
         return Math.max(east - west(), south - north()) / GroundMap.STEP + 1;
     }
 
@@ -30,15 +50,18 @@ public record MapArea(int middleX, int middleZ, int radius, int seaLevel) {
         return steps() * GroundMap.STEP / Patch.Ground.SPOT;
     }
 
-    /** Whether any of the patch lies in the circle. */
+    /** Whether any of the patch lies in it. */
     public boolean holds(int patchX, int patchZ) {
-        return distance(patchX, patchZ) < this.radius;
+        return isRound() ? distance(patchX, patchZ) < this.radius
+                : away(patchX * Patch.SIZE, this.middleX) < this.radius && away(patchZ * Patch.SIZE, this.middleZ) < this.radiusZ;
     }
 
-    /** Whether any patch in the circle looks at the chunk. */
+    /** Whether any patch in it looks at the chunk. */
     public boolean mayShow(int chunkX, int chunkZ) {
-        double reach = this.radius + 2.0 * Patch.SIZE;
-        return Math.hypot(chunkX * 16 - this.middleX, chunkZ * 16 - this.middleZ) < reach;
+        double more = 2.0 * Patch.SIZE;
+        int x = Math.abs(chunkX * 16 - this.middleX);
+        int z = Math.abs(chunkZ * 16 - this.middleZ);
+        return isRound() ? Math.hypot(x, z) < this.radius + more : x < this.radius + more && z < this.radiusZ + more;
     }
 
     double distance(int patchX, int patchZ) {

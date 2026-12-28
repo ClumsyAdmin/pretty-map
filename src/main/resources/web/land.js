@@ -14,13 +14,16 @@ const STILL = 6, BRIEF = 500;
 /** The x and z of the land under a point of the window, also on hills. Buildings do not count. Null in the sky. */
 export function placeAt(clientX, clientY, heightAt = (x, z) => view.heightAt(x, z, GROUND)) {
 	const ground = view.ground(clientX, clientY);
-	if (!ground) return null;
+	// Around a planet one comes back to the same places
+	const onMap = ([x, z]) => [view.cam.nearest(x, view.about.middle[0]), z];
+	// From so far away that the world is a ball hills do not matter
+	if (!ground || view.cam.ball) return ground && onMap(ground);
 	const eye = view.eye(), to = [ground[0], view.cam.y - BOTTOM, ground[1]];
 	const at = share => eye.map((from, i) => from + (to[i] - from) * share);
 	const shareAt = height => (height - BOTTOM - eye[1]) / (to[1] - eye[1]);
 	const isInside = share => {
 		const [x, y, z] = at(share);
-		return y + BOTTOM < heightAt(x, z);
+		return y + BOTTOM < heightAt(...onMap([x, z]));
 	};
 	let above = Math.max(0, shareAt(HIGHEST)), step = (shareAt(BOTTOM) - above) / LOOKS;
 	for (let i = 0; i < LOOKS; i++, above += step) {
@@ -30,9 +33,9 @@ export function placeAt(clientX, clientY, heightAt = (x, z) => view.heightAt(x, 
 			if (!isInside(above + step)) above += step;
 		}
 		const [x, , z] = at(above + step);
-		return [x, z];
+		return onMap([x, z]);
 	}
-	return ground;
+	return onMap(ground);
 }
 
 const hearers = [];

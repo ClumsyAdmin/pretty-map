@@ -35,7 +35,7 @@ class SettingsLoaderTest {
     void theFirstFileHasTheWorldOfTheServer() throws IOException {
         SettingsLoader loader = new SettingsLoader(this.folder, Logger.getLogger("test"));
         loader.writeFirst("it's $1", -40, 200, 1500);
-        Assertions.assertEquals(List.of(new WorldSettings("it's $1", "Overworld", -40, 200, 1500, null)), loader.load().worlds());
+        Assertions.assertEquals(List.of(new WorldSettings("it's $1", "Overworld", -40, 200, 1500, 0, null, null)), loader.load().worlds());
         Assertions.assertTrue(Files.readString(this.folder.resolve("settings.yml")).contains("# To show the Nether"));
         loader.writeFirst("other", 0, 0, 10);
         Assertions.assertEquals("it's $1", loader.load().worlds().getFirst().world(), "a file that is there stays");
@@ -50,7 +50,7 @@ class SettingsLoaderTest {
         Logger logger = Logger.getAnonymousLogger();
         logger.setFilter(message -> warnings.add(message.getMessage()) && false);
         PrettyMapSettings settings = new SettingsLoader(this.folder, logger).load();
-        Assertions.assertEquals(List.of(new WorldSettings("world", null, 0, 0, 3000, null)), settings.worlds());
+        Assertions.assertEquals(List.of(new WorldSettings("world", null, 0, 0, 3000, 0, null, null)), settings.worlds());
         Assertions.assertNull(settings.webAddress().certificate());
         Assertions.assertEquals(List.of("map"), settings.aliases());
         // Settings that came later may be missed, but nothing about worlds
@@ -104,6 +104,11 @@ class SettingsLoaderTest {
         Assertions.assertEquals("https://map.example.com", loader.load().link());
         Files.writeString(file, own.replace("link: ''", "link: http://10.0.0.1:8110"));
         Assertions.assertEquals("http://10.0.0.1:8110", loader.load().link());
+        // The map's own port knows no https without a certificate
+        Files.writeString(file, own.replace("link: ''", "link: play.example.com:8110"));
+        Assertions.assertEquals("http://play.example.com:8110", loader.load().link());
+        Files.writeString(file, own.replace("link: ''", "link: play.example.com:8443"));
+        Assertions.assertEquals("https://play.example.com:8443", loader.load().link());
         // As in a file from before there was a link
         Files.writeString(file, own.replace("link: ''", ""));
         Assertions.assertEquals("", loader.load().link());
@@ -149,10 +154,34 @@ class SettingsLoaderTest {
     }
 
     @Test
+    void onlyKnownGlobesCount() {
+        Assertions.assertEquals("whole", new WorldSettings("world", null, 0, 0, 2000, 1000, " Whole", null).globe());
+        Assertions.assertNull(new WorldSettings("world", null, 0, 0, 2000, -5, "false", null).globe());
+        Assertions.assertEquals(0, new WorldSettings("world", null, 0, 0, 2000, -5, null, null).radiusZ());
+    }
+
+    @Test
     void aWorldOpensWhereTheSettingsSay() {
-        WorldSettings world = new WorldSettings("world", null, 100, -50, 2000, null);
+        WorldSettings world = new WorldSettings("world", null, 100, -50, 2000, 0, null, null);
         Assertions.assertArrayEquals(new int[] {100, -50, 4000, 0}, world.start().numbers(world), "all of it from above");
         Assertions.assertArrayEquals(new int[] {0, 7, 600, 72}, new StartSettings(0, 7, 600, "3D").numbers(world));
         Assertions.assertArrayEquals(new int[] {100, -50, 4000, 0}, new StartSettings(null, null, -1, "odd").numbers(world));
+    }
+
+    @Test
+    void whatWasChosenByCommandStaysAndTheFileCountsMore() throws IOException {
+        SettingsLoader loader = new SettingsLoader(this.folder, Logger.getLogger("test"));
+        Choices choices = new Choices(this.folder);
+        Assertions.assertFalse(loader.load().with(choices).acceptMojangDownload());
+        choices.acceptDownload();
+        choices.chooseLink("play.example.com:8110");
+        PrettyMapSettings now = loader.load().with(new Choices(this.folder));
+        Assertions.assertTrue(now.acceptMojangDownload());
+        Assertions.assertEquals("http://play.example.com:8110", now.link());
+        Path file = this.folder.resolve("settings.yml");
+        Files.writeString(file, Files.readString(file).replace("link: ''", "link: map.example.com")
+                .replace("only-flat: false", "only-flat: true"));
+        Assertions.assertEquals("https://map.example.com", loader.load().with(choices).link());
+        Assertions.assertTrue(loader.load().with(choices).onlyFlat(), "whatever has no choice stays as written");
     }
 }

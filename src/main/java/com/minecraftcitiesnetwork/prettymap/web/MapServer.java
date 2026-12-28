@@ -52,6 +52,9 @@ public final class MapServer implements AutoCloseable {
             "text/html; charset=utf-8", "woff2", "font/woff2", "png", "image/png", "webp", "image/webp", "svg",
             "image/svg+xml", "json", "application/json", "gz", "application/octet-stream",
             "webmanifest", "application/manifest+json");
+    /** Pictures of the server's owner, for the tab and for links in a chat. */
+    public static final String ICON_OF_SERVER = "server-icon.png";
+    public static final String PREVIEW = "preview.png";
     private static final String KEEP = "public, max-age=31536000, immutable";
     private static final String ASK = "no-cache";
     private static final String NEVER = "no-store";
@@ -76,6 +79,7 @@ public final class MapServer implements AutoCloseable {
     private final Extras extras;
     private final WebApi api;
     private final PageFiles pageFiles = new PageFiles();
+    private final Visits visits = new Visits();
     /** The icon of the map as an app, for owners without one of their own. */
     private final byte[] appIcon = Objects.requireNonNull(PageFiles.read(APP_ICON));
 
@@ -84,8 +88,19 @@ public final class MapServer implements AutoCloseable {
      *
      * @param about JSON that the page needs before anything else
      * @param files packed files that the first picture needs, by their addresses. They have to be small
+     * @param card  what others show of the page
      */
-    public record Known(@NotNull String about, @NotNull Map<String, byte[]> files) {
+    public record Known(@NotNull String about, @NotNull Map<String, byte[]> files, @NotNull Card card) {
+    }
+
+    /**
+     * What tabs and chats show of the page. Chats run no scripts, so it has to stand in index.html.
+     *
+     * @param link       where the page can be opened, or an empty text
+     * @param hasIcon    whether there is an icon of the server
+     * @param hasPreview whether there is a picture for chats
+     */
+    public record Card(@NotNull String title, @NotNull String link, boolean hasIcon, boolean hasPreview) {
     }
 
     /** What comes from the memory of the plugin and not from files. */
@@ -128,6 +143,11 @@ public final class MapServer implements AutoCloseable {
     /** The port that is open, or -1. */
     public int port() {
         return this.server.port();
+    }
+
+    /** Who could open the page so far. */
+    public @NotNull Visits visits() {
+        return this.visits;
     }
 
     /**
@@ -200,11 +220,14 @@ public final class MapServer implements AutoCloseable {
                     .getBytes(StandardCharsets.UTF_8), "webmanifest", ASK);
         } else if (path.equals(APP_ICON)) {
             byte[] own = this.extras.appIcon();
-            icon(exchange, own == null ? this.appIcon : own);
+            sendPicture(exchange, own == null ? this.appIcon : own);
         } else if (ICON.matcher(path).matches()) {
-            icon(exchange, this.extras.icon(path.substring("/icons/".length(), path.length() - ".png".length())));
+            sendPicture(exchange, this.extras.icon(path.substring("/icons/".length(), path.length() - ".png".length())));
         } else if (DATA.matcher(path).matches()) {
             data(exchange, path.substring("/data/".length()));
+        } else if (path.equals("/" + ICON_OF_SERVER) || path.equals("/" + PREVIEW)) {
+            MapFile file = this.files.read(path.substring(1), -1, -1);
+            sendPicture(exchange, file == null ? null : file.packed());
         } else if (path.startsWith("/data/parts/")) {
             picture(exchange, PICTURE.matcher(path));
         } else if (path.startsWith(WebApi.PATH) && this.api.isOn()) {
@@ -220,6 +243,10 @@ public final class MapServer implements AutoCloseable {
         if (file == null) {
             empty(exchange, 404);
             return;
+        }
+        if (file.name().equals(PageFiles.START)) {
+            this.visits.add(exchange.request.getConnectionMetaData().getRemoteSocketAddress() instanceof InetSocketAddress from
+                    ? from.getAddress() : null, exchange.asked(HttpHeader.X_FORWARDED_FOR));
         }
         byte[] content = file.packed();
         if (isKnown(exchange, '"' + Integer.toHexString(Arrays.hashCode(content)) + '"')) {
@@ -275,7 +302,7 @@ public final class MapServer implements AutoCloseable {
         return packed;
     }
 
-    private static void icon(@NotNull Exchange exchange, byte @Nullable [] picture) {
+    private static void sendPicture(@NotNull Exchange exchange, byte @Nullable [] picture) {
         if (picture == null) {
             empty(exchange, 404);
         } else if (!isKnown(exchange, '"' + Integer.toHexString(Arrays.hashCode(picture)) + '"')) {

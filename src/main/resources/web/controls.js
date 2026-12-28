@@ -22,6 +22,10 @@ const HORIZON = 9;
 const KEYS = { forward: ['w', 'arrowup'], back: ['s', 'arrowdown'], left: ['a', 'arrowleft'], right: ['d', 'arrowright'] };
 /** A finger that only taps slips about this far, in pixels. */
 const SLIP = 6;
+/** How long the map glides on after a hand has thrown it, in milliseconds, and how much longer a ball does. */
+const GLIDE = 160, BALL_GLIDE = 440;
+/** A ball glides on by no more than this share of the window, or a quick flick would spin it all the way around. */
+const FARTHEST_GLIDE = .5;
 /** How far the camera leans, in degrees: 3D begins ANGLED, and the same button again goes down to LOW. */
 const ANGLED = 48, LOW = 72;
 /** Up to so many degrees it is flat, and up to so many more or less ANGLED. */
@@ -69,6 +73,8 @@ export class Controls {
 	#onPan;
 	#onRest;
 	#two = null;
+	/** The place that a zoom keeps under a point of the window, and how the camera was then: { place, at, x, z, p, r }. */
+	#kept = null;
 	/** Zooms towards the middle of the picture instead of the pointer. */
 	keepsMiddle = false;
 	/** Fingers on the map, or the mouse while its button is down: where each was last. */
@@ -116,6 +122,7 @@ export class Controls {
 		});
 		addEventListener('keyup', event => this.#keys.delete(event.key.toLowerCase()));
 		addEventListener('blur', () => this.#keys.clear());
+		this.#flat.hidden = this.#solid.hidden = camera.isOnlyFlat;
 		this.showPitch();
 	}
 
@@ -152,12 +159,12 @@ export class Controls {
 		this.#moveByKeys(dt);
 		if (!this.hands.size && Math.hypot(...this.#speed) > .01) {
 			this.#slide(this.#speed[0] * dt, this.#speed[1] * dt);
-			this.#speed = this.#speed.map(speed => speed * Math.exp(-dt / 160));
+			this.#speed = this.#speed.map(speed => speed * Math.exp(-dt / (GLIDE + BALL_GLIDE * (this.#camera.ball?.amount ?? 0))));
 		}
 	}
 
 	#approach(dt) {
-		const camera = this.#camera, goal = this.#goal, turn = (goal.r - camera.r + 540) % 360 - 180;
+		const camera = this.#camera, goal = { p: this.#goal.p, r: camera.turnWithin(this.#goal.r) }, turn = (goal.r - camera.r + 540) % 360 - 180;
 		const lean = this.#leaning.move(goal.p - camera.p, dt, .05), rest = this.#turning.move(turn, dt, .05);
 		camera.p = between(goal.p - lean, 0, STEEPEST);
 		camera.r += turn - rest;
@@ -204,7 +211,7 @@ export class Controls {
 			camera.z += (camera.forward[2] * ahead + camera.right[2] * aside) * step;
 			touch();
 		}
-		if (turn) {
+		if (turn && !camera.isOnlyFlat) {
 			camera.r += turn * dt * KEY_TURN;
 			touch();
 		}
@@ -237,27 +244,54 @@ export class Controls {
 
 	/** Changes the camera so that the place under one point of the window is under another afterwards. Says whether that worked. */
 	#carry(from, to, change) {
-		const camera = this.#camera, before = this.ground(...from);
+		const camera = this.#camera, isFromAfar = camera.isHeld || this.#keptNow(), before = this.#placeAt(from);
 		const isNear = before && Math.hypot(before[0] - camera.x, before[1] - camera.z) < camera.d * HORIZON;
 		change();
 		const after = isNear && this.ground(...to);
 		if (!after) return false;
 		camera.x += before[0] - after[0];
 		camera.z += before[1] - after[1];
+		[camera.x, camera.z] = camera.within(camera.x, camera.z);
+		this.#kept = isFromAfar ? this.#keep(before, to) : null;
 		return true;
+	}
+
+	/**
+	 * What a zoom keeps under a point of the window. All of a ball only spins, so a place in the north slips away from there at first.
+	 * It is remembered until something else moves the camera, and comes back as soon as the ball may tip. It stays until the zoom ends
+	 * near the ground, as the camera goes up and down with the hills on its way.
+	 */
+	#placeAt(at) {
+		const kept = this.#keptNow();
+		return kept && Math.hypot(kept.at[0] - at[0], kept.at[1] - at[1]) < 1 ? kept.place : this.ground(...at);
+	}
+
+	#keptNow() {
+		const camera = this.#camera, kept = this.#kept;
+		// At the edge of the world its place is rounded
+		if (!kept || Math.hypot(kept.x - camera.x, kept.z - camera.z) > .01) return null;
+		// All of a ball does not turn, however much fingers try to
+		return camera.isHeld || kept.p === camera.p && kept.r === camera.r ? kept : null;
+	}
+
+	#keep(place, at) {
+		const { x, z, p, r } = this.#camera;
+		return { place, at, x, z, p, r };
 	}
 
 	#slide(dx, dy) {
 		const camera = this.#camera;
 		this.#aim();
 		const across = 2 * camera.reach / camera.zoom / this.#canvas.clientHeight;
-		const along = across / Math.max(.3, Math.cos((camera.shownPitch ?? camera.p) * Math.PI / 180));
-		camera.x -= camera.right[0] * dx * across - camera.forward[0] * dy * along;
+		const along = across / Math.max(.3, Math.cos(camera.lean * Math.PI / 180));
+		// Near the poles of a whole planet it is a shorter way around
+		camera.x -= (camera.right[0] * dx * across - camera.forward[0] * dy * along) / (camera.ball?.narrow ?? 1);
 		camera.z -= camera.right[2] * dx * across - camera.forward[2] * dy * along;
 		touch();
 	}
 
 	#swing(dx, dy) {
+		if (this.#camera.isOnlyFlat) return;
 		this.#camera.r += dx * DEGREES_PER_PIXEL;
 		this.#camera.p = between(this.#camera.p - dy * DEGREES_PER_PIXEL, 0, STEEPEST);
 		this.#stopLeaning();
@@ -271,6 +305,7 @@ export class Controls {
 		this.#speed = [0, 0];
 		this.#pull = [0, 0, 0];
 		this.#dragged = 0;
+		this.#kept = null;
 		this.#lastMove = event.timeStamp;
 		this.#countFingers();
 	}
@@ -284,7 +319,7 @@ export class Controls {
 		if (this.#zoom?.at) this.#zoom.at = is;
 		if (this.#two) {
 			this.#moveByTwo();
-		} else if (event.buttons & 2 || event.ctrlKey || event.shiftKey) {
+		} else if (!this.#camera.isOnlyFlat && (event.buttons & 2 || event.ctrlKey || event.shiftKey)) {
 			this.#swing(dx, dy);
 		} else {
 			this.#dragged += Math.hypot(dx, dy);
@@ -303,11 +338,11 @@ export class Controls {
 	#moveByTwo() {
 		const done = this.#two.move([...this.hands.values()]);
 		if (!done) return;
-		if (done.tilt !== undefined) return this.#swing(0, done.tilt);
+		if (done.tilt !== undefined) return this.#camera.isOnlyFlat ? this.#slide(0, done.tilt) : this.#swing(0, done.tilt);
 		const { from, to, zoom, turn } = done;
 		const camera = this.#camera, change = () => {
 			camera.d = between(camera.d * zoom, NEAREST, camera.farthest);
-			camera.r -= turn;
+			if (!camera.isOnlyFlat) camera.r = camera.turnWithin(camera.r - turn);
 		};
 		this.stopZoom();
 		if (turn) this.#stopLeaning();
@@ -321,5 +356,8 @@ export class Controls {
 		this.#countFingers();
 		// A hand that held still before it let go does not throw the map
 		if (event.timeStamp - this.#lastMove > 60 || this.hands.size) this.#speed = [0, 0];
+		if (!this.#camera.ball) return;
+		const most = this.#canvas.clientHeight * FARTHEST_GLIDE / (GLIDE + BALL_GLIDE), share = Math.min(1, most / (Math.hypot(...this.#speed) || most));
+		this.#speed = this.#speed.map(speed => speed * share);
 	}
 }

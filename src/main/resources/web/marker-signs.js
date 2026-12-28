@@ -169,7 +169,7 @@ export class Signs {
 			this.numbers = larger;
 		}
 		this.numbers.set([x - middle[0], y, z - middle[1], Math.round((left - sign.x) * density),
-			Math.round((sign.y - bottom) * density), (right - left) * density, (bottom - top) * density, ...entry.from, visible], start);
+			Math.round((sign.y - bottom) * density), (right - left) * density, (bottom - top) * density, ...entry.from, visible * sign.seen], start);
 	}
 }
 
@@ -183,18 +183,16 @@ function fade(sign, name, isWanted, step) {
 }
 
 /** The points in the picture that are near and far enough, in their order. Each notes where it is on the screen. */
-function findOnScreen(points, { matrix: m, eye, d, reach }, width, height) {
-	const lens = d / reach, margin = 40;
+function findOnScreen(points, camera, width, height) {
+	const lens = camera.d / camera.reach, margin = 40;
 	return points.filter(({ point, sign, nearest = 0, farthest = Infinity }) => {
-		const x = point[0] - eye[0], y = point[1] + ZERO - eye[1], z = point[2] - eye[2];
-		const depth = m[3] * x + m[7] * y + m[11] * z + m[15];
-		if (depth > .4) {
-			sign.x = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / depth + 1) / 2 * width;
-			sign.y = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / depth) / 2 * height;
-			if (sign.x > -margin && sign.y > -margin && sign.x < width + margin && sign.y < height + margin) {
-				const far = Math.hypot(x, y, z) * lens;
-				if (far >= nearest && far <= farthest) return true;
-			}
+		const { left, top, depth, seen, far } = camera.toScreen(point[0], point[1] + ZERO, point[2], width, height);
+		if (depth > .4 && seen > 0) {
+			sign.x = left;
+			sign.y = top;
+			sign.seen = seen;
+			if (left > -margin && top > -margin && left < width + margin && top < height + margin
+				&& far * lens >= nearest && far * lens <= farthest) return true;
 		}
 		sign.picture = sign.label = 0;
 		return false;

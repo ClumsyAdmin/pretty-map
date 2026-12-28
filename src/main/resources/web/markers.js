@@ -74,7 +74,7 @@ function forget(id) {
 /** Makes the lines and areas of a layer. Those on the ground have to wait until it is known how high that is there. */
 function make(layer) {
 	const shapes = [...layer.markers.values()].filter(({ point, shape }) => !point && !shape);
-	const cut = shapes.map(marker => [marker, cutShape(marker, middle(), view.about.radius)]), me = {};
+	const cut = shapes.map(marker => [marker, cutShape(marker, middle(), view.about.half ? Math.hypot(...view.about.half) : view.about.radius)]), me = {};
 	making.set(layer.id, me);
 	view.whenHeights(cut.flatMap(([, { blocks }]) => blocks), heights => {
 		if (making.get(layer.id) !== me) return;

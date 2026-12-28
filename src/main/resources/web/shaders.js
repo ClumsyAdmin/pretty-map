@@ -3,12 +3,52 @@ import { ALONG, SQUASH } from './waters.js';
 
 // The chip has to keep everything that a corner hands to the pixels (`out`), for millions of corners and several pictures
 // at once. That is most of its memory, so a corner hands over as little as possible, and packs it into one number.
+/** How the world is curved into a ball. */
+const CURVE = `
+// globe.js says what these are. All places are relative to the eye
+uniform float curve;     // 1 through the radius of the ball, or 0 while the world is flat
+uniform float isWhole;
+uniform float relief;    // how much of their height mountains keep
+uniform vec3 pole;
+uniform vec3 centre;
+uniform mat3 roll;
+`;
+
+/** Curves the world into a ball. */
+export const BEND = `${CURVE}
+vec3 bend(vec3 place) {
+	if (curve == 0.) return place;
+	vec3 from = place - pole, up;
+	vec2 angle = from.xz * curve;
+	if (isWhole == 1.) {
+		up = vec3(sin(angle.x) * cos(angle.y), cos(angle.x) * cos(angle.y), sin(angle.y));
+	} else {
+		// sin(far) / far and cos(far) without a root: the land reaches less than one radian from the pole, and this is exact there
+		float far = dot(angle, angle);
+		float share = 1. - far / 6. * (1. - far / 20. * (1. - far / 42. * (1. - far / 72.)));
+		up = vec3(angle * share, 1. - far / 2. * (1. - far / 12. * (1. - far / 30. * (1. - far / 56. * (1. - far / 90.))))).xzy;
+	}
+	return centre + roll * up * (1. / curve + from.y * relief);
+}
+`;
+
+/** The other way round: over which x and z of the flat map a place lies. */
+export const UNBEND = `${CURVE}
+vec2 unbend(vec3 place) {
+	if (curve == 0.) return place.xz;
+	vec3 up = normalize(place - centre) * roll;
+	if (isWhole == 1.) return pole.xz + vec2(atan(up.x, up.y), asin(clamp(up.z, -1., 1.))) / curve;
+	float far = length(up.xz);
+	return pole.xz + (far > 0. ? up.xz / far * atan(far, up.y) / curve : vec2(0));
+}
+`;
+
 const START = `#version 300 es
 precision highp float;
 precision highp int;
 uniform mat4 matrix;
 uniform vec3 at;   // the corner of the piece, relative to the eye
-`;
+${BEND}`;
 
 // The faces of a piece lie in a texture, and four corners in a row belong to one face. That draws almost twice as fast
 // as one small instance for each face
@@ -113,7 +153,7 @@ void main() {
 	vec2 k = corner * size;
 
 	vec3 block = vec3(face.x & 63u, face.x >> 12 & 511u, face.x >> 6 & 63u);
-	gl_Position = matrix * vec4(a.xyz + b.xyz * k.x + c.xyz * k.y + block + at, 1);
+	gl_Position = matrix * vec4(bend(a.xyz + b.xyz * k.x + c.xyz * k.y + block + at), 1);
 	gl_Position.z -= e.z * gl_Position.w * 3e-6;   // an overlay lies just before its block
 
 	vec2 start = vec2(a.w, b.w), along = vec2(c.w, d.x), up = d.yz;
@@ -177,16 +217,17 @@ vec3 tintOf(int painted) {
 `);
 
 /** For pieces in which biomes run into each other. */
-export const MIXED_BLOCKS = blocks(`
+export const MIXED_BLOCKS = blocks(`${UNBEND}
 uniform sampler2DArray biomes;   // colours of grass, leaves and water
-uniform mat3x2 across;   // turns a direction into a way on them
+uniform mat3 across;   // turns a direction in the picture into one in the world
+uniform float texel;   // how much of them a block is wide
 uniform vec2 eyeOver;   // where on them the eye is
 
 vec3 tintOf(int painted) {
 	if (painted < 1 || painted > 3) return tints[painted];
 	// Few pixels need the place, so the corners need not hand it over
-	vec2 place = across * vec3(gl_FragCoord.xy * lookAt.xy + lookAt.zw, 1) / gl_FragCoord.w + eyeOver;
-	return textureLod(biomes, vec3(place, painted - 1), 0.).rgb;
+	vec3 place = across * vec3(gl_FragCoord.xy * lookAt.xy + lookAt.zw, 1) / gl_FragCoord.w;
+	return textureLod(biomes, vec3(unbend(place) * texel + eyeOver, painted - 1), 0.).rgb;
 }
 `);
 
@@ -214,7 +255,7 @@ void main() {
 
 	uvec3 from = uvec3(face.x & 63u, face.x >> 12 & 511u, face.x >> 6 & 63u);
 	inPiece = vec2(from.xz) + corner.xz - inward;
-	gl_Position = matrix * vec4((vec3(from) + corner) * cell + at, 1);
+	gl_Position = matrix * vec4(bend((vec3(from) + corner) * cell + at), 1);
 	open = float(face.x >> uint(24 + 2 * (gl_VertexID & 3)) & 3u) / 3.;
 	kind = face.y & 32767u | uint(side) << 15 | (face.y >> 26 & 7u) << 18 | (face.y >> 15 & 1u) << 21;
 }`,
@@ -266,7 +307,7 @@ void main() {
 
 	inPiece = top.xz / cell + corner.xz / cell;
 	float goneHere = goneAt(vec2(face.x & 63u, face.x >> 6 & 63u));
-	gl_Position = goneHere == 1. ? vec4(0, 0, 2, 1) : matrix * vec4(top + corner + at, 1);
+	gl_Position = goneHere == 1. ? vec4(0, 0, 2, 1) : matrix * vec4(bend(top + corner + at), 1);
 	kind = face.y & 65535u | uint(side) << 16 | (face.y >> 25 & 7u) << 19 | uint(goneHere * 127. + .5) << 22;
 }`,
 	fragment: FRAGMENT_START + FADE + LIGHT + WATERY + `
@@ -298,25 +339,81 @@ void main() {
 }`,
 };
 
-/** The open sea around the map. */
+/** The open sea around the map, or, behind everything else, inside it. */
 export const SEA = {
 	vertex: START + `
+uniform bool isBehind;
 out vec3 place;
 
 void main() {
 	vec2 s = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1.;
 	place = vec3(s.x * 60000., at.y, -s.y * 60000.);
 	gl_Position = matrix * vec4(place, 1);
+	if (isBehind) gl_Position.z = gl_Position.w * .999999;
 }`,
 	fragment: FRAGMENT_START + LIGHT + `
 uniform vec2 middle;
 uniform vec3 water;
 uniform float land;
+uniform vec2 half_;   // of a map with corners
+uniform bool isBehind;
 in vec3 place;
 
 void main() {
-	if (distance(place.xz, middle) < land) discard;
+	vec2 away = abs(place.xz - middle);
+	bool isInside = half_.x > 0. ? all(lessThan(away, half_ - 20.)) : length(away) < land;
+	if (isInside != isBehind) discard;
 	// All the way, or its far end would be a line across the sky
 	result = vec4(fog(water * lightOf(3, 1., 1.), 1.), 1);
+}`,
+};
+
+/** The sea of the ball and the sky around it, for each pixel on its own, so that its edge is smooth. Later its shade. */
+export const BALL = {
+	vertex: `#version 300 es
+void main() {
+	gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2. - 1., 0, 1);
+}`,
+	fragment: FRAGMENT_START + LIGHT + `
+uniform mat4 matrix;
+uniform mat3 turn;    // from the picture into the world
+uniform vec3 centre;
+uniform float curve;
+uniform vec3 space;
+uniform vec3 water;
+uniform float below;   // the sea lies so much farther away than it looks, as large flat faces dip into the ball
+uniform float shade;  // 0 for sea and sky, and otherwise how dark the edge of the ball gets
+uniform mat3 roll;
+uniform vec3 patches; // how solid those at the poles are, and between which angles from the equator they begin
+uniform vec3 north;
+uniform vec3 south;
+
+const vec3 AIR = vec3(.42, .66, .88), NIGHT = vec3(.02, .05, .12);
+
+void main() {
+	vec3 ray = normalize(turn * vec3(gl_FragCoord.xy * lookAt.xy + lookAt.zw, -1));
+	float radius = 1. / curve, along = dot(ray, centre), past = length(centre - ray * along);
+	float edge = radius - past, covered = along > 0. ? clamp(edge / (along * lookAt.x) + .5, 0., 1.) : 0.;
+	vec3 place = ray * (along - sqrt(max(0., edge * (radius + past))));
+	if (shade > 0.) {
+		gl_FragDepth = 1.;
+		vec3 up = normalize(place - centre);
+		float away = 1. - clamp(dot(up, -ray), 0., 1.), dark = along > 0. ? shade * away * away : 0.;
+		vec3 night = mix(NIGHT, AIR, pow(away, 8.) * .5);
+		result = vec4(night, dark);
+		if (patches.x > 0.) {
+			// Below the shade lies the patch
+			float toSouth = dot(up, roll[2]), hides = patches.x * covered * smoothstep(patches.y, patches.z, asin(min(1., abs(toSouth))));
+			float both = 1. - (1. - hides) * (1. - dark);
+			result = vec4(((toSouth < 0. ? north : south) * daylight * hides * (1. - dark) + night * dark) / max(both, .001), both);
+		}
+		return;
+	}
+	vec3 sky = mix(space, AIR, .42 * exp(min(edge, 0.) * curve * 40.) * step(0., along));
+	// The same haze as in fog(), or one would see where the sea of the map ends
+	vec3 sea = mix(water * lightOf(3, 1., 1.) * daylight, skyColour, clamp((length(place) - fogFrom) / fogFrom, 0., 1.));
+	result = vec4(mix(sky, sea, covered), 1);
+	vec4 at = matrix * vec4(place + ray * below, 1);
+	gl_FragDepth = covered > 0. ? clamp(at.z / at.w * .5 + .5, 0., 1.) : 1.;
 }`,
 };
