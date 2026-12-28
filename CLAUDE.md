@@ -103,6 +103,9 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
 - `globe.js` curves the world into a ball, and `BEND` in `shaders.js` does the same for corners: change both together. The world stays
   flat for everything else. Whoever puts a place on the screen asks `camera.toScreen`, which also says whether the ball hides it,
   and never works with `matrix` alone. `UNBEND` goes back to the flat map, for biomes. Players are all pins while the world is curved.
+- While all of the ball is in the window it only spins around its poles: `freedomAt` in `globe.js` says how far it may tip, lean and turn.
+- `Camera.lift` keeps the middle of the ball in the middle of the window when the camera leans. It is in the matrix, so whoever turns a
+  pixel into a direction without the matrix has to add it, as `groundAt` and `lookAt` do.
 - `poles.js` finds the colours of the patches that cover the poles of a planet. The last pass of the ball in `shaders.js` paints them, together with its shade.
 - `homeOf` in `index.html` says where a world opens, as the settings want it. `Camera.keepInside` keeps everybody over the world, and
   whoever moves the camera towards a place asks `camera.within` first, or it never gets there.

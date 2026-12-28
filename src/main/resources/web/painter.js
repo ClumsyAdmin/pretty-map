@@ -137,7 +137,7 @@ export class Painter {
 		gl.uniform3fv(at.skyColour, this.#look.sky);
 		gl.uniform3fv(at.daylight, this.#look.light);
 		const { width, height } = gl.canvas, lens = 1 / camera.zoom;
-		gl.uniform4f(at.lookAt, 2 / height * lens, 2 / height * lens, -width / height * lens, -lens);
+		gl.uniform4f(at.lookAt, 2 / height * lens, 2 / height * lens, -width / height * lens, -(1 + camera.lift) * lens);
 		if (at.faces) gl.uniform1i(at.faces, FACES_UNIT);
 		if (at.waters) gl.uniformMatrix4fv(at.waters, false, this.#waters.matrix);
 		setBall(gl, at, camera.ball);

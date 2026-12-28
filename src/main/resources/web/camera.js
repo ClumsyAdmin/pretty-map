@@ -1,5 +1,5 @@
 // Looks at a place on the ground from a distance, and works out what that means for the picture.
-import { Ball, isBall, leanAt, radiusOf, wayAround } from './globe.js';
+import { Ball, freedomAt, isBall, leanAt, radiusOf, roundness, wayAround } from './globe.js';
 import { BOTTOM, GROUND, ROOFS } from './heights.js';
 import { TALLEST, widthOf } from './levels.js';
 import { touch } from './redraw.js';
@@ -21,6 +21,8 @@ const LENS = .42;
 const FLAT_BELOW = 40;
 /** The camera never tips lower than this on its own to look over a roof. */
 const LEAST_PITCH = 20;
+/** A ball larger than the window may slide down, or the place it looks at would go out at the top. In halves of the window. */
+const MOST_LIFT = .6;
 
 const radians = degrees => degrees * Math.PI / 180;
 
@@ -57,9 +59,10 @@ export class Camera {
 		return Math.min(FARTHEST, most * SPARE / Math.tan(LENS));
 	}
 
-	/** The nearest place of the open world. */
-	within(x, z) {
-		const { middle, radius, half, globe } = this.#city.about, [dx, dz] = [x - middle[0], z - middle[1]];
+	/** The nearest place of the open world to which the camera may go from its distance. */
+	within(x, wantedZ) {
+		const { middle, radius, half, globe } = this.#city.about, most = (half?.[1] ?? radius) * freedomAt(this, this.#city.about);
+		const z = Math.min(middle[1] + most, Math.max(middle[1] - most, wantedZ)), [dx, dz] = [x - middle[0], z - middle[1]];
 		if (half) {
 			const [wide, long] = half, inside = (value, most) => Math.min(most, Math.max(-most, value));
 			return [globe === 'whole' ? this.nearest(x, middle[0]) : middle[0] + inside(dx, wide),
@@ -69,10 +72,22 @@ export class Camera {
 		return share < 1 ? [middle[0] + dx * share, middle[1] + dz * share] : [x, z];
 	}
 
+	/** The nearest turn that the camera may have at its distance. All of a ball has north on top. */
+	turnWithin(r) {
+		const free = freedomAt(this, this.#city.about), most = 180 * free, turn = ((r + 180) % 360 + 360) % 360 - 180;
+		return free === 1 ? r : Math.min(most, Math.max(-most, turn));
+	}
+
+	/** Whether it is so far from a ball that it may not go everywhere. */
+	get isHeld() {
+		return freedomAt(this, this.#city.about) < 1;
+	}
+
 	/** Nobody gets lost in the sea around the world, and nobody tilts a map that is only flat. */
 	keepInside() {
 		[this.x, this.z] = this.within(this.x, this.z);
 		this.d = Math.min(this.farthest, Math.max(NEAREST, this.d));
+		this.r = this.turnWithin(this.r);
 		if (this.isOnlyFlat) this.p = this.r = 0;
 	}
 
@@ -80,7 +95,9 @@ export class Camera {
 	stand(dt) {
 		const [backX, backZ] = this.#behind(this.shownPitch ?? this.p);
 		this.#city.heights.keepAround([[this.x, this.z], [this.#onMap(backX), backZ]]);
-		const ground = Math.max(this.#floor(), this.lookUp ?? BOTTOM) + 2;
+		// All of a ball does not come closer and go away again with each hill that spins by
+		const { sea } = this.#city.about, free = freedomAt(this, this.#city.about);
+		const ground = sea + (Math.max(this.#floor(), this.lookUp ?? BOTTOM) - sea) * free + 2;
 		const isFirst = this.shownPitch === undefined;
 		if (Math.abs(ground - this.y) > .05) {
 			this.y += (ground - this.y) * (isFirst ? 1 : 1 - Math.exp(-dt / 250));
@@ -131,7 +148,7 @@ export class Camera {
 	aim(width, height) {
 		const degrees = (this.shownPitch ?? this.p) * leanAt(this, this.#city.about), pitch = radians(degrees), turn = radians(this.r);
 		// Seen from straight above, the camera goes far away and zooms in, so that towers do not lean
-		const angled = Math.min(1, degrees / FLAT_BELOW), away = Math.max(this.d * (12 - 9 * (this.ball?.amount ?? 0)), 900);
+		const angled = Math.min(1, degrees / FLAT_BELOW), away = Math.max(this.d * (12 - 9 * roundness(this, this.#city.about)), 900);
 		this.reach = away + (this.d - away) * angled * angled * (3 - 2 * angled);
 		this.zoom = this.reach / this.d / Math.tan(LENS);
 		/** How many degrees it leans in the picture, and how many blocks lie in a pixel in the middle of the picture. */
@@ -157,9 +174,18 @@ export class Camera {
 			0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
 		const turned = [right[0], up[0], back[0], 0, right[1], up[1], back[1], 0, right[2], up[2], back[2], 0, 0, 0, 0, 1];
 		this.matrix = multiply(lens, turned);
+		/** How far the picture is moved up, in halves of the window. */
+		this.lift = this.ball ? this.#liftOf(this.ball) : 0;
+		for (let i = 0; i < 16; i += 4) this.matrix[i + 1] += this.lift * this.matrix[i + 3];
 		this.edges = this.#edges(1);
 		/** The same with some room around, for loading what may come into the picture next. */
 		this.wideEdges = this.#edges(.6);
+	}
+
+	/** Keeps the middle of the ball in the middle of the window, or it would slide down when the camera leans. */
+	#liftOf({ centre: [x, y, z], amount }) {
+		const along = row => this.matrix[row] * x + this.matrix[row + 4] * y + this.matrix[row + 8] * z;
+		return Math.min(MOST_LIFT, -amount * along(1) / along(3));
 	}
 
 	/** The four sides of the picture as planes: a point is inside when its product with all of them is above 0. */
@@ -230,7 +256,7 @@ export class Camera {
 
 	/** The place on the ground under a point of the picture. Null in the sky. */
 	groundAt(px, py, width, height) {
-		const a = (px / width * 2 - 1) * width / height / this.zoom, b = (1 - py / height * 2) / this.zoom;
+		const a = (px / width * 2 - 1) * width / height / this.zoom, b = (1 - py / height * 2 - this.lift) / this.zoom;
 		const ray = [0, 1, 2].map(i => this.right[i] * a + this.up[i] * b - this.back[i]);
 		if (this.ball) {
 			const at = this.ball.meet(ray, this.y - BOTTOM - this.#city.about.sea - 61);

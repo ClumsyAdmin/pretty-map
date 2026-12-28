@@ -17,6 +17,12 @@ const chosen = (() => {
 
 export const isShown = ({ id, shown }) => chosen[id] ?? shown;
 
+/** Switches one on or off, for good. */
+export function toggle(layer) {
+	chosen[layer.id] = !isShown(layer);
+	forGood.set(KEY, JSON.stringify(chosen));
+}
+
 /** Lists the layers of a part of the page, in their order. `onSwitch` is called after a click on any of them. */
 export function listLayers(group, layers, onSwitch) {
 	groups.set(group, [...layers].map(layer => ({ layer, onSwitch })));
@@ -31,8 +37,7 @@ export function listLayers(group, layers, onSwitch) {
 		if (button.textContent !== layer.name) button.textContent = layer.name;
 		button.setAttribute('aria-pressed', isShown(layer));
 		button.onclick = () => {
-			chosen[layer.id] = !isShown(layer);
-			forGood.set(KEY, JSON.stringify(chosen));
+			toggle(layer);
 			button.setAttribute('aria-pressed', isShown(layer));
 			onSwitch();
 		};

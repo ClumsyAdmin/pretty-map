@@ -31,19 +31,33 @@ export function radiusOf({ globe, radius, half }) {
 /** After so many blocks to the west or east one is back at the same place. 0 where the world has an end. */
 export const wayAround = about => about.globe === 'whole' ? 2 * Math.PI * radiusOf(about) : 0;
 
-/** Seen from farther away than this share of the farthest distance the camera leans less and less, or the ball would leave the window. */
-const LEANS_UNTIL = .4, LEAST_LEAN = .3;
+/** The rounder the ball, the less the camera leans, down to this share: the place it looks at has to stay in the window. */
+const LEAST_LEAN = .3;
 
 /** How much of its lean the camera keeps at its distance. */
-export const leanAt = ({ d, farthest }, about) => isBall(about) ? 1 - (1 - LEAST_LEAN) * smooth(LEANS_UNTIL, 1, d / farthest) : 1;
+export const leanAt = (camera, about) => (1 - (1 - LEAST_LEAN) * roundness(camera, about)) * freedomAt(camera, about);
+
+/** From this share of the farthest distance on, all of the ball is in the window and only spins. At the other it moves freely. */
+const SPINS_FROM = .9, FREE_UNTIL = .55;
+
+/** How far the ball may be moved in other ways than around its poles, from 0 to 1. A flat world always may. */
+export const freedomAt = ({ d, farthest }, about) => isBall(about) ? 1 - smooth(FREE_UNTIL, SPINS_FROM, d / farthest) : 1;
+
+/** How round the world is from the distance of the camera, from 0 to 1. */
+export function roundness(camera, about) {
+	if (!mayCurve || !isBall(about)) return 0;
+	const isWhole = about.globe === 'whole', share = camera.d / (isWhole ? radiusOf(about) : camera.farthest);
+	const [flat, round] = isWhole ? [PLANET_FLAT_UNTIL, PLANET_ROUND_FROM] : [FLAT_UNTIL, ROUND_FROM];
+	return smooth(0, 1, Math.log(share / flat) / Math.log(round / flat));
+}
 
 const smooth = (from, to, value) => {
 	const share = Math.min(1, Math.max(0, (value - from) / (to - from)));
 	return share * share * (3 - 2 * share);
 };
 
-/** People who want no ball switch it off in the list of layers. */
-export const GLOBE = { id: 'page:globe', name: 'Globe', shown: true, order: Infinity };
+/** People who want no ball switch it off with the button beside 2D and 3D. It is remembered as layers are, but not in their list. */
+export const GLOBE = { id: 'page:globe', shown: true };
 /** Whether a world becomes a ball from afar. */
 export const isBall = about => Boolean(about.globe) && isShown(GLOBE);
 
@@ -72,10 +86,7 @@ export class Ball {
 	}
 
 	static of(camera, about, base, eye) {
-		if (!mayCurve || !isBall(about)) return null;
-		const isWhole = about.globe === 'whole', share = camera.d / (isWhole ? radiusOf(about) : camera.farthest);
-		const [flat, round] = isWhole ? [PLANET_FLAT_UNTIL, PLANET_ROUND_FROM] : [FLAT_UNTIL, ROUND_FROM];
-		const amount = smooth(0, 1, Math.log(share / flat) / Math.log(round / flat));
+		const amount = roundness(camera, about);
 		return amount / radiusOf(about) > LEAST ? new Ball(amount, about, base, [camera.x, camera.z], eye) : null;
 	}
 

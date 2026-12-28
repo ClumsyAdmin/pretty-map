@@ -73,6 +73,8 @@ export class Controls {
 	#onPan;
 	#onRest;
 	#two = null;
+	/** The place that a zoom keeps under a point of the window, and how the camera was then: { place, at, x, z, p, r }. */
+	#kept = null;
 	/** Zooms towards the middle of the picture instead of the pointer. */
 	keepsMiddle = false;
 	/** Fingers on the map, or the mouse while its button is down: where each was last. */
@@ -162,7 +164,7 @@ export class Controls {
 	}
 
 	#approach(dt) {
-		const camera = this.#camera, goal = this.#goal, turn = (goal.r - camera.r + 540) % 360 - 180;
+		const camera = this.#camera, goal = { p: this.#goal.p, r: camera.turnWithin(this.#goal.r) }, turn = (goal.r - camera.r + 540) % 360 - 180;
 		const lean = this.#leaning.move(goal.p - camera.p, dt, .05), rest = this.#turning.move(turn, dt, .05);
 		camera.p = between(goal.p - lean, 0, STEEPEST);
 		camera.r += turn - rest;
@@ -234,15 +236,40 @@ export class Controls {
 
 	/** Changes the distance, while the place under a point of the window stays under it. */
 	#goAway(distance, at) {
-		const camera = this.#camera, before = at && !this.keepsMiddle && this.ground(...at);
+		const camera = this.#camera, isFromAfar = camera.isHeld || this.#keptNow(), before = at && !this.keepsMiddle && this.#placeAt(at);
 		const isNear = before && Math.hypot(before[0] - camera.x, before[1] - camera.z) < camera.d * HORIZON;
 		camera.d = distance;
 		const after = isNear && this.ground(...at);
 		if (after) {
 			camera.x += before[0] - after[0];
 			camera.z += before[1] - after[1];
+			[camera.x, camera.z] = camera.within(camera.x, camera.z);
+			this.#kept = isFromAfar ? this.#keep(before, at) : null;
 		}
 		touch();
+	}
+
+	/**
+	 * What a zoom keeps under a point of the window. All of a ball only spins, so a place in the north slips away from there at first.
+	 * It is remembered until something else moves the camera, and comes back as soon as the ball may tip. It stays until the zoom ends
+	 * near the ground, as the camera goes up and down with the hills on its way.
+	 */
+	#placeAt(at) {
+		const kept = this.#keptNow();
+		return kept && Math.hypot(kept.at[0] - at[0], kept.at[1] - at[1]) < 1 ? kept.place : this.ground(...at);
+	}
+
+	#keptNow() {
+		const camera = this.#camera, kept = this.#kept;
+		// At the edge of the world its place is rounded
+		if (!kept || Math.hypot(kept.x - camera.x, kept.z - camera.z) > .01) return null;
+		// All of a ball does not turn, however much fingers try to
+		return camera.isHeld || kept.p === camera.p && kept.r === camera.r ? kept : null;
+	}
+
+	#keep(place, at) {
+		const { x, z, p, r } = this.#camera;
+		return { place, at, x, z, p, r };
 	}
 
 	#slide(dx, dy) {
@@ -271,6 +298,7 @@ export class Controls {
 		this.#speed = [0, 0];
 		this.#pull = [0, 0, 0];
 		this.#dragged = 0;
+		this.#kept = null;
 		this.#lastMove = event.timeStamp;
 		this.#countFingers();
 	}
@@ -305,7 +333,10 @@ export class Controls {
 		if (!done) return;
 		if (done.tilt !== undefined) return this.#camera.isOnlyFlat ? this.#slide(0, done.tilt) : this.#swing(0, done.tilt);
 		const { from, to, zoom, turn } = done;
+		const kept = this.#keptNow();
 		if (!this.keepsMiddle) this.#slide(to[0] - from[0], to[1] - from[1]);
+		// The place goes along with the fingers
+		if (kept) this.#kept = this.#keep(kept.place, to);
 		this.zoom(zoom, ...to);
 		if (turn) this.#swing(-turn / DEGREES_PER_PIXEL, 0);
 	}

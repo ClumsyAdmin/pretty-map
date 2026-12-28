@@ -22,7 +22,7 @@ A file from before there was a list still works, and its map stays as it is. Whe
 
 ## As a globe
 
-A world can curve into a ball when somebody zooms far out, with everything on it: names, lines, areas and players. Up close it is as flat as ever. It is off until you set `globe` for a world in `settings.yml`:
+A world can curve into a ball when somebody zooms far out, with everything on it: names, lines, areas and players. While all of the ball is in view it only spins, with north on top. Closer up one can move, tilt and turn it freely, and up close it is as flat as ever. It is off until you set `globe` for a world in `settings.yml`:
 
 - `part` puts the land on one side of the ball, with sea all around. This suits any world.
 - `whole` wraps the map right around the ball, west to east and pole to pole. This is for maps of the whole Earth or another planet. Give those `radius` and `radius-z`, which make the map a rectangle, best twice as wide as long.
@@ -40,7 +40,7 @@ worlds:
 
 With `whole`, everything runs together in one point at the top and bottom of the ball. A round patch in the colour of the land or sea around it covers that, and hides what is built there until one zooms in.
 
-Visitors who prefer a flat map can switch the globe off under Layers.
+Visitors who prefer a flat map can switch the globe off with the button beside 2D and 3D. Their browser remembers it.
 
 ## Only from above
 
