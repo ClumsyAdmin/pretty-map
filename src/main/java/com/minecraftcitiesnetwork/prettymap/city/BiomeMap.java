@@ -21,7 +21,6 @@ final class BiomeMap {
     /** What a piece holds: its own, and one more on each side. */
     static final int PIECE = Piece.CELLS / CELL + 2;
 
-    /** Equal ones are the same object. */
     private final BiomeColours[] colours = new BiomeColours[WIDE * WIDE];
     private final BiomeColours usual;
     private Bounds changed = new Bounds();
@@ -33,7 +32,7 @@ final class BiomeMap {
     }
 
     void put(int x, int z, @NotNull BiomeColours colours) {
-        if (this.colours[z * WIDE + x] != colours) {
+        if (!this.colours[z * WIDE + x].equals(colours)) {
             this.colours[z * WIDE + x] = colours;
             this.changed.add(x, z);
         }
@@ -55,7 +54,7 @@ final class BiomeMap {
         BiomeColours own = this.colours[z * WIDE + x];
         for (int nextZ = Math.max(0, z - 1); nextZ <= Math.min(WIDE - 1, z + 1); nextZ++) {
             for (int nextX = Math.max(0, x - 1); nextX <= Math.min(WIDE - 1, x + 1); nextX++) {
-                if (this.colours[nextZ * WIDE + nextX] != own) {
+                if (!this.colours[nextZ * WIDE + nextX].equals(own)) {
                     return null;
                 }
             }
@@ -113,7 +112,7 @@ final class BiomeMap {
                 met.add(colours);
             }
         }
-        return met.size() == 1 && met.getFirst() == this.usual ? new byte[0] : write(met, places);
+        return met.size() == 1 && met.getFirst().equals(this.usual) ? new byte[0] : write(met, places);
     }
 
     private static byte @NotNull [] write(@NotNull List<BiomeColours> met, int @NotNull [] places) {
