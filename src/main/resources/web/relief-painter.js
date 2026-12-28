@@ -33,6 +33,7 @@ uniform vec3 eye;        // x and z from the middle of the world, y from its bot
 uniform vec2 ends;       // the nearest and the farthest the picture reaches
 uniform vec3 middle;     // how far away the middle of the picture is, its depth, and its height
 uniform vec3 top;        // of the ball, where the camera looks: x and z from the eye, y from the bottom of the world
+uniform float below;     // so much farther away than it looks lies the open sea of the ball, as in painter.js
 uniform float dip;       // so many blocks too low is the sea of the ball, as its faces are flat
 uniform float fogFrom;
 uniform float pixel;     // how wide a pixel of the page is, one block away
@@ -52,10 +53,24 @@ float distanceOf(float depth) {
 }
 
 /**
+ * Whether it is the sea that painter.js draws where there are no pieces. Its depth does not say how high it is: on the flat
+ * map it lies behind everything, and on the ball it belongs to the middle of the pixel, which near the edge is far off.
+ */
+bool isOpenSea(float depth, vec2 place) {
+	if (curve == 0.) return depth > .999999;
+	vec2 lens = (floor(place) + .5) * lookAt.xy + lookAt.zw;
+	vec3 ray = right * lens.x + up * lens.y - back, way = normalize(ray);
+	float along = dot(way, centre), past = length(centre - way * along), radius = 1. / curve;
+	float far = along - sqrt(max(0., (radius - past) * (radius + past))) + below;
+	return abs(distanceOf(depth) * length(ray) - far) < 1.;
+}
+
+/**
  * From far above, the eye and the ground are both a hundred thousand blocks away, and their difference would be rough.
  * So this counts from the middle of the picture, which lies as deep as most of the rest.
  */
 float heightOf(float depth, vec2 place) {
+	if (isOpenSea(depth, place)) return sea;
 	float far = distanceOf(depth), beyond = far * middle.x * (depth - middle.y) * (ends.y - ends.x) / (ends.x * ends.y);
 	vec2 lens = place * lookAt.xy + lookAt.zw;
 	float height = middle.z - back.y * beyond + up.y * lens.y * far;
@@ -98,9 +113,12 @@ void main() {
 	if (depth == 1.) discard;   // the sky
 	vec2 place = floor(gl_FragCoord.xy) + spot, lens = place * lookAt.xy + lookAt.zw;
 	vec3 ray = right * lens.x + up * lens.y - back;
-	float far = distanceOf(depth), height = heightOf(depth, place), blocks = length(ray) * far;
+	bool isOpen = isOpenSea(depth, place);
+	if (isOpen && !hasSea) discard;
+	float far = isOpen && curve == 0. ? (sea - eye.y) / min(ray.y, -.0001) : distanceOf(depth);
+	float height = heightOf(depth, place), blocks = length(ray) * far;
 	vec2 onMap = eye.xz + unbend(ray * far);
-	bool isInside = half_.x > 0. ? all(lessThan(abs(onMap), half_)) : length(onMap) < land;
+	bool isInside = isOpen && curve == 0. || half_.x > 0. ? all(lessThan(abs(onMap), half_)) : length(onMap) < land;
 	if (hasSea && !isInside && height < sea + (curve > 0. ? 1. : -1.5)) discard;   // the sea around the world
 	result = vec4(0);
 
@@ -168,6 +186,7 @@ class ReliefPainter {
 		gl.uniform3f(at.middle, reach, (far - near * far / reach) / (far - near), eye[1] - back[1] * reach);
 		setBall(gl, at, ball);
 		gl.uniform3f(at.top, camera.x - eye[0], about.sea - BOTTOM - 3, camera.z - eye[2]);
+		gl.uniform1f(at.below, ball ? seaBelow(camera) : 0);
 		gl.uniform1f(at.dip, ball ? seaBelow(camera) * 2 / ball.relief : 0);
 		gl.uniform1f(at.fogFrom, camera.fogFrom);
 		gl.uniform1f(at.pixel, pixel * density);

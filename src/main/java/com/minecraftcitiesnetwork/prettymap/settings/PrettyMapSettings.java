@@ -74,7 +74,7 @@ public record PrettyMapSettings(
     public @NotNull PrettyMapSettings with(@NotNull Choices choices) {
         return new PrettyMapSettings(this.acceptMojangDownload || choices.isDownloadAccepted(), this.worlds, this.title,
                 this.address, this.port, this.link.isEmpty() ? choices.link() : this.link, this.certificate, this.certificateKey,
-                this.onlyFlat, this.iconNames, this.iconNamesSide, this.copyCoordinatesAs, this.corePercent, this.resourcePacks, this.aliases);
+                this.webApi, this.onlyFlat, this.iconNames, this.iconNamesSide, this.copyCoordinatesAs, this.corePercent, this.resourcePacks, this.aliases);
     }
 
     /** What people type after the slash, which some will write as well. A command cannot have spaces. */
