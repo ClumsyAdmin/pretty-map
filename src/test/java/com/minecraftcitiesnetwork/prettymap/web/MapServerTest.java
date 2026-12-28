@@ -2,6 +2,8 @@ package com.minecraftcitiesnetwork.prettymap.web;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.minecraftcitiesnetwork.prettymap.city.WorldKind;
+import com.minecraftcitiesnetwork.prettymap.preview.LinkPreviews;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -38,6 +40,7 @@ class MapServerTest {
     private final HttpClient client = HttpClient.newHttpClient();
     private MapServer server;
     private String title = "Map";
+    private String link = "";
     private byte @Nullable [] appIcon;
 
     @BeforeEach
@@ -52,7 +55,8 @@ class MapServerTest {
         this.server = new MapServer(this::read, () -> this.title, () -> "{}", () -> new MapServer.Known("{\"about\":\"</script>\"}",
                         Map.of("data/list.gz", new byte[] {1, 2, 3})),
                 world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, new SomeExtras(),
-                Logger.getLogger("test"));
+                new LinkPreviews(id -> new LinkPreviews.World("overworld", "Overworld", WorldKind.LAND, new int[] {0, 0, 900},
+                        (level, x, z) -> null), () -> true), () -> this.link, Logger.getLogger("test"));
         this.server.moveTo(new WebAddress("127.0.0.1", 0, null));
     }
 
@@ -330,5 +334,28 @@ class MapServerTest {
             Assertions.assertEquals("event: change", lines.readLine());
             Assertions.assertEquals("data: {\"a\":1}", lines.readLine());
         }
+    }
+
+    @Test
+    void chatsHearOfThePlaceInTheAddress() throws IOException, InterruptedException {
+        String own = "http://127.0.0.1:" + this.server.port() + "/preview?at=";
+        Assertions.assertTrue(get("/?at=5,-6,700,48,30").body().contains("og:image\" content=\"" + own + "5,-6,700,48,30\""));
+        Assertions.assertTrue(get("/?sharp=1&at=5%2C-6%2C700").body().contains("X 5  Z -6"));
+        Assertions.assertTrue(get("/").body().contains("og:image\" content=\"" + own + "\""));
+        this.link = "https://map.example.com/city?at=1,2,3";
+        Assertions.assertTrue(get("/?at=5,6,700").body().contains("content=\"https://map.example.com/city/preview?at=5,6,700\""));
+        for (String bad : new String[] {"/?at=%22%3E%3Cscript%3E", "/?at=1,2"}) {
+            Assertions.assertEquals(200, get(bad).statusCode());
+            Assertions.assertFalse(get(bad).body().contains("og:image"), bad);
+        }
+    }
+
+    @Test
+    void aPreviewIsAPicture() throws IOException, InterruptedException {
+        HttpResponse<String> answer = get("/preview?at=5,6,150");
+        Assertions.assertEquals(200, answer.statusCode());
+        Assertions.assertEquals("image/png", answer.headers().firstValue("Content-Type").orElse(""));
+        Assertions.assertEquals("image/jpeg", get("/preview?at=5,6,3000").headers().firstValue("Content-Type").orElse(""));
+        Assertions.assertEquals(404, get("/preview?at=../../secret").statusCode());
     }
 }

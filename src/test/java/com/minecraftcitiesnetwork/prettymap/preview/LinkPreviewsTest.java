@@ -1,0 +1,157 @@
+package com.minecraftcitiesnetwork.prettymap.preview;
+
+import com.minecraftcitiesnetwork.prettymap.city.Picture;
+import com.minecraftcitiesnetwork.prettymap.city.WorldKind;
+import com.minecraftcitiesnetwork.prettymap.store.MapFile;
+import com.minecraftcitiesnetwork.prettymap.store.Pack;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import javax.imageio.ImageIO;
+import org.jetbrains.annotations.NotNull;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+class LinkPreviewsTest {
+
+    private static final int COLUMNS = 66 * 66;
+    private static final int RED = 1 + (31 << 10);
+    private static final int GREEN = 1 + (31 << 5);
+
+    private long now;
+    private boolean isOn = true;
+    private int files;
+    private final List<Runnable> later = new ArrayList<>();
+    private final LinkPreviews previews = new LinkPreviews(this::world, () -> this.isOn, () -> this.now, this.later::add);
+
+    private LinkPreviews.World world(@NotNull String id) {
+        return id.isEmpty() || id.equals("the_end") ? new LinkPreviews.World(id.isEmpty() ? "overworld" : id, "A <World>",
+                WorldKind.LAND, new int[] {10, 20, 1500}, this::file) : null;
+    }
+
+    /** Red to the west of 0, and green to the east. */
+    private @NotNull MapFile file(int level, int x, int z) throws IOException {
+        this.files++;
+        char[] colours = new char[Picture.SIZE];
+        Arrays.fill(colours, (char) (x < 0 ? RED : GREEN));
+        byte[] picture = new Picture().write(colours).array();
+        ByteArrayOutputStream pieces = new ByteArrayOutputStream();
+        ByteBuffer lengths = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < 4; i++) {
+            byte[] cells = level == 1 ? i % 2 == 0 ? plain() : dense() : new byte[0];
+            lengths.putInt(cells.length + picture.length);
+            pieces.write(cells);
+            pieces.write(picture);
+        }
+        ByteArrayOutputStream file = new ByteArrayOutputStream();
+        file.write(lengths.array());
+        file.write(pieces.toByteArray());
+        return new MapFile(Pack.zip(file.toByteArray()), false);
+    }
+
+    /** One run in each column, in the plain way. */
+    private static byte @NotNull [] plain() {
+        ByteBuffer out = ByteBuffer.allocate(6 + 2 + 2 * COLUMNS + 2 * COLUMNS).order(ByteOrder.LITTLE_ENDIAN);
+        out.putShort((short) 0).putShort((short) 4).putShort((short) 1).putShort((short) 7);
+        for (int i = 0; i < COLUMNS; i++) {
+            out.put((byte) 1);
+        }
+        return out.array();
+    }
+
+    /** The same in the dense way, and one column whose mark leaves its floor out. */
+    private static byte @NotNull [] dense() {
+        ByteBuffer out = ByteBuffer.allocate(8 + 2 + COLUMNS + 2 + 2 + COLUMNS).order(ByteOrder.LITTLE_ENDIAN);
+        out.putShort((short) 0).putShort((short) 4).putShort((short) -1).putShort((short) 1).put((byte) 7).put((byte) 9);
+        out.put((byte) 250).put(new byte[COLUMNS - 1]).put((byte) (300 & 127 | 128)).put((byte) (300 >> 7));
+        out.put((byte) (COLUMNS & 127 | 128)).put((byte) (COLUMNS >> 7)).put(new byte[COLUMNS]);
+        return out.array();
+    }
+
+    private @NotNull BufferedImage draw(@NotNull String address) throws IOException, LinkPreviews.BusyException {
+        LinkPreviews.Place place = this.previews.find(address);
+        Assertions.assertNotNull(place);
+        return ImageIO.read(new ByteArrayInputStream(this.previews.draw(place).content()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0,0,100", "0,0,200", "0,0,700,48,30", "0,0,1500", "0,0,3000", "0,0,30000", "the_end/0,0,999999"})
+    void thePlaceIsInTheMiddleFromAnyDistance(@NotNull String address) throws IOException, LinkPreviews.BusyException {
+        BufferedImage picture = draw(address);
+        Assertions.assertEquals(1200, picture.getWidth());
+        Assertions.assertEquals(630, picture.getHeight());
+        for (int y : new int[] {3, 400, 626}) {
+            Assertions.assertTrue((picture.getRGB(580, y) >> 16 & 255) > 200, "west is red");
+            Assertions.assertTrue((picture.getRGB(620, y) >> 8 & 255) > 200, "east is green");
+        }
+        // The pin
+        Assertions.assertTrue((picture.getRGB(600, 250) & 255) > 150);
+    }
+
+    @Test
+    void nearPlacesArePngAndFarOnesJpeg() throws IOException, LinkPreviews.BusyException {
+        Assertions.assertEquals("png", this.previews.draw(this.previews.find("0,0,150")).type());
+        Assertions.assertEquals("jpeg", this.previews.draw(this.previews.find("0,0,2000")).type());
+    }
+
+    @Test
+    void withoutAPlaceItIsWhereTheWorldOpens() {
+        LinkPreviews.Place home = this.previews.find("");
+        Assertions.assertNotNull(home);
+        Assertions.assertEquals(List.of(10, 20, 1500.0, true), List.of(home.x(), home.z(), home.blocksHigh(), home.isHome()));
+        Assertions.assertTrue(this.previews.find("the_end").isHome());
+        Assertions.assertTrue(this.previews.find("the_end/").isHome());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"nowhere", "nowhere/1,2,3", "../secret", "1,2", "1,2,3,4,5,6", "1,2,x", "1e9,2,3", "999999999,0,5",
+        "1,2,-3", "\"><script>", "the_end/1", "/1,2,3"})
+    void otherAddressesHaveNone(@NotNull String address) {
+        Assertions.assertNull(this.previews.find(address));
+    }
+
+    @Test
+    void switchedOffThereAreNone() {
+        this.isOn = false;
+        Assertions.assertNull(this.previews.find("1,2,300"));
+    }
+
+    @Test
+    void theSamePictureIsDrawnOnceAMinute() throws IOException, LinkPreviews.BusyException {
+        draw("0,0,150");
+        int before = this.files;
+        draw("0,0,150,48,90");
+        Assertions.assertEquals(before, this.files);
+        this.later.forEach(Runnable::run);
+        draw("0,0,150");
+        Assertions.assertEquals(2 * before, this.files);
+    }
+
+    @Test
+    void onlySoManyAreDrawnInAMinute() throws IOException, LinkPreviews.BusyException {
+        for (int i = 0; i < 60; i++) {
+            draw(i + ",0,150");
+        }
+        // One that is still here costs nothing
+        draw("59,0,150");
+        Assertions.assertThrows(LinkPreviews.BusyException.class, () -> draw("60,0,150"));
+        this.now += 60_000_000_000L;
+        draw("60,0,150");
+    }
+
+    @Test
+    void theTextCannotEndItsTag() {
+        String tags = LinkPreviews.tags(this.previews.find("1,-2,300"), "My \"Map\"", "https://map.example.com/", "1,-2,300");
+        Assertions.assertTrue(tags.contains("content=\"My &quot;Map&quot;: A &lt;World&gt;\""), tags);
+        Assertions.assertTrue(tags.contains("content=\"X 1  Z -2\""), tags);
+        Assertions.assertTrue(tags.contains("og:image\" content=\"https://map.example.com/preview?at=1,-2,300\""), tags);
+    }
+}

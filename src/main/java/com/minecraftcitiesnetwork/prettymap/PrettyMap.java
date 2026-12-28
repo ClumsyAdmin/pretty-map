@@ -10,6 +10,7 @@ import com.minecraftcitiesnetwork.prettymap.build.MapWorld;
 import com.minecraftcitiesnetwork.prettymap.build.PropFiles;
 import com.minecraftcitiesnetwork.prettymap.build.ShapeFiles;
 import com.minecraftcitiesnetwork.prettymap.city.Patch;
+import com.minecraftcitiesnetwork.prettymap.preview.LinkPreviews;
 import com.minecraftcitiesnetwork.prettymap.settings.PrettyMapSettings;
 import com.minecraftcitiesnetwork.prettymap.settings.StartSettings;
 import com.minecraftcitiesnetwork.prettymap.settings.WorldSettings;
@@ -116,7 +117,8 @@ public final class PrettyMap implements AutoCloseable {
         this.props = new PropFiles(folder);
         this.worker = new MapWorker(this.packs, this.shapes, this.props, around.isServerBusy(), () -> settings.get().corePercent(), this::tell, logger);
         PrettyMapSettings now = settings.get();
-        this.server = new MapServer(this::read, () -> settings.get().title(), this::about, this::known, this::feedFor, extras, logger);
+        this.server = new MapServer(this::read, () -> settings.get().title(), this::about, this::known, this::feedFor, extras,
+                new LinkPreviews(this::worldFor, () -> settings.get().linkPreviews()), () -> settings.get().link(), logger);
         try {
             this.server.moveTo(now.webAddress());
         } catch (IOException ex) {
@@ -211,6 +213,21 @@ public final class PrettyMap implements AutoCloseable {
     private @Nullable LiveFeed feedFor(@NotNull String worldId) {
         return this.worlds.values().stream().filter(shown -> worldId.isEmpty() || shown.world.id().equals(worldId))
                 .map(Shown::feed).findFirst().orElse(null);
+    }
+
+    /** What previews need of a world. No name stands for the first one, and null for one that is not here. */
+    private @Nullable LinkPreviews.World worldFor(@NotNull String worldId) {
+        List<WorldSettings> wanted = this.settings.get().worlds();
+        for (Map.Entry<Integer, Shown> entry : this.worlds.entrySet()) {
+            Shown shown = entry.getValue();
+            Opened files = shown.files.get();
+            if (files != null && entry.getKey() < wanted.size() && (worldId.isEmpty() || shown.world.id().equals(worldId))) {
+                return new LinkPreviews.World(shown.world.id(), shown.world.title(), shown.world.kind(),
+                        startOf(shown, wanted.get(entry.getKey())),
+                        (level, x, z) -> files.store.read(new PieceStore.Key(level, x, z), -1, -1));
+            }
+        }
+        return null;
     }
 
     private void tell(@NotNull MapWorker.Change change) {

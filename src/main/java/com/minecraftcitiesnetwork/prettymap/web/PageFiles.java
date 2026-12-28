@@ -52,6 +52,8 @@ final class PageFiles {
     private static final String KNOWN = "const known = null;";
     /** And where it takes files, at its end, so that nothing else has to wait for them. */
     private static final String FILES = "const files = {};";
+    /** Where index.html tells chats what to show of a link. */
+    private static final String TAGS = "<!-- what chats show -->";
     /** Where index.html loads the styles and the scripts of modules. */
     private static final String STYLES = "<!-- styles of modules -->";
     private static final String SCRIPTS = "<!-- scripts of modules -->";
@@ -64,7 +66,7 @@ final class PageFiles {
 
     PageFiles() throws IOException {
         this.plain = new String(read(START), StandardCharsets.UTF_8);
-        for (String place : new String[] {KNOWN, FILES, STYLES, SCRIPTS}) {
+        for (String place : new String[] {KNOWN, FILES, TAGS, STYLES, SCRIPTS}) {
             if (!this.plain.contains(place)) {
                 throw new IOException("index.html has no place for " + place);
             }
@@ -96,17 +98,21 @@ final class PageFiles {
         return this.edition.version;
     }
 
-    /** index.html with this in it. */
-    @NotNull PageFile start(@NotNull MapServer.Known brought) throws IOException {
+    /**
+     * index.html with this in it.
+     *
+     * @param tags what chats show of the address, as HTML
+     */
+    @NotNull PageFile start(@NotNull MapServer.Known brought, @NotNull String tags) throws IOException {
         Edition edition = this.edition;
         JsonObject files = new JsonObject();
         brought.files().forEach((address, file) -> files.addProperty(address, Base64.getEncoder().encodeToString(file)));
-        String known = brought.about() + files;
+        String known = brought.about() + files + tags;
         Start now = this.last;
         if (now == null || now.edition != edition || !now.known.equals(known)) {
             // Names of worlds may hold anything, but nothing may end the script
             String page = edition.start.replace(KNOWN, "const known = " + brought.about().replace("<", "\\u003c") + ";")
-                    .replace(FILES, "const files = " + files.toString().replace("<", "\\u003c") + ";");
+                    .replace(TAGS + "\n", tags).replace(FILES, "const files = " + files.toString().replace("<", "\\u003c") + ";");
             now = new Start(edition, known, new PageFile(START, Pack.zip(page.getBytes(StandardCharsets.UTF_8)), false));
             this.last = now;
         }

@@ -19,6 +19,7 @@ public record PrettyMapSettings(
         @Setting("address") @Required @NotNull String address,
         @Setting("port") int port,
         @Setting("link") @Nullable String link,
+        @Setting("link-previews") @Nullable Boolean linkPreviews,
         @Setting("certificate") @Nullable String certificate,
         @Setting("certificate-key") @Nullable String certificateKey,
         @Setting("icon-names") @Nullable String iconNames,
@@ -41,6 +42,8 @@ public record PrettyMapSettings(
         port = port <= 0 ? DEFAULT_PORT : port;
         corePercent = corePercent <= 0 ? DEFAULT_PERCENT : Math.min(MOST_PERCENT, corePercent);
         link = fullAddress(link == null ? "" : link.replaceAll("\\s", ""));
+        // Older settings do not have it
+        linkPreviews = linkPreviews == null || linkPreviews;
         iconNames = word(iconNames).equals("always") ? "always" : "hover";
         iconNamesSide = SIDES.contains(word(iconNamesSide)) ? word(iconNamesSide) : SIDES.getFirst();
         // Without both numbers it would not tell a place

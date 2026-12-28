@@ -1,0 +1,157 @@
+package com.minecraftcitiesnetwork.prettymap.preview;
+
+import com.minecraftcitiesnetwork.prettymap.city.WorldKind;
+import com.minecraftcitiesnetwork.prettymap.store.MapFile;
+import com.minecraftcitiesnetwork.prettymap.store.Pack;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+/** Draws a place from straight above with a pin on it, out of the pictures that the map wears from afar. Nothing goes to the disk. */
+final class PlacePicture {
+
+    /** The size that chats show largest. */
+    static final int WIDTH = 1200;
+    static final int HEIGHT = 630;
+
+    /** How the pin looks: how far its middle is above its tip, how large it is, and its edge and hole. All in dots. */
+    private static final float PIN_HIGH = 48;
+    private static final float PIN_ROUND = 26;
+    private static final float PIN_EDGE = 5;
+    private static final float PIN_HOLE = 9;
+    private static final int PIN_COLOUR = colour(28, 125, 214);
+    private static final int WHITE = colour(255, 255, 255);
+
+    /** Where the files of a world come from. */
+    @FunctionalInterface
+    interface Files {
+
+        @Nullable MapFile read(int level, int x, int z) throws IOException;
+    }
+
+    /**
+     * How a picture is made.
+     *
+     * @param level  the level of the files it is made of
+     * @param blocks how many blocks one colour of those stands for, along each side
+     * @param dots   how many dots of the picture each colour gets, along each side
+     */
+    record Scale(int level, int blocks, int dots) {
+
+        private static final Scale[] ALL = {new Scale(1, 1, 4), new Scale(1, 1, 2), new Scale(1, 1, 1), new Scale(8, 2, 1),
+            new Scale(9, 4, 1), new Scale(10, 8, 1), new Scale(11, 16, 1)};
+
+        /** The one that comes closest to showing so many blocks from top to bottom. */
+        static @NotNull Scale of(double blocksHigh) {
+            Scale best = ALL[0];
+            for (Scale scale : ALL) {
+                if (scale.distanceTo(blocksHigh) < best.distanceTo(blocksHigh)) {
+                    best = scale;
+                }
+            }
+            return best;
+        }
+
+        private double distanceTo(double blocksHigh) {
+            return Math.abs(Math.log(blocksHigh * this.dots / (HEIGHT * this.blocks)));
+        }
+
+        /** Whether it is made of plain squares, which pack best as they are. */
+        boolean isOfSquares() {
+            return this.dots > 1;
+        }
+    }
+
+    private PlacePicture() {
+    }
+
+    /** The colours of all dots, with five bits each of red, green and blue. */
+    static char @NotNull [] draw(@NotNull Files files, @NotNull WorldKind kind, int x, int z, @NotNull Scale scale) throws IOException {
+        char[] out = new char[WIDTH * HEIGHT];
+        Map<Long, char[]> tiles = new HashMap<>();
+        int west = Math.floorDiv(x, scale.blocks) - WIDTH / scale.dots / 2;
+        int north = Math.floorDiv(z, scale.blocks) - HEIGHT / scale.dots / 2;
+        int sky = switch (kind) {
+            case LAND -> colour(169, 205, 234);
+            case ROOFED -> colour(45, 14, 13);
+            case FLOATING -> colour(16, 13, 25);
+        };
+        for (int row = 0; row < HEIGHT; row++) {
+            for (int column = 0; column < WIDTH;) {
+                int cellX = west + column / scale.dots;
+                int cellZ = north + row / scale.dots;
+                char[] tile = tile(tiles, files, scale.level, Math.floorDiv(cellX, MapTile.WIDE), Math.floorDiv(cellZ, MapTile.WIDE));
+                int from = Math.floorMod(cellZ, MapTile.WIDE) * MapTile.WIDE;
+                int inTile = Math.floorMod(cellX, MapTile.WIDE);
+                for (int end = Math.min(WIDTH, column + (MapTile.WIDE - inTile) * scale.dots); column < end; column++) {
+                    int colour = tile.length == 0 ? 0 : tile[from + west + column / scale.dots - cellX + inTile];
+                    out[row * WIDTH + column] = (char) (colour == 0 ? sky : colour - 1);
+                }
+            }
+        }
+        addPin(out);
+        return out;
+    }
+
+    private static char @NotNull [] tile(@NotNull Map<Long, char[]> tiles, @NotNull Files files, int level, int x, int z) throws IOException {
+        long key = (long) x << 32 | z & 0xffffffffL;
+        char[] tile = tiles.get(key);
+        if (tile == null) {
+            MapFile file = files.read(level, x, z);
+            tile = file == null ? new char[0] : MapTile.read(Pack.unzip(file.packed()), level);
+            tiles.put(key, tile);
+        }
+        return tile;
+    }
+
+    /** By hand: Java's own drawing needs parts of the system that small servers often lack. */
+    private static void addPin(char @NotNull [] out) {
+        float middleX = WIDTH / 2f;
+        float middleY = HEIGHT / 2f - PIN_HIGH;
+        int reach = (int) (PIN_ROUND + PIN_EDGE) + 2;
+        for (int y = (int) middleY - reach; y < HEIGHT / 2 + 2 * PIN_EDGE; y++) {
+            for (int x = (int) middleX - reach; x < middleX + reach; x++) {
+                float right = Math.abs(x + .5f - middleX);
+                float down = y + .5f - middleY;
+                float outside = outsideOfPin(right, down);
+                int at = y * WIDTH + x;
+                int dot = mix(out[at], WHITE, PIN_EDGE - outside);
+                dot = mix(dot, PIN_COLOUR, -outside);
+                out[at] = (char) mix(dot, WHITE, PIN_HOLE - (float) Math.hypot(right, down));
+            }
+        }
+    }
+
+    /** How many dots a place is outside of a drop: a circle, and below it the two lines from its sides to the tip. */
+    private static float outsideOfPin(float right, float down) {
+        float sine = PIN_ROUND / PIN_HIGH;
+        float cosine = (float) Math.sqrt(1 - sine * sine);
+        float along = down * cosine - right * sine;
+        if (along <= 0) {
+            return (float) Math.hypot(right, down) - PIN_ROUND;
+        }
+        return along > PIN_HIGH * cosine ? (float) Math.hypot(right, down - PIN_HIGH) : right * cosine + down * sine - PIN_ROUND;
+    }
+
+    /** @param share how much of the second there is, from 0 to 1 */
+    private static int mix(int one, int other, float share) {
+        float much = Math.clamp(share + .5f, 0, 1);
+        int mixed = 0;
+        for (int shift = 0; shift <= 10; shift += 5) {
+            int from = one >> shift & 31;
+            mixed |= Math.round(from + ((other >> shift & 31) - from) * much) << shift;
+        }
+        return mixed;
+    }
+
+    private static int colour(int red, int green, int blue) {
+        return red >> 3 << 10 | green >> 3 << 5 | blue >> 3;
+    }
+
+    /** @return the same with eight bits each */
+    static int full(int colour) {
+        return (colour >> 10) * 255 / 31 << 16 | (colour >> 5 & 31) * 255 / 31 << 8 | (colour & 31) * 255 / 31;
+    }
+}

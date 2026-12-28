@@ -4,6 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Map</title>
+<!-- what chats show -->
 <link rel="icon" href="data:,">
 <!-- For those who install the map as an app. Where people have to log in first, the browser needs to say who they are -->
 <link rel="manifest" href="app.webmanifest" crossorigin="use-credentials">
@@ -48,14 +49,14 @@ const early = {}, earlyPieces = {};
 let earlyTops;
 // So many blocks wide is a file of the coarsest level
 const STROKES = 8192;
-// #x,z,distance,pitch,turn on the first world, and #name/x,z,... on another
+// ?at=x,z,distance,pitch,turn on the first world, and ?at=name/x,z,... on another. Older links have a # instead of ?at=
 /** How a world looks at first: x, z, distance, pitch, turn. camera.js takes it from here */
 const homeOf = ({ start: [x, z, blocks, pitch] }) => {
 	// So many blocks fit across the shorter side of the window. The lens takes in .42 radians to each side
 	const distance = blocks / 2 / Math.tan(.42) / Math.min(1, innerWidth / innerHeight);
 	return [x, z, distance, pitch, 0];
 };
-const address = location.hash.slice(1), slash = address.indexOf('/');
+const address = location.hash.slice(1) || new URLSearchParams(location.search).get('at') || '', slash = address.indexOf('/');
 const worldName = slash >= 0 || !address.includes(',') ? address.split('/')[0] : '';
 const world = known?.about.worlds.find(({ id }) => id === worldName) ?? known?.about.worlds[0];
 const folder = `data/${world ? world.folder : worldName && `worlds/${worldName}/`}`;

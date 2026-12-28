@@ -7,9 +7,12 @@ export const LOOKS = {
 	floating: { sky: [.063, .05, .098], light: [.9, .88, 1] },
 };
 
-/** What an address says: #x,z,distance,pitch,turn on the first world, and #world/x,z,... on any other. */
-export function readAddress(worlds, hash = location.hash) {
-	const text = hash.slice(1), slash = text.indexOf('/');
+/**
+ * What an address says: ?at=x,z,distance,pitch,turn on the first world, and ?at=world/x,z,... on any other. Servers do not hear
+ * what comes after a #, so chats could not show the place. Older links have it there, and it counts more.
+ */
+export function readAddress(worlds, { hash, search } = location) {
+	const text = hash.slice(1) || new URLSearchParams(search).get('at') || '', slash = text.indexOf('/');
 	const isWorld = slash >= 0 || !text.includes(','), name = isWorld ? text.slice(0, slash < 0 ? undefined : slash) : '';
 	const numbers = (isWorld ? slash < 0 ? '' : text.slice(slash + 1) : text).split(',').map(Number);
 	const world = name ? worlds.find(({ id }) => id === name) : worlds[0];
@@ -18,7 +21,10 @@ export function readAddress(worlds, hash = location.hash) {
 }
 
 /** The other way round. The first world needs no name, so that addresses stay short, and those from before still work. */
-export const addressOf = (worlds, id, numbers) => `#${id === worlds[0].id ? '' : `${id}/`}${numbers.map(Math.round)}`;
+export function addressOf(worlds, id, numbers) {
+	const others = location.search.slice(1).split('&').filter(part => part && !part.startsWith('at='));
+	return `?${[...others, `at=${id === worlds[0].id ? '' : `${id}/`}${numbers.map(Math.round)}`].join('&')}`;
+}
 
 /** Fills the list of worlds. Returns a function that marks the open one. */
 export function listWorlds(worlds, onChoose) {
@@ -26,7 +32,7 @@ export function listWorlds(worlds, onChoose) {
 	const links = worlds.map(({ id, name }) => {
 		const link = document.createElement('a');
 		// A link, so that a world can be opened in a tab of its own
-		link.href = `#${id}`;
+		link.href = `?at=${id}`;
 		link.textContent = name;
 		link.onclick = event => {
 			if (event.metaKey || event.ctrlKey || event.shiftKey) return;

@@ -6,6 +6,8 @@ There are three ways. Pick the first one that you can use.
 
 After any change to `settings.yml`, `/prettymap reload` is enough. The map moves to its new address at once. If that does not work, it stays at the old one and says why.
 
+With any of them, set `link` in `settings.yml` to the address that visitors use. Without it, the [pictures that chats show](using.md#links-to-a-place) may not be found.
+
 ## Cloudflare
 
 For servers whose website is on Cloudflare already, also when your host runs nothing but Minecraft for you.

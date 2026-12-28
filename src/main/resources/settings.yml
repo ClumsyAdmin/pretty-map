@@ -45,6 +45,10 @@ port: 8110
 # The address that players type into their browser, such as https://map.example.com. /prettymap gives it to them as a link.
 link: ''
 
+# Whether Discord and other chats show a picture of the place below a link to the map. It is drawn when they ask for it, and
+# never saved. They need the address above, and have to be able to open it.
+link-previews: true
+
 # For https without a web server in front: the files of your certificate, from the server's folder. Renewed files are
 # taken within an hour. docs/https.md has the other ways.
 certificate: ''

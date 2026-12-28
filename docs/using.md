@@ -4,6 +4,14 @@
 
 In `settings.yml` each world can have a `start`: the place in the middle, how many blocks the window shows, and whether the view is flat, angled or 3D, which looks along the streets. Without it the whole world is shown from above, or what is there of a new one. `icon-names` says whether the names of icons always show, or only under the mouse, and `icon-names-side` on which side of the icon.
 
+## Links to a place
+
+The address in the browser follows the map: `?at=2989,2893,350,48,30` is x, z, the distance of the camera, how far it is tilted and which way it is turned. For a world other than the first, its name comes before that: `?at=world_nether/120,-40,350`. Copy the address to show somebody the place. Older links with a `#` still work.
+
+Discord and other chats show a picture of the place from above below such a link. The plugin draws it when a chat asks for it, from the files of the map, and never saves it: it stays in memory for a minute. It draws at most 60 a minute. Links with a `#` only show the whole map, as servers do not hear what comes after it.
+
+For the pictures, set `link` in `settings.yml` to the address of the map, which chats have to be able to open without logging in. With `link-previews: false` there are none.
+
 ## As an app
 
 People can install the map as an app, with its own icon and window: on an iPhone with Share and "Add to Home Screen", in Chrome and Edge with "Install". Chrome and Edge offer that only over [https](https.md). The map still needs a connection.
