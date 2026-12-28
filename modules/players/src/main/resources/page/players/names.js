@@ -55,6 +55,9 @@ class Sign {
 	/** How much there is of all of it, and of the name in it, between 0 and 1. */
 	#shown = 0;
 	#name = 0;
+	#opacity = 0;
+	/** Goes from 1 to 0 where the ball begins to hide them. */
+	seen = 1;
 	#isPin = false;
 	isFading = false;
 	/** Which of ASIDE the pin has. */
@@ -81,23 +84,20 @@ class Sign {
 
 	/** Finds out where in the picture the player is, and how large. */
 	look(now, isAllowed) {
-		const { matrix: m, eye, lean } = camera, { figure } = this;
+		const { matrix: m, lean, ball } = camera, { figure } = this;
 		figure.step(now);
 		figure.isFollowed = this.player.id === follow.id;
-		const [x, y, z] = figure.at.map((value, axis) => value - eye[axis]);
-		const along = (axis, up) => m[axis] * x + m[4 + axis] * (y + up) + m[8 + axis] * z + m[12 + axis];
-		const place = up => {
-			const depth = along(3, up);
-			return [(along(0, up) / depth + 1) / 2 * innerWidth, (1 - along(1, up) / depth) / 2 * innerHeight];
-		};
-		const depth = along(3, 0);
-		this.isAhead = isAllowed && depth > 0;
-		figure.see(this.isAhead ? Math.hypot(m[1], m[5], m[9]) * innerHeight / 2 / depth : 0, lean);
+		const [x, y, z] = figure.at, feet = camera.toScreen(x, y, z), { depth } = feet;
+		this.seen = feet.seen;
+		this.isAhead = isAllowed && depth > 0 && this.seen > 0;
+		// While the world is curved everybody is a pin: one sees them from too far away to tell who stands how
+		figure.see(this.isAhead && !ball ? Math.hypot(m[1], m[5], m[9]) * innerHeight / 2 / depth : 0, lean);
 		if (!this.isAhead) return;
 		figure.listen(now);
 		this.depth = depth;
-		this.feet = place(0);
-		this.head = place(figure.isNear ? figure.height * (figure.top + ABOVE) : 1.875 * (1 + ABOVE));
+		this.feet = [feet.left, feet.top];
+		const { left, top } = camera.toScreen(x, y + (figure.isNear ? figure.height * (figure.top + ABOVE) : 1.875 * (1 + ABOVE)), z);
+		this.head = [left, top];
 	}
 
 	/** Takes the room it needs, or shows nothing. @param step how much of a fade this frame is */
@@ -163,8 +163,11 @@ class Sign {
 			this.#name = name;
 			this.#isPin = isPin;
 		}
-		if (shown !== this.#shown) this.element.style.opacity = shown;
 		this.#shown = shown;
+		if (shown * this.seen !== this.#opacity) {
+			this.#opacity = shown * this.seen;
+			this.element.style.opacity = this.#opacity;
+		}
 		this.isFading = shown !== +isWanted || isWanted && this.#name !== +isNamed;
 		if (this.element.hidden !== !shown) this.element.hidden = !shown;
 		if (!shown || !this.isAhead) return;
@@ -216,10 +219,10 @@ function place(hasFigures, now) {
 
 function rank(now) {
 	rankedAt = now;
-	const { eye } = camera, first = new Set(signs.slice(0, signs.length >> 1));
+	const first = new Set(signs.slice(0, signs.length >> 1));
 	for (const sign of signs) {
 		const { id } = sign.player, [x, y, z] = sign.player.at(now);
-		const away = Math.hypot(x - eye[0], y + 64 - eye[1], z - eye[2]) * (first.has(sign) ? STAY : 1);
+		const away = Math.hypot(...camera.from(x, y + 64, z)) * (first.has(sign) ? STAY : 1);
 		sign.rank = id === follow.id ? -1 : away;
 	}
 	signs.sort((a, b) => a.rank - b.rank);
@@ -259,7 +262,7 @@ function wake() {
 
 view.moving = {
 	draw(now, time, depth) {
-		camera = { matrix: now.matrix, eye: now.eye, lean: now.shownPitch ?? now.p };
+		camera = now;
 		drawnAt = time;
 		const figures = look(time);
 		drawFigures(figures, now, depth);

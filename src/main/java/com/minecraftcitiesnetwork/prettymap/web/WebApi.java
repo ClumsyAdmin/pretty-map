@@ -206,7 +206,10 @@ public final class WebApi {
                 one.addProperty("name", world.title());
                 one.addProperty("kind", world.kind().name().toLowerCase(Locale.ROOT));
                 one.add("middle", list(world.area().middleX(), world.area().middleZ()));
-                one.addProperty("radius", world.area().radius());
+                one.addProperty("radius", world.area().reach());
+                if (!world.area().isRound()) {
+                    one.add("half", list(world.area().radius(), world.area().radiusZ()));
+                }
                 one.addProperty("sea", world.area().seaLevel());
                 list.add(one);
             }

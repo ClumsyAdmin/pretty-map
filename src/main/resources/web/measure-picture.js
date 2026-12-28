@@ -1,5 +1,6 @@
 // Draws the line that is measured over the map. It lies over everything, so that houses never hide a part of it, and goes along
-// with each picture without the city being drawn for it.
+// with each picture without the city being drawn for it. On the globe the part on its other side is left out.
+import { wayAround } from './globe.js';
 import { BOTTOM } from './heights.js';
 
 /** Nearer to the eye than this, in blocks, nothing is drawn. */
@@ -56,21 +57,23 @@ export class MeasurePicture {
 		this.#line.setAttribute('d', line);
 		this.#area.setAttribute('d', this.#isClosed ? this.#path(seen, true) : '');
 		// A line without length and with round ends is a dot
-		this.#dots.setAttribute('d', this.#points.map(point => this.#look(point)).filter(([, , depth]) => depth > NEAREST)
+		this.#dots.setAttribute('d', this.#points.map(point => this.#look(point)).filter(look => look.isSeen)
 			.map(look => `M${this.#onScreen(look)}h0`).join(''));
 	}
 
 	isAtFirst(x, y, near) {
 		const look = this.#look(this.#points[0]);
-		if (look[2] < NEAREST) return false;
+		if (!look.isSeen) return false;
 		const [left, top] = this.#onScreen(look);
 		return Math.hypot(left - x, top - y) <= near;
 	}
 
-	/** Where a place is for the eye: to the right, up, and how far away. */
+	/** Where a place is for the eye: to the right, up, and how far away. `isHidden` says that the ball is before it. */
 	#look([x, y, z]) {
-		const { matrix: m } = view, eye = view.eye(), at = [x - eye[0], y - BOTTOM - eye[1], z - eye[2]];
-		return [0, 1, 3].map(axis => m[axis] * at[0] + m[axis + 4] * at[1] + m[axis + 8] * at[2] + m[axis + 12]);
+		const { cam } = view, { matrix: m } = cam, at = cam.from(x, y - BOTTOM, z);
+		const look = [0, 1, 3].map(axis => m[axis] * at[0] + m[axis + 4] * at[1] + m[axis + 8] * at[2] + m[axis + 12]);
+		const isHidden = Boolean(cam.ball?.hides(...at, 0));
+		return Object.assign(look, { isHidden, isSeen: !isHidden && look[2] >= NEAREST, east: cam.westOf(x, 0) });
 	}
 
 	#onScreen([across, up, depth]) {
@@ -80,10 +83,14 @@ export class MeasurePicture {
 
 	/** The line as far as it lies before the eye. Around an area it stays in one piece. */
 	#path(looks, isArea) {
+		const around = wayAround(view.about);
 		let path = '', isGoingOn = false;
 		looks.forEach((look, i) => {
-			const last = looks[i - 1], isSeen = look[2] >= NEAREST;
-			if (last && isSeen !== last[2] >= NEAREST) {
+			const last = looks[i - 1], { isSeen } = look;
+			// Around a planet the next place may be the nearest on the other side
+			const isApart = last && (last.isHidden || look.isHidden || around && Math.abs(look.east - last.east) > around / 2);
+			if (isApart) isGoingOn = isArea && isGoingOn;
+			else if (last && isSeen !== last.isSeen) {
 				const share = (NEAREST - last[2]) / (look[2] - last[2]);
 				path += `${isGoingOn ? 'L' : 'M'}${this.#onScreen(last.map((from, axis) => axis === 2 ? NEAREST : from + (look[axis] - from) * share))}`;
 				isGoingOn = isSeen || isArea;

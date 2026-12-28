@@ -24,17 +24,21 @@ A fast 3D web map of your Minecraft world, for Paper
 
 ## Install
 
-You need Paper 26.3 and Java 25.
+You need Paper 26.2, 26.3 or 26.4.1, and Java 25.
 
-1. Put `prettymap-<version>.jar` from the [releases page](https://github.com/MCCitiesNetwork/pretty-map/releases) into `plugins/`, and start the server.
-2. In `plugins/PrettyMap/settings.yml`, set `accept-mojang-download` to `true`. The map needs Minecraft's textures. They belong to Mojang, so your server downloads its own copy.
-3. Use `/prettymap reload`. The server's log says where to open the map, which is on port 8110. It fills up from the middle outwards.
+1. Put `prettymap-<version>.jar` from the [releases page](https://github.com/MCCitiesNetwork/pretty-map/releases) into `plugins/` and start the server.
+2. Type `prettymap accept` into the console, or click it in the chat when you join as an operator or with the permission `prettymap.admin`. The map needs Minecraft's textures. They belong to Mojang, so your server downloads its own copy.
+3. Type `/map`. It guesses the map's address: click it to try it. If the map opens, click the command below it to save the address, and `/map` gives players that link from then on. The map fills up from the middle outwards.
+
+**The address does not open?** The map is on port 8110, and a firewall or your host has to let that through. A rented server mostly needs a second port: ask for one in the panel of your host, write it at `port` in `plugins/PrettyMap/settings.yml`, and use `/prettymap reload`. `/prettymap status` says whether somebody from outside got in.
+
+Everybody who can reach that port sees the map.
 
 Then, as you like:
 
-- **Players on the map:** put `prettymap-players-<version>.jar` into `plugins/PrettyMap/modules/` and restart. There are [more modules](#modules).
+- **Players on the map:** put `prettymap-players-<version>.jar` into `plugins/PrettyMap/modules/` and restart. There are [more modules](#modules) for other plugins.
 - **A larger map or more worlds:** change `worlds` in `settings.yml` and restart. It begins with your main world, up to its border or 3000 blocks around its spawn.
-- **An address of your own with https:** see [docs/https.md](docs/https.md). The map loads faster then, and Safari runs it several times slower without. Set `link` in `settings.yml`, and `/map` gives players that address.
+- **An address of your own with https:** see [docs/https.md](docs/https.md). The map loads faster then, and Safari runs it several times slower without. `/prettymap link https://map.example.com` gives players that address.
 
 ## Compared with other maps
 
@@ -51,13 +55,13 @@ PrettyMap was allowed one processor core here, and BlueMap had its default of on
 
 | | PrettyMap | BlueMap | squaremap | Pl3xMap | dynmap |
 | --- | --- | --- | --- | --- | --- |
-| View | 3D, angled, flat | 3D, flat, free flight | Flat | Flat | Flat, or angled pictures |
+| View | 3D, angled, flat, globe | 3D, flat, free flight | Flat | Flat | Flat, or angled pictures |
 | A changed block shows | In less than a second | Each region file at most once a minute, by default | About a second after its picture is saved | Not checked | Live, no time stated |
 | Players with faces | Yes, a module | Yes | Yes | Yes | Yes |
 | Follow a player | Yes | Yes | Yes | Yes | Not checked |
 | Search | Players, places, coordinates, items in shops with a module | Markers | No | No | Not checked |
 | Markers from plugins | Yes | Yes | Yes | Yes | Yes |
-| Runs on | Paper 26.3 | Paper, Folia, Spigot, Fabric, Forge, NeoForge, Sponge, or without a server | Paper, Fabric, NeoForge, Sponge | Paper, Spigot, Fabric | Paper, Spigot, Fabric, Forge |
+| Runs on | Paper 26.2 to 26.4.1 | Paper, Folia, Spigot, Fabric, Forge, NeoForge, Sponge, or without a server | Paper, Fabric, NeoForge, Sponge | Paper, Spigot, Fabric | Paper, Spigot, Fabric, Forge |
 | Stores the map in | Files | Files or SQL | Files | Files | Files, SQL or S3 |
 
 The other columns come from each project's own documentation and files. Tell us if something is wrong or out of date.

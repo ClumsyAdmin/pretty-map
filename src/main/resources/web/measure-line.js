@@ -4,7 +4,7 @@ import { between, blocksBeside, steepLandOf } from './marker-ground.js';
 
 /** The page knows one height for so many blocks, so more looks than that find nothing new. And never more looks than MOST. */
 const STEP = 8, MOST = 600;
-/** Along a longer line nobody asks for heights: they would be megabytes. */
+/** Along a longer line nobody asks for heights: they would be megabytes. Those known by chance have to do for the picture. */
 const LONGEST = 16_000;
 /** Slopes are those over so many blocks. Heights come in steps of 2, and over fewer blocks each step would be a cliff. */
 const STRETCH = 16;
@@ -24,9 +24,9 @@ export function areaOf(points) {
 	return Math.abs(twice) / 2;
 }
 
-/** The corners, and places between them: x, z and how far along the line each is. Only the corners when it is too long. */
+/** The corners, and places between them: x, z and how far along the line each is. */
 export function placesOn(corners) {
-	const length = lengthOf(corners), step = length > LONGEST ? Infinity : Math.max(STEP, length / MOST), places = [];
+	const step = Math.max(STEP, lengthOf(corners) / MOST), places = [];
 	let along = 0;
 	corners.forEach((corner, i) => {
 		const last = corners[i - 1];

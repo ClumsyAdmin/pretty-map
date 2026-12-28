@@ -22,6 +22,7 @@ public record PrettyMapSettings(
         @Setting("certificate") @Nullable String certificate,
         @Setting("certificate-key") @Nullable String certificateKey,
         @Setting("web-api") boolean webApi,
+        @Setting("only-flat") boolean onlyFlat,
         @Setting("icon-names") @Nullable String iconNames,
         @Setting("icon-names-side") @Nullable String iconNamesSide,
         @Setting("copy-coordinates-as") @Nullable String copyCoordinatesAs,
@@ -41,7 +42,7 @@ public record PrettyMapSettings(
         // A number that is missing arrives as 0
         port = port <= 0 ? DEFAULT_PORT : port;
         corePercent = corePercent <= 0 ? DEFAULT_PERCENT : Math.min(MOST_PERCENT, corePercent);
-        link = fullAddress(link == null ? "" : link.replaceAll("\\s", ""));
+        link = fullAddress(link == null ? "" : link, port, word(certificate).isEmpty());
         iconNames = word(iconNames).equals("always") ? "always" : "hover";
         iconNamesSide = SIDES.contains(word(iconNamesSide)) ? word(iconNamesSide) : SIDES.getFirst();
         // Without both numbers it would not tell a place
@@ -57,9 +58,23 @@ public record PrettyMapSettings(
         return written == null ? "" : written.strip().toLowerCase(Locale.ROOT);
     }
 
-    /** People write map.example.com, but a link needs to say how to get there. */
-    private static @NotNull String fullAddress(@NotNull String written) {
-        return written.isEmpty() || written.matches("(?i)https?://.*") ? written : "https://" + written;
+    /**
+     * People write map.example.com, but a link needs to say how to get there. The map's own port knows no https without a
+     * certificate; everything else has a web server in front.
+     */
+    private static @NotNull String fullAddress(@NotNull String written, int port, boolean isPlain) {
+        String address = written.replaceAll("\\s", "");
+        if (address.isEmpty() || address.matches("(?i)https?://.*")) {
+            return address;
+        }
+        return (isPlain && address.matches("[^/]*:" + port + "(/.*)?") ? "http://" : "https://") + address;
+    }
+
+    /** The same with what the owner chose by command. What stands in the file counts more. */
+    public @NotNull PrettyMapSettings with(@NotNull Choices choices) {
+        return new PrettyMapSettings(this.acceptMojangDownload || choices.isDownloadAccepted(), this.worlds, this.title,
+                this.address, this.port, this.link.isEmpty() ? choices.link() : this.link, this.certificate, this.certificateKey,
+                this.onlyFlat, this.iconNames, this.iconNamesSide, this.copyCoordinatesAs, this.corePercent, this.resourcePacks, this.aliases);
     }
 
     /** What people type after the slash, which some will write as well. A command cannot have spaces. */

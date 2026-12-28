@@ -4,6 +4,10 @@
 
 In `settings.yml` each world can have a `start`: the place in the middle, how many blocks the window shows, and whether the view is flat, angled or 3D, which looks along the streets. Without it the whole world is shown from above, or what is there of a new one. `icon-names` says whether the names of icons always show, or only under the mouse, and `icon-names-side` on which side of the icon.
 
+## Large worlds
+
+Up to 40,000 blocks from the middle to each side. Such worlds need memory for the view from afar: by our estimate about 340 MB for 66,000 x 33,000 blocks. We have not run one that large.
+
 ## As an app
 
 People can install the map as an app, with its own icon and window: on an iPhone with Share and "Add to Home Screen", in Chrome and Edge with "Install". Chrome and Edge offer that only over [https](https.md). The map still needs a connection.
@@ -15,6 +19,32 @@ The app has the name in `title`. For your own icon, put a square PNG file, best 
 `worlds` in `settings.yml` lists what is on the map. The page then has a switch between them, and opens with the first one. The Nether is drawn without its roof.
 
 A file from before there was a list still works, and its map stays as it is. When you change to the list, put the world you already have first.
+
+## As a globe
+
+A world can curve into a ball when somebody zooms far out, with everything on it: names, lines, areas and players. While all of the ball is in view it only spins, with north on top. Closer up one can move, tilt and turn it freely, and up close it is as flat as ever. It is off until you set `globe` for a world in `settings.yml`:
+
+- `part` puts the land on one side of the ball, with sea all around. This suits any world.
+- `whole` wraps the map right around the ball, west to east and pole to pole. This is for maps of the whole Earth or another planet. Give those `radius` and `radius-z`, which make the map a rectangle, best twice as wide as long.
+
+```yaml
+worlds:
+  - world: earth
+    title: Earth
+    middle-x: 0
+    middle-z: 0
+    radius: 16000
+    radius-z: 8000
+    globe: whole
+```
+
+With `whole`, everything runs together in one point at the top and bottom of the ball. A round patch in the colour of the land or sea around it covers that, and hides what is built there until one zooms in.
+
+Visitors who prefer a flat map can switch the globe off with the button beside 2D and 3D. Their browser remembers it.
+
+## Only from above
+
+With `only-flat: true` in `settings.yml` nobody can tilt or turn the map, and its buttons for 2D and 3D are gone.
 
 ## Search
 
@@ -46,12 +76,21 @@ People can switch the players off for themselves under Layers. A player they fol
 
 For this your server gets the skins of players on the map from `textures.minecraft.net`, once for each skin, and keeps them in `plugins/PrettyMap/modules/players/faces/`. The browsers of visitors only ever ask your server. With `faces: false` in the module's `config.yml` all look the same: plain grey people and white pins.
 
+## Finding the map
+
+Once the map has a link, `/map` gives it to everybody. It also stands in the game's pause menu, for players who join from then on.
+
+A link in a chat such as Discord shows the `title` of `settings.yml`. Put a picture named `preview.png` into `plugins/PrettyMap/`, and it shows that as well. The browser's tab has the `server-icon.png` of your server.
+
 ## Commands
 
 | Command | What it does | Permission |
 | --- | --- | --- |
 | `/prettymap` | Gives a link to the map | Everybody |
-| `/prettymap status` | Says how much is left to draw and how many pages are open | `prettymap.admin` |
+| `/prettymap here` | Gives a link to the place where you stand. Only you see it | Everybody |
+| `/prettymap accept` | Agrees to the download of Minecraft's textures and starts the map; tries again when that went wrong | `prettymap.admin` |
+| `/prettymap link <address>` | Says where players can open the map | `prettymap.admin` |
+| `/prettymap status` | Says how much is left to draw, how many pages are open, and whether somebody from outside could open the map | `prettymap.admin` |
 | `/prettymap redraw` | Draws everything again; the old map stays on show | `prettymap.admin` |
 | `/prettymap reload` | Reads the title, the link, whether websites may use the [API](api.md), the drawing speed, the address, port and certificate, `markers.yml`, the icons, also that of the app, and the settings of modules again; worlds, packs and aliases need a restart | `prettymap.admin` |
 | `/prettymap hide` | Takes you off the map, also after a restart. Needs the module players | `prettymap.hide` |
@@ -60,7 +99,11 @@ For this your server gets the skins of players on the map from `textures.minecra
 
 `/map` does the same as `/prettymap`. `aliases` in `settings.yml` changes that name or adds more.
 
-Operators have `prettymap.admin`, everybody has `prettymap.hide`.
+What you choose with `accept` and `link` is kept in `plugins/PrettyMap/by-command.properties`. `settings.yml` is never changed, and a link in there counts more.
+
+Operators have `prettymap.admin`; without operators, give it with your permissions plugin, such as `/lp group admin permission set prettymap.admin true` in LuckPerms. The console may use every command except `here`, `hide` and `show`.
+
+Everybody has `prettymap.hide`.
 
 ## Your own resource packs
 

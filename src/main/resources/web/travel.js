@@ -22,7 +22,8 @@ export class Flight {
 	}
 
 	/** Goes on towards a place. Returns whether it is there. */
-	moveTo(camera, x, z, dt) {
+	moveTo(camera, wantedX, z, dt) {
+		const x = camera.nearest(wantedX);
 		const east = x - camera.x, south = z - camera.z, least = camera.d * THERE;
 		const near = Math.min(1, camera.d * SKIP / Math.hypot(east, south));
 		const left = [this.#x.move(east * near, dt, least), this.#z.move(south * near, dt, least)];

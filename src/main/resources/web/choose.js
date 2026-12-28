@@ -113,11 +113,15 @@ export class Chooser {
 	/** Null when the place is not in the picture. */
 	#distanceTo(level, x, z) {
 		const { eye, d, reach, edges, wideEdges } = this.#camera, width = widthOf(level);
-		const fromX = x * width - eye[0], fromZ = z * width - eye[2];
+		const fromX = this.#camera.westOf(x * width, width), fromZ = z * width - eye[2];
 		// Whoever turns around finds the rough city there already
 		const isSeen = this.#isAhead ? level >= ROUGH || this.#camera.sees(fromX, -eye[1], fromZ, width, TALLEST, wideEdges)
 			: this.#camera.sees(fromX, -eye[1], fromZ, width, this.#pieces.topOf(level, x, z), edges);
 		if (!isSeen) return null;
+		if (this.#camera.ball) {
+			const at = this.#camera.ball.bend(fromX + width / 2, -eye[1] + ROOFS / 2, fromZ + width / 2);
+			return Math.max(0, Math.hypot(...at) - width * .7) * d / reach;
+		}
 		return Math.hypot(Math.max(fromX, 0, -fromX - width), Math.max(0, eye[1] - ROOFS),
 			Math.max(fromZ, 0, -fromZ - width)) * d / reach;
 	}
@@ -127,7 +131,7 @@ export class Chooser {
 		// Without its rough city a place would fall back to a few big strokes
 		if (level >= ROUGH) return true;
 		const { eye } = this.#camera, width = widthOf(level), ground = this.#pieces.groundOf(level, x, z);
-		return this.#camera.sees(x * width - eye[0], ground - eye[1], z * width - eye[2], width,
+		return this.#camera.sees(this.#camera.westOf(x * width, width), ground - eye[1], z * width - eye[2], width,
 			this.#pieces.topOf(level, x, z) - ground);
 	}
 

@@ -50,6 +50,8 @@ final class PageFiles {
 
     /** Where index.html takes what the server knows already. */
     private static final String KNOWN = "const known = null;";
+    private static final String TITLE = "<title>Map</title>";
+    private static final String ICON = "<link rel=\"icon\" href=\"data:,\">";
     /** And where it takes files, at its end, so that nothing else has to wait for them. */
     private static final String FILES = "const files = {};";
     /** Where index.html loads the styles and the scripts of modules. */
@@ -64,7 +66,7 @@ final class PageFiles {
 
     PageFiles() throws IOException {
         this.plain = new String(read(START), StandardCharsets.UTF_8);
-        for (String place : new String[] {KNOWN, FILES, STYLES, SCRIPTS}) {
+        for (String place : new String[] {KNOWN, FILES, STYLES, SCRIPTS, TITLE, ICON}) {
             if (!this.plain.contains(place)) {
                 throw new IOException("index.html has no place for " + place);
             }
@@ -101,16 +103,32 @@ final class PageFiles {
         Edition edition = this.edition;
         JsonObject files = new JsonObject();
         brought.files().forEach((address, file) -> files.addProperty(address, Base64.getEncoder().encodeToString(file)));
-        String known = brought.about() + files;
+        String known = brought.about() + files + brought.card();
         Start now = this.last;
         if (now == null || now.edition != edition || !now.known.equals(known)) {
             // Names of worlds may hold anything, but nothing may end the script
-            String page = edition.start.replace(KNOWN, "const known = " + brought.about().replace("<", "\\u003c") + ";")
+            String page = withCard(edition.start, brought.card()).replace(KNOWN, "const known = " + brought.about().replace("<", "\\u003c") + ";")
                     .replace(FILES, "const files = " + files.toString().replace("<", "\\u003c") + ";");
             now = new Start(edition, known, new PageFile(START, Pack.zip(page.getBytes(StandardCharsets.UTF_8)), false));
             this.last = now;
         }
         return now.file;
+    }
+
+    private static @NotNull String withCard(@NotNull String page, @NotNull MapServer.Card card) {
+        String title = escape(card.title());
+        String head = "<title>" + title + "</title>\n<meta property=\"og:title\" content=\"" + title + "\">";
+        if (card.hasPreview() && !card.link().isEmpty()) {
+            // Chats want the whole address of a picture
+            head += "\n<meta property=\"og:image\" content=\"" + escape(card.link().replaceFirst("[?#].*", "").replaceFirst("/+$", "")) + "/" + MapServer.PREVIEW
+                    + "\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">";
+        }
+        return page.replace(TITLE, head).replace(ICON, card.hasIcon()
+                ? "<link rel=\"icon\" href=\"" + MapServer.ICON_OF_SERVER + "\">" : ICON);
+    }
+
+    private static @NotNull String escape(@NotNull String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;");
     }
 
     /** A picture that a module has outside its jar, or null. */

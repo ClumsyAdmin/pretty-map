@@ -40,6 +40,6 @@ public record StartSettings(
     /** x, z, blocks and pitch, as the page takes them. */
     public int @NotNull [] numbers(@NotNull WorldSettings world) {
         return new int[] {this.x == null ? world.middleX() : this.x, this.z == null ? world.middleZ() : this.z,
-                this.blocks == 0 ? 2 * world.radius() : this.blocks, pitch()};
+                this.blocks == 0 ? 2 * Math.max(world.radius(), world.radiusZ()) : this.blocks, pitch()};
     }
 }

@@ -1,8 +1,11 @@
 // Paints how high things are over the finished picture of the city. Its depth says where each pixel lies, so the city
 // itself knows nothing of this. relief.js loads it once somebody wants to see it.
 import { findSpot } from './depth-spot.js';
+import { setBall } from './globe.js';
 import { makeProgramAside } from './graphics.js';
 import { BOTTOM } from './heights.js';
+import { seaBelow } from './painter.js';
+import { UNBEND } from './shaders.js';
 
 /** Textures 0 to 5 belong to others. film.js has its copies at 6 as well, but never at the same time. */
 const DEPTH_UNIT = 6;
@@ -21,6 +24,7 @@ void main() {
 	fragment: `#version 300 es
 precision highp float;
 precision highp sampler2D;
+${UNBEND}
 uniform sampler2D depths;
 uniform vec4 lookAt;     // turns a place in the picture into its direction: xy times it, zw added
 uniform vec2 spot;       // the place in a pixel that its depth belongs to
@@ -28,10 +32,13 @@ uniform vec3 right, up, back;
 uniform vec3 eye;        // x and z from the middle of the world, y from its bottom
 uniform vec2 ends;       // the nearest and the farthest the picture reaches
 uniform vec3 middle;     // how far away the middle of the picture is, its depth, and its height
+uniform vec3 top;        // of the ball, where the camera looks: x and z from the eye, y from the bottom of the world
+uniform float dip;       // so many blocks too low is the sea of the ball, as its faces are flat
 uniform float fogFrom;
 uniform float pixel;     // how wide a pixel of the page is, one block away
 uniform float width;     // of a line, in pixels
 uniform float sea, land, bottom;
+uniform vec2 half_;      // of a map with corners
 uniform float base;      // where the colours begin
 uniform bool hasSea;     // what lies there keeps its own colour
 uniform bool colours, lines;
@@ -50,7 +57,14 @@ float distanceOf(float depth) {
  */
 float heightOf(float depth, vec2 place) {
 	float far = distanceOf(depth), beyond = far * middle.x * (depth - middle.y) * (ends.y - ends.x) / (ends.x * ends.y);
-	return middle.z - back.y * beyond + up.y * (place.y * lookAt.y + lookAt.w) * far;
+	vec2 lens = place * lookAt.xy + lookAt.zw;
+	float height = middle.z - back.y * beyond + up.y * lens.y * far;
+	if (curve == 0.) return height;
+	// How far it is from the middle of the ball, less its radius, but without ever working out two numbers of that size
+	vec3 from = (right * lens.x + up * lens.y - back) * far - top;
+	from.y = height - top.y;
+	height = top.y + (2. * from.y + curve * dot(from, from)) / (1. + length(vec3(0, 1, 0) + curve * from)) / relief;
+	return hasSea && height < sea ? min(sea, height + dip) : height;
 }
 
 /** A layer of colour over what is there. */
@@ -85,7 +99,9 @@ void main() {
 	vec2 place = floor(gl_FragCoord.xy) + spot, lens = place * lookAt.xy + lookAt.zw;
 	vec3 ray = right * lens.x + up * lens.y - back;
 	float far = distanceOf(depth), height = heightOf(depth, place), blocks = length(ray) * far;
-	if (hasSea && height < sea - 1.5 && length(eye.xz + ray.xz * far) > land) discard;   // the sea around the world
+	vec2 onMap = eye.xz + unbend(ray * far);
+	bool isInside = half_.x > 0. ? all(lessThan(abs(onMap), half_)) : length(onMap) < land;
+	if (hasSea && !isInside && height < sea + (curve > 0. ? 1. : -1.5)) discard;   // the sea around the world
 	result = vec4(0);
 
 	if (colours) {
@@ -136,13 +152,13 @@ class ReliefPainter {
 		const spot = this.#spots[film.points] ??= findSpot(gl, film.points, DEPTH_UNIT);
 		// Water and glass hide nothing on the film. Here they count, as the land does
 		const depths = film.copyDepth(() => city.drawClearDepth(moved(camera, spot, width, height)));
-		const { eye, near, far, reach, back, right, up } = camera, lens = 1 / camera.zoom, hasSea = about.kind !== 'floating';
+		const { eye, near, far, reach, back, right, up } = camera, lens = 1 / camera.zoom, { ball } = camera, hasSea = about.kind !== 'floating';
 		const density = width / gl.canvas.clientWidth, pixel = 2 * lens / height;
 		gl.useProgram(program);
 		gl.activeTexture(gl.TEXTURE0 + DEPTH_UNIT);
 		gl.bindTexture(gl.TEXTURE_2D, depths);
 		gl.uniform1i(at.depths, DEPTH_UNIT);
-		gl.uniform4f(at.lookAt, pixel, pixel, -width / height * lens, -lens);
+		gl.uniform4f(at.lookAt, pixel, pixel, -width / height * lens, -(1 + camera.lift) * lens);
 		gl.uniform2fv(at.spot, spot);
 		gl.uniform3fv(at.right, right);
 		gl.uniform3fv(at.up, up);
@@ -150,12 +166,17 @@ class ReliefPainter {
 		gl.uniform3f(at.eye, eye[0] - about.middle[0], eye[1], eye[2] - about.middle[1]);
 		gl.uniform2f(at.ends, near, far);
 		gl.uniform3f(at.middle, reach, (far - near * far / reach) / (far - near), eye[1] - back[1] * reach);
+		setBall(gl, at, ball);
+		gl.uniform3f(at.top, camera.x - eye[0], about.sea - BOTTOM - 3, camera.z - eye[2]);
+		gl.uniform1f(at.dip, ball ? seaBelow(camera) * 2 / ball.relief : 0);
 		gl.uniform1f(at.fogFrom, camera.fogFrom);
 		gl.uniform1f(at.pixel, pixel * density);
 		gl.uniform1f(at.width, Math.max(1, density));
 		gl.uniform1f(at.sea, about.sea - BOTTOM);
 		gl.uniform1f(at.bottom, -BOTTOM);
 		gl.uniform1f(at.land, about.radius - SEA_INSIDE);
+		// A planet has no end to the west and east
+		gl.uniform2f(at.half_, about.half ? camera.isPlanet ? 1e9 : about.half[0] - SEA_INSIDE : 0, about.half ? about.half[1] - SEA_INSIDE : 0);
 		gl.uniform1f(at.base, (hasSea ? about.sea : ISLANDS) - BOTTOM);
 		gl.uniform1i(at.hasSea, hasSea);
 		gl.uniform1i(at.colours, colours);
@@ -181,5 +202,5 @@ function moved(camera, spot, width, height) {
 		matrix[i] -= x * matrix[i + 3];
 		matrix[i + 1] -= y * matrix[i + 3];
 	}
-	return Object.create(camera, { matrix: { value: matrix } });
+	return Object.create(camera, { matrix: { value: matrix }, westOf: { value: (...place) => camera.westOf(...place) } });
 }
