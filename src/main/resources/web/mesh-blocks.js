@@ -35,7 +35,26 @@ export function meshBlocks(bytes, shapes) {
 	}
 	free(marks, places, cells, piece.filled);
 	const { faces, parts } = join(solid);
-	return { solid: faces, clear: clear.finish(), parts, lo: piece.lowest, h: height };
+	return { solid: faces, clear: fromBelow(clear, shapes), parts, lo: piece.lowest, h: height };
+}
+
+/**
+ * What is clear lets through only what was painted before it. The eye is above, so the lowest comes first: the water below
+ * ice before the ice. At the same height tops come last.
+ */
+function fromBelow(clear, { facing }) {
+	const faces = clear.used(), sorted = new Uint32Array(faces.length), ends = new Uint32Array(1025);
+	const stepOf = i => (faces[i] >>> 12 & 511) * 2 + (facing[faces[i + 1] & 65535] === UP ? 1 : 0);
+	for (let i = 0; i < faces.length; i += 2) ends[stepOf(i) + 1] += 2;
+	for (let i = 1; i < ends.length; i++) ends[i] += ends[i - 1];
+	for (let i = 0; i < faces.length; i += 2) {
+		const step = stepOf(i), to = ends[step];
+		sorted[to] = faces[i];
+		sorted[to + 1] = faces[i + 1];
+		ends[step] = to + 2;
+	}
+	free(clear.numbers);
+	return sorted;
 }
 
 /** Returns the faces that can be seen: the quad of each, and in another list the number of the cell and the look. */

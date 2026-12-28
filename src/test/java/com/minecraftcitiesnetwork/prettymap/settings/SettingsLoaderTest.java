@@ -151,7 +151,9 @@ class SettingsLoaderTest {
         Assertions.assertTrue(now.acceptMojangDownload());
         Assertions.assertEquals("http://play.example.com:8110", now.link());
         Path file = this.folder.resolve("settings.yml");
-        Files.writeString(file, Files.readString(file).replace("link: ''", "link: map.example.com"));
+        Files.writeString(file, Files.readString(file).replace("link: ''", "link: map.example.com")
+                .replace("only-flat: false", "only-flat: true"));
         Assertions.assertEquals("https://map.example.com", loader.load().with(choices).link());
+        Assertions.assertTrue(loader.load().with(choices).onlyFlat(), "whatever has no choice stays as written");
     }
 }
