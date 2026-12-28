@@ -177,6 +177,10 @@ public final class PrettyMap implements AutoCloseable {
         if (path.equals("props.gz")) {
             return this.props.read(wanted, has);
         }
+        Path own = ownPicture(path);
+        if (own != null) {
+            return Files.exists(own) ? new MapFile(Files.readAllBytes(own), false) : null;
+        }
         String name = path.replaceFirst("^worlds/[^/]+/", "");
         String folder = path.substring(0, path.length() - name.length());
         Opened files = this.worlds.values().stream().filter(shown -> shown.path.equals(folder))
@@ -198,6 +202,21 @@ public final class PrettyMap implements AutoCloseable {
             case "rough.gz" -> files.ground.rough();
             default -> files.ground.tops();
         }, false);
+    }
+
+    /** Where a picture of the server's owner lies: the icon of the server, and what chats show with a link to the map. */
+    private @Nullable Path ownPicture(@NotNull String name) {
+        return switch (name) {
+            case MapServer.ICON_OF_SERVER -> Path.of(name);
+            case MapServer.PREVIEW -> this.folder.resolveSibling(name);
+            default -> null;
+        };
+    }
+
+    private @NotNull MapServer.Card card() {
+        PrettyMapSettings now = this.settings.get();
+        return new MapServer.Card(now.title(), now.link(), Files.exists(Path.of(MapServer.ICON_OF_SERVER)),
+                Files.exists(this.folder.resolveSibling(MapServer.PREVIEW)));
     }
 
     /** Null when there is no such world. No name stands for the first one. */
@@ -285,7 +304,7 @@ public final class PrettyMap implements AutoCloseable {
         }
         Map<String, byte[]> brought = brought();
         return new MapServer.Known("{\"about\":" + about + ",\"rough\":" + rough + ",\"brought\":"
-                + new Gson().toJson(brought.keySet()) + "}", brought);
+                + new Gson().toJson(brought.keySet()) + "}", brought, card());
     }
 
     /** The files that the first picture of the first world needs, by their addresses. None when they are large. */
@@ -360,6 +379,18 @@ public final class PrettyMap implements AutoCloseable {
     /** How many pages are open. */
     public int pages() {
         return this.worlds.values().stream().mapToInt(shown -> shown.feed.pages()).sum();
+    }
+
+    /** Who could open the page so far, in words. */
+    public @NotNull String visits() {
+        return this.server.visits().describe();
+    }
+
+    /** Whether this place of a world is on the map. */
+    public boolean shows(@NotNull String worldId, int x, int z) {
+        return this.worlds.values().stream().filter(shown -> shown.world.id().equals(worldId) && shown.files.get() != null)
+                .map(shown -> shown.world.area())
+                .anyMatch(area -> Math.hypot(x - area.middleX(), z - area.middleZ()) <= area.radius());
     }
 
     /** The port that is open, or -1. */

@@ -104,6 +104,11 @@ class SettingsLoaderTest {
         Assertions.assertEquals("https://map.example.com", loader.load().link());
         Files.writeString(file, own.replace("link: ''", "link: http://10.0.0.1:8110"));
         Assertions.assertEquals("http://10.0.0.1:8110", loader.load().link());
+        // The map's own port knows no https without a certificate
+        Files.writeString(file, own.replace("link: ''", "link: play.example.com:8110"));
+        Assertions.assertEquals("http://play.example.com:8110", loader.load().link());
+        Files.writeString(file, own.replace("link: ''", "link: play.example.com:8443"));
+        Assertions.assertEquals("https://play.example.com:8443", loader.load().link());
         // As in a file from before there was a link
         Files.writeString(file, own.replace("link: ''", ""));
         Assertions.assertEquals("", loader.load().link());
@@ -133,5 +138,20 @@ class SettingsLoaderTest {
         Assertions.assertArrayEquals(new int[] {100, -50, 4000, 0}, world.start().numbers(world), "all of it from above");
         Assertions.assertArrayEquals(new int[] {0, 7, 600, 72}, new StartSettings(0, 7, 600, "3D").numbers(world));
         Assertions.assertArrayEquals(new int[] {100, -50, 4000, 0}, new StartSettings(null, null, -1, "odd").numbers(world));
+    }
+
+    @Test
+    void whatWasChosenByCommandStaysAndTheFileCountsMore() throws IOException {
+        SettingsLoader loader = new SettingsLoader(this.folder, Logger.getLogger("test"));
+        Choices choices = new Choices(this.folder);
+        Assertions.assertFalse(loader.load().with(choices).acceptMojangDownload());
+        choices.acceptDownload();
+        choices.chooseLink("play.example.com:8110");
+        PrettyMapSettings now = loader.load().with(new Choices(this.folder));
+        Assertions.assertTrue(now.acceptMojangDownload());
+        Assertions.assertEquals("http://play.example.com:8110", now.link());
+        Path file = this.folder.resolve("settings.yml");
+        Files.writeString(file, Files.readString(file).replace("link: ''", "link: map.example.com"));
+        Assertions.assertEquals("https://map.example.com", loader.load().with(choices).link());
     }
 }

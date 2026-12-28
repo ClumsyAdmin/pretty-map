@@ -3,6 +3,7 @@ package com.minecraftcitiesnetwork.prettymap.memory;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Optional;
@@ -89,7 +90,10 @@ final class ServerSections {
 
     private static @NotNull MethodHandle field(@NotNull Class<?> owner, @NotNull String name)
             throws ReflectiveOperationException {
-        return MethodHandles.publicLookup().unreflectGetter(owner.getField(name))
+        Field field = owner.getDeclaredField(name);
+        // Minecraft 26.2 hides one that later versions show
+        field.setAccessible(true);
+        return MethodHandles.lookup().unreflectGetter(field)
                 .asType(MethodType.methodType(Object.class, Object.class));
     }
 

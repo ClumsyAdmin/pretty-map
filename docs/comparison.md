@@ -28,7 +28,7 @@ One world, a circle of 6 km across with a large city, drawn from nothing on the 
 | Follow a player | Yes | Yes | Yes | Yes | Not checked |
 | Search | Players, places, coordinates, items in shops with a module | Markers | No | No | Not checked |
 | Markers from plugins | Yes | Yes | Yes | Yes | Yes |
-| Runs on | Paper 26.3 | Paper, Folia, Spigot, Fabric, Forge, NeoForge, Sponge, or without a server | Paper, Fabric, NeoForge, Sponge | Paper, Spigot, Fabric | Paper, Spigot, Fabric, Forge |
+| Runs on | Paper 26.2 to 26.4.1 | Paper, Folia, Spigot, Fabric, Forge, NeoForge, Sponge, or without a server | Paper, Fabric, NeoForge, Sponge | Paper, Spigot, Fabric | Paper, Spigot, Fabric, Forge |
 | Stores the map in | Files | Files or SQL | Files | Files | Files, SQL or S3 |
 
 The other columns come from each project's own documentation and files. Tell us if something is wrong or out of date.

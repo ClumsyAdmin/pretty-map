@@ -34,6 +34,7 @@ class MapServerTest {
     private final LiveFeed feed = new LiveFeed();
     private final HttpClient client = HttpClient.newHttpClient();
     private MapServer server;
+    private MapServer.Card card = new MapServer.Card("Map", "", false, false);
 
     @BeforeEach
     void start() throws IOException {
@@ -45,7 +46,7 @@ class MapServerTest {
         Files.writeString(this.folder.resolve("map/worlds/the_end/chunks.gz"), "private");
         Files.writeString(this.folder.resolve("secret.gz"), "private");
         this.server = new MapServer(this::read, () -> "{}", () -> new MapServer.Known("{\"about\":\"</script>\"}",
-                        Map.of("data/list.gz", new byte[] {1, 2, 3})),
+                        Map.of("data/list.gz", new byte[] {1, 2, 3}), this.card),
                 world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, new NoExtras(),
                 Logger.getLogger("test"));
         this.server.moveTo(new WebAddress("127.0.0.1", 0, null));
@@ -112,6 +113,30 @@ class MapServerTest {
         Assertions.assertEquals("image/png", answer.headers().firstValue("Content-Type").orElse(""));
         Assertions.assertTrue(keeping(answer).contains("immutable"));
         Assertions.assertTrue(keeping(get("/data/parts/sample/0a1c.png")).isEmpty());
+    }
+
+    @Test
+    void chatsAndTabsSeeWhoseMapItIs() throws IOException, InterruptedException {
+        Assertions.assertTrue(get("/").body().contains("<title>Map</title>"));
+        Assertions.assertEquals(404, get("/server-icon.png").statusCode());
+        Files.writeString(this.folder.resolve("map/server-icon.png"), "icon");
+        this.card = new MapServer.Card("Tom & \"Co\" <b>", "https://map.example.com/", true, true);
+        String page = get("/").body();
+        Assertions.assertTrue(page.contains("<title>Tom &amp; &quot;Co&quot; &lt;b></title>"));
+        Assertions.assertTrue(page.contains("content=\"https://map.example.com/preview.png\""));
+        Assertions.assertTrue(page.contains("<link rel=\"icon\" href=\"server-icon.png\">"));
+        Assertions.assertEquals("icon", get("/server-icon.png").body());
+        Assertions.assertEquals(404, get("/preview.png").statusCode());
+    }
+
+    @Test
+    void theOwnerHearsWhoCouldOpenIt() throws IOException, InterruptedException {
+        get("/map.json");
+        Assertions.assertTrue(this.server.visits().describe().startsWith("Nobody"));
+        get("/");
+        Assertions.assertTrue(this.server.visits().describe().startsWith("So far only"));
+        get("/", "X-Forwarded-For", "8.8.8.8");
+        Assertions.assertEquals("It was opened from outside.", this.server.visits().describe());
     }
 
     @Test

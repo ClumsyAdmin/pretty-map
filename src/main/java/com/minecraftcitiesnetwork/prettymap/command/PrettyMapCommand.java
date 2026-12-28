@@ -2,15 +2,20 @@ package com.minecraftcitiesnetwork.prettymap.command;
 
 import com.minecraftcitiesnetwork.prettymap.PrettyMap;
 import com.minecraftcitiesnetwork.prettymap.build.MapWorker;
+import com.minecraftcitiesnetwork.prettymap.build.MapWorld;
+import com.minecraftcitiesnetwork.prettymap.web.WebAddress;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
+import java.net.InetSocketAddress;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
+import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -18,83 +23,178 @@ import org.jetbrains.annotations.Nullable;
 public final class PrettyMapCommand {
 
     public static final String PERMISSION = "prettymap.admin";
+    private static final String ACCEPT = "/prettymap accept";
+    private static final String LINK = "/prettymap link ";
+    /** So many blocks from the ground the map opens at the place of a player, seen from above. */
+    private static final int DISTANCE = 300;
 
-    private final Supplier<PrettyMap> map;
-    private final Supplier<String> link;
-    private final Consumer<Consumer<String>> reload;
+    private final MapOwner owner;
 
-    /**
-     * @param link   where players can open the map; empty when nobody has said
-     * @param reload reads the settings and markers again, and says how that went, maybe in several messages
-     */
-    public PrettyMapCommand(@NotNull Supplier<PrettyMap> map, @NotNull Supplier<String> link,
-                            @NotNull Consumer<Consumer<String>> reload) {
-        this.map = map;
-        this.link = link;
-        this.reload = reload;
+    public PrettyMapCommand(@NotNull MapOwner owner) {
+        this.owner = owner;
     }
 
     public @NotNull LiteralArgumentBuilder<CommandSourceStack> root() {
         return Commands.literal("prettymap")
-                .executes(context -> {
-                    context.getSource().getSender().sendMessage(open(this.link.get(), isAdmin(context.getSource())));
-                    return 1;
-                })
+                .executes(context -> say(context.getSource(), open(context.getSource())))
+                .then(Commands.literal("here").requires(source -> source.getSender() instanceof Player)
+                        .executes(context -> say(context.getSource(), here(context.getSource()))))
+                .then(Commands.literal("accept").requires(PrettyMapCommand::isAdmin)
+                        .executes(context -> accept(context.getSource())))
+                .then(Commands.literal("link").requires(PrettyMapCommand::isAdmin)
+                        .then(Commands.argument("address", StringArgumentType.greedyString())
+                                .executes(context -> {
+                                    this.owner.chooseLink(StringArgumentType.getString(context, "address"),
+                                            text -> say(context.getSource(), text));
+                                    return 1;
+                                })))
                 .then(Commands.literal("status").requires(PrettyMapCommand::isAdmin)
-                        .executes(context -> say(context.getSource(), status(this.map.get()))))
+                        .executes(context -> say(context.getSource(), status())))
                 .then(Commands.literal("redraw").requires(PrettyMapCommand::isAdmin)
                         .executes(context -> say(context.getSource(), redraw())))
                 .then(Commands.literal("reload").requires(PrettyMapCommand::isAdmin)
                         .executes(context -> {
-                            this.reload.accept(text -> say(context.getSource(), text));
+                            this.owner.reload(text -> say(context.getSource(), text));
                             return 1;
                         }));
     }
 
-    /** The address itself is what to click on, so that the console and people on a phone can read it as well. */
-    static @NotNull Component open(@NotNull String link, boolean isAdmin) {
-        if (link.isEmpty()) {
-            return Component.text(isAdmin ? "Set link in plugins/PrettyMap/settings.yml to the address of your map, and use"
-                    + " /prettymap reload. Then this command gives players a link to it."
-                    : "This server has not said where its map is.");
+    /** What an owner has to know before the map can start. */
+    public static @NotNull Component askToAccept(int port) {
+        return Component.text("The map needs Minecraft's textures. They belong to Mojang, so your server downloads its own copy."
+                + " Everybody who can reach port " + port + " will see the map. To agree and start it, use ").append(toRun(ACCEPT));
+    }
+
+    private static @NotNull Component toRun(@NotNull String command) {
+        return Component.text(command, NamedTextColor.AQUA, TextDecoration.UNDERLINED).clickEvent(ClickEvent.runCommand(command));
+    }
+
+    private int accept(@NotNull CommandSourceStack source) {
+        if (this.owner.state() == MapOwner.State.NOT_ACCEPTED || this.owner.state() == MapOwner.State.FAILED) {
+            say(source, "Starting the map. The first time, your server downloads the textures, which can take a minute.");
+            this.owner.accept(isRunning -> say(source, isRunning ? running().appendNewline().append(open(source)) : status()));
+            return 1;
         }
-        return Component.text("Map: ").append(Component.text(link, NamedTextColor.AQUA, TextDecoration.UNDERLINED)
-                .clickEvent(ClickEvent.openUrl(link)));
+        return say(source, status());
+    }
+
+    private @NotNull Component running() {
+        PrettyMap map = this.owner.map();
+        return map == null || map.port() < 0 ? status() : Component.text("The map runs, and fills up from the middle outwards.");
+    }
+
+    private @NotNull Component open(@NotNull CommandSourceStack source) {
+        String link = this.owner.settings().link();
+        if (!link.isEmpty()) {
+            return Component.text("Map: ").append(toOpen(link));
+        }
+        if (!isAdmin(source)) {
+            return Component.text("This server has not said where its map is.");
+        }
+        if (this.owner.state() != MapOwner.State.RUNNING) {
+            return status();
+        }
+        String guess = source.getSender() instanceof Player player ? guess(player.getVirtualHost(), this.owner.settings().webAddress()) : null;
+        if (guess == null) {
+            return Component.text("Say where people can open your map with " + LINK + "<address>. Then this command gives players"
+                    + " a link to it.");
+        }
+        return Component.text("Map: ").append(toOpen(guess)).appendNewline()
+                .append(Component.text("This is a guess, from the name you joined with and the map's port. If it opens, save it, and /prettymap gives players this link: "))
+                .append(toRun(LINK + guess));
+    }
+
+    /** The address itself is what to click on, so that the console and people on a phone can read it as well. */
+    private static @NotNull Component toOpen(@NotNull String link) {
+        return Component.text(link, NamedTextColor.AQUA, TextDecoration.UNDERLINED).clickEvent(ClickEvent.openUrl(link));
+    }
+
+    /**
+     * Where the map probably is, or null. With a certificate the name has to be the right one, and a map that only this
+     * computer can reach has a web server in front.
+     *
+     * @param joined the address that the owner typed into the game
+     */
+    static @Nullable String guess(@Nullable InetSocketAddress joined, @NotNull WebAddress map) {
+        if (joined == null || map.certificate() != null || map.host().equals("localhost") || map.host().startsWith("127.")) {
+            return null;
+        }
+        String host = joined.getHostString().replaceFirst("\\.$", "");
+        if (host.matches("[0-9a-fA-F:]*:[0-9a-fA-F:]*")) {
+            host = "[" + host + "]";
+        } else if (!host.matches("[A-Za-z0-9.-]+")) {
+            return null;
+        }
+        return "http://" + host + ":" + map.port();
+    }
+
+    private @NotNull Component here(@NotNull CommandSourceStack source) {
+        PrettyMap map = this.owner.map();
+        String link = this.owner.settings().link();
+        if (map == null || link.isEmpty() || !(source.getSender() instanceof Player player)) {
+            return open(source);
+        }
+        Location at = player.getLocation();
+        NamespacedKey key = at.getWorld().getKey();
+        String world = MapWorld.idOf(key.getNamespace(), key.getKey());
+        if (!map.shows(world, at.getBlockX(), at.getBlockZ())) {
+            return Component.text("The map does not show this place.");
+        }
+        return Component.text("Map: ").append(toOpen(placeOn(link, world, at.getBlockX(), at.getBlockZ())));
+    }
+
+    /** As readAddress in web/worlds.js reads it. */
+    static @NotNull String placeOn(@NotNull String link, @NotNull String world, int x, int z) {
+        return link.replaceFirst("#.*", "") + "#" + world + "/" + x + "," + z + "," + DISTANCE;
     }
 
     private static boolean isAdmin(@NotNull CommandSourceStack source) {
         return source.getSender().hasPermission(PERMISSION);
     }
 
-    private static int say(@NotNull CommandSourceStack source, @NotNull String text) {
-        source.getSender().sendMessage(Component.text(text));
+    private static int say(@NotNull CommandSourceStack source, @NotNull Component text) {
+        source.getSender().sendMessage(text);
         return 1;
     }
 
-    private @NotNull String redraw() {
-        PrettyMap now = this.map.get();
-        if (now == null || now.worker().hasEnded()) {
-            return status(now);
-        }
-        now.worker().redrawAll();
-        return "Drawing the whole map again. The old one stays on show until then.";
+    private static int say(@NotNull CommandSourceStack source, @NotNull String text) {
+        return say(source, Component.text(text));
     }
 
-    static @NotNull String status(@Nullable PrettyMap map) {
-        if (map == null) {
-            return "The map is not running. The server's log says why.";
+    private @NotNull Component redraw() {
+        PrettyMap map = this.owner.map();
+        if (map == null || map.worker().hasEnded()) {
+            return status();
         }
+        map.worker().redrawAll();
+        return Component.text("Drawing the whole map again. The old one stays on show until then.");
+    }
+
+    private @NotNull Component status() {
+        PrettyMap map = this.owner.map();
+        if (map != null) {
+            return Component.text(status(map));
+        }
+        return switch (this.owner.state()) {
+            case NOT_ACCEPTED -> askToAccept(this.owner.settings().port());
+            case FAILED -> Component.text("The map could not start. The server's log says why. To try again, use ").append(toRun(ACCEPT));
+            default -> Component.text("The map is starting.");
+        };
+    }
+
+    private static @NotNull String status(@NotNull PrettyMap map) {
         MapWorker worker = map.worker();
         return progress(worker) + " Drawn since the start: " + worker.done() + ". Open pages: " + map.pages() + ". "
-                + (map.port() < 0 ? "Nobody can open it: the server's log says why." : "Port: " + map.port() + ".")
+                + (map.port() < 0 ? "Nobody can open it: the server's log says why." : "Port: " + map.port() + ". " + map.visits())
                 + (worker.missed() == 0 ? "" : " Changes that only the saved files showed: " + worker.missed() + ".");
     }
 
-    static @NotNull String progress(@NotNull MapWorker worker) {
+    private static @NotNull String progress(@NotNull MapWorker worker) {
         if (worker.hasEnded()) {
             return "The map does not change any more until the server restarts. The server's log says why.";
         }
-        return (worker.left() == 0 ? "The map is up to date." : "Drawing: " + worker.left() + " patches left.")
+        return (worker.left() == 0 ? "The map is up to date."
+                : (worker.isWaiting() ? "New land waits, as the server is busy: " : "Drawing: ") + worker.left() + " patches left.")
                 + (worker.isInTrouble() ? " Something keeps going wrong. The server's log says what." : "");
     }
 }

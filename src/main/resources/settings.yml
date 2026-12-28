@@ -1,5 +1,5 @@
 # Minecraft's textures belong to Mojang and are not part of this plugin.
-# Set this to true to agree that your server downloads its own copy from Mojang.
+# /prettymap accept agrees that your server downloads its own copy from Mojang, and so does true here.
 accept-mojang-download: false
 
 # The worlds on the map, and the piece of each that is shown. The page opens with the first one.
@@ -29,7 +29,7 @@ worlds:
 #    middle-z: 0
 #    radius: 500
 
-# The name in the browser's tab.
+# The name in the browser's tab, in chats that show a link to the map, and in the game's pause menu.
 title: Map
 
 # With true the map is only seen from straight above: nobody can tilt or turn it, and the buttons 2D and 3D are gone.
@@ -45,6 +45,7 @@ address: 0.0.0.0
 port: 8110
 
 # The address that players type into their browser, such as https://map.example.com. /prettymap gives it to them as a link.
+# /prettymap link sets it as well, but what stands here counts more.
 link: ''
 
 # For https without a web server in front: the files of your certificate, from the server's folder. Renewed files are
