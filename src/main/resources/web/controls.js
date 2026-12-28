@@ -236,17 +236,24 @@ export class Controls {
 
 	/** Changes the distance, while the place under a point of the window stays under it. */
 	#goAway(distance, at) {
-		const camera = this.#camera, isFromAfar = camera.isHeld || this.#keptNow(), before = at && !this.keepsMiddle && this.#placeAt(at);
-		const isNear = before && Math.hypot(before[0] - camera.x, before[1] - camera.z) < camera.d * HORIZON;
-		camera.d = distance;
-		const after = isNear && this.ground(...at);
-		if (after) {
-			camera.x += before[0] - after[0];
-			camera.z += before[1] - after[1];
-			[camera.x, camera.z] = camera.within(camera.x, camera.z);
-			this.#kept = isFromAfar ? this.#keep(before, at) : null;
-		}
+		const camera = this.#camera;
+		if (!at || this.keepsMiddle) camera.d = distance;
+		else this.#carry(at, at, () => camera.d = distance);
 		touch();
+	}
+
+	/** Changes the camera so that the place under one point of the window is under another afterwards. Says whether that worked. */
+	#carry(from, to, change) {
+		const camera = this.#camera, isFromAfar = camera.isHeld || this.#keptNow(), before = this.#placeAt(from);
+		const isNear = before && Math.hypot(before[0] - camera.x, before[1] - camera.z) < camera.d * HORIZON;
+		change();
+		const after = isNear && this.ground(...to);
+		if (!after) return false;
+		camera.x += before[0] - after[0];
+		camera.z += before[1] - after[1];
+		[camera.x, camera.z] = camera.within(camera.x, camera.z);
+		this.#kept = isFromAfar ? this.#keep(before, to) : null;
+		return true;
 	}
 
 	/**
@@ -333,12 +340,15 @@ export class Controls {
 		if (!done) return;
 		if (done.tilt !== undefined) return this.#camera.isOnlyFlat ? this.#slide(0, done.tilt) : this.#swing(0, done.tilt);
 		const { from, to, zoom, turn } = done;
-		const kept = this.#keptNow();
-		if (!this.keepsMiddle) this.#slide(to[0] - from[0], to[1] - from[1]);
-		// The place goes along with the fingers
-		if (kept) this.#kept = this.#keep(kept.place, to);
-		this.zoom(zoom, ...to);
-		if (turn) this.#swing(-turn / DEGREES_PER_PIXEL, 0);
+		const camera = this.#camera, change = () => {
+			camera.d = between(camera.d * zoom, NEAREST, camera.farthest);
+			if (!camera.isOnlyFlat) camera.r = camera.turnWithin(camera.r - turn);
+		};
+		this.stopZoom();
+		if (turn) this.#stopLeaning();
+		if (this.keepsMiddle) change();
+		else if (!this.#carry(from, to, change)) this.#slide(to[0] - from[0], to[1] - from[1]);
+		touch();
 	}
 
 	#release(event) {

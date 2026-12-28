@@ -1,5 +1,5 @@
 // Shows who is where: little people near the camera, with their names, and faces on pins farther away or where something
-// stands before them. Pins and names move on their own, without the city being drawn anew.
+// stands before them or they want no more. Pins and names move on their own, without the city being drawn anew.
 //
 // No two of them lie on top of each other. A pin goes aside, with a line to where the player is, and a name is left out.
 // Who is followed comes first, then who is nearest. The name of anybody shows under the mouse. Switched off in the list of
@@ -14,8 +14,8 @@ import { follow } from './follow.js';
 import { choose } from './player-card.js';
 import { roster } from './roster.js';
 
-/** A pin or a name floats this high above the feet of somebody who is a block high for each block of this. */
-const ABOVE = 2.1 / 1.875;
+/** A pin or a name floats this far above the highest part of somebody, as a share of how tall they are. */
+const ABOVE = .12;
 /** The size of a pin with its tip, and the height of a name, as in players.css. */
 const PIN = 28, PIN_HEIGHT = 34, TIP = 6, NAME = 18;
 /** Where a pin may go, in pixels from its place, the nearest first. */
@@ -96,7 +96,7 @@ class Sign {
 		figure.listen(now);
 		this.depth = depth;
 		this.feet = [feet.left, feet.top];
-		const { left, top } = camera.toScreen(x, y + (figure.isNear ? figure.height : 1.875) * ABOVE, z);
+		const { left, top } = camera.toScreen(x, y + (figure.isNear ? figure.height * (figure.top + ABOVE) : 1.875 * (1 + ABOVE)), z);
 		this.head = [left, top];
 	}
 
@@ -107,7 +107,7 @@ class Sign {
 		const { figure } = this, [x, y] = this.head, isChosen = figure.isFollowed || this === pointed;
 		const isFigure = figure.isNear && hasFigures, isPin = !isFigure || figure.isHidden;
 		if (isFigure) {
-			const [left, bottom] = this.feet, half = figure.tall / 4;
+			const [left, bottom] = this.feet, half = figure.tall / 4 * (1 + Math.abs(Math.sin(figure.pose.lean)));
 			this.box = [Math.min(left, x) - half, Math.min(y, bottom - half), Math.max(left, x) + half, Math.max(bottom, y + half)];
 		}
 		// Nobody sees that go
@@ -127,7 +127,7 @@ class Sign {
 			taken.push(...this.box);
 		}
 		const foot = isPin ? bottom - PIN_HEIGHT : bottom, name = [middle - this.width / 2, foot - NAME, middle + this.width / 2, foot];
-		const isNamed = isChosen || isFigure && figure.isClose && isFree(taken, ...name);
+		const isNamed = isChosen || (isFigure || figure.isPinOnly) && figure.isClose && isFree(taken, ...name);
 		if (isNamed) taken.push(...name);
 		this.#show(isNamed, isPin, step);
 	}

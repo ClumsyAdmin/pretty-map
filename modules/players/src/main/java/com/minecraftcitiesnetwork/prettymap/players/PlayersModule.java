@@ -26,6 +26,8 @@ import org.jetbrains.annotations.NotNull;
 public final class PlayersModule extends SimplePluginModule<PrettyMapPlugin> {
 
     private static final String HIDE = "prettymap.hide";
+    /** Pages add a number that is another one every day, as they keep each picture for good and packs may change. */
+    private static final String ELYTRA = "elytra-";
 
     private volatile boolean hasFaces;
     private PlayerMap shown;
@@ -39,7 +41,8 @@ public final class PlayersModule extends SimplePluginModule<PrettyMapPlugin> {
         this.hasFaces = read(plugin, dataFolder);
         PlayerMap map = new PlayerMap(plugin, dataFolder.resolve("faces"), () -> this.hasFaces);
         try {
-            plugin.addPart(new PagePart(PlayerNews.PART, PlayersModule.class, map::face), map::open);
+            plugin.addPart(new PagePart(PlayerNews.PART, PlayersModule.class,
+                    key -> key.startsWith(ELYTRA) ? plugin.texture("entity/equipment/wings/elytra") : map.face(key)), map::open);
         } catch (IOException ex) {
             map.close();
             throw new UncheckedIOException("Could not add players to the page", ex);
@@ -50,21 +53,26 @@ public final class PlayersModule extends SimplePluginModule<PrettyMapPlugin> {
         this.shown = map;
         PluginManager permissions = plugin.getServer().getPluginManager();
         if (permissions.getPermission(HIDE) == null) {
-            permissions.addPermission(new Permission(HIDE, "Allows players to take themselves off the web map with"
-                    + " /prettymap hide, and to come back", PermissionDefault.TRUE));
+            permissions.addPermission(new Permission(HIDE, "Allows players to choose how much the web map shows of them,"
+                    + " with /prettymap hide and show", PermissionDefault.TRUE));
         }
     }
 
     @Override
     public void declareCommands(@NotNull ModuleCommandRoot root, @NotNull ModuleCommandRegistrar registrar) {
         root.then(command("hide", player -> {
-            new HiddenPlayers(plugin()).hide(player);
+            new MapChoices(plugin()).hide(player);
             player.sendMessage(Component.text("You are off the web map until you use /prettymap show."));
         }));
         root.then(command("show", player -> {
-            new HiddenPlayers(plugin()).show(player);
-            player.sendMessage(Component.text("You are on the web map again."));
-        }));
+            new MapChoices(plugin()).showAll(player);
+            player.sendMessage(Component.text("You are on the web map, also when you fly, glide or ride. To be only a pin,"
+                    + " use /prettymap show pin."));
+        }).then(command("pin", player -> {
+            new MapChoices(plugin()).showPin(player);
+            player.sendMessage(Component.text("You are only a pin on the web map. It does not show your height, which way you"
+                    + " look or what you do."));
+        })));
     }
 
     private static @NotNull LiteralArgumentBuilder<CommandSourceStack> command(@NotNull String name,

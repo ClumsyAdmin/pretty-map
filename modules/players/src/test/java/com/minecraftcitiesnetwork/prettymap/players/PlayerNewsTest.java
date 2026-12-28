@@ -20,11 +20,11 @@ class PlayerNewsTest {
     private final FeedPage page = new FeedPage(this.feed);
 
     private static @NotNull Spot spot(@NotNull UUID id, double x) {
-        return Spot.of(id, id.equals(A) ? "Ann" : "Ben", "", x, 64, -3.25, -90);
+        return Spot.of(id, id.equals(A) ? "Ann" : "Ben", "", x, 64, -3.25, -90, Doing.ON_FOOT);
     }
 
     private static @NotNull String entry(@NotNull UUID id, int x) {
-        return "[\"" + id + "\",\"" + (id.equals(A) ? "Ann" : "Ben") + "\"," + x + ",640,-32,270,\"\"]";
+        return "[\"" + id + "\",\"" + (id.equals(A) ? "Ann" : "Ben") + "\"," + x + ",640,-32,270,0,\"\"]";
     }
 
     @BeforeEach
@@ -37,25 +37,25 @@ class PlayerNewsTest {
         this.news.tell(List.of(spot(A, 1), spot(B, 2)));
         Assertions.assertEquals(List.of(ALL + entry(A, 10) + "," + entry(B, 20) + "]}]"), this.page.heard());
         this.news.tell(List.of(spot(A, 1), spot(B, 2.5)));
-        Assertions.assertEquals(List.of("part [\"players\",{\"moved\":[1,25,640,-32,270]}]"), this.page.heard());
+        Assertions.assertEquals(List.of("part [\"players\",{\"moved\":[1,25,640,-32,270,0]}]"), this.page.heard());
         this.news.tell(List.of(spot(A, 1), spot(B, 2.5)));
         Assertions.assertEquals(List.of(), this.page.heard());
     }
 
     @Test
     void aFaceIsToldWhenItIsThere() {
-        this.news.tell(List.of(Spot.of(A, "Ann", "", 1, 64, 0, 0)));
+        this.news.tell(List.of(Spot.of(A, "Ann", "", 1, 64, 0, 0, Doing.ON_FOOT)));
         this.page.heard();
-        this.news.tell(List.of(Spot.of(A, "Ann", "0a1b", 1, 64, 0, 0)));
-        Assertions.assertEquals(List.of(ALL + "[\"" + A + "\",\"Ann\",10,640,0,0,\"0a1b\"]]}]"), this.page.heard());
-        this.news.tell(List.of(Spot.of(A, "Ann", "0a1b", 2, 64, 0, 0)));
-        Assertions.assertEquals(List.of("part [\"players\",{\"moved\":[0,20,640,0,0]}]"), this.page.heard());
+        this.news.tell(List.of(Spot.of(A, "Ann", "0a1b", 1, 64, 0, 0, Doing.ON_FOOT)));
+        Assertions.assertEquals(List.of(ALL + "[\"" + A + "\",\"Ann\",10,640,0,0,0,\"0a1b\"]]}]"), this.page.heard());
+        this.news.tell(List.of(Spot.of(A, "Ann", "0a1b", 2, 64, 0, 0, Doing.ON_FOOT)));
+        Assertions.assertEquals(List.of("part [\"players\",{\"moved\":[0,20,640,0,0,0]}]"), this.page.heard());
     }
 
     @Test
     void withoutFacesNoneAreTold() {
-        this.news.tell(List.of(Spot.of(A, "Ann", null, 1, 64, 0, 0)));
-        Assertions.assertEquals(List.of(ALL + "[\"" + A + "\",\"Ann\",10,640,0,0]]}]"), this.page.heard());
+        this.news.tell(List.of(Spot.of(A, "Ann", null, 1, 64, 0, 0, Doing.ON_FOOT)));
+        Assertions.assertEquals(List.of(ALL + "[\"" + A + "\",\"Ann\",10,640,0,0,0]]}]"), this.page.heard());
     }
 
     @Test
@@ -83,5 +83,19 @@ class PlayerNewsTest {
         Assertions.assertEquals(List.of(ALL + "]}]"), late.heard());
         this.news.tell(List.of(spot(A, 1)));
         Assertions.assertEquals(List.of(ALL + entry(A, 10) + "]}]"), late.heard());
+    }
+
+    @Test
+    void whoOnlyBeginsToGlideIsSentAgain() {
+        this.news.tell(List.of(spot(A, 1)));
+        this.page.heard();
+        this.news.tell(List.of(Spot.of(A, "Ann", "", 1, 64, -3.25, -90, Doing.GLIDING)));
+        Assertions.assertEquals(List.of("part [\"players\",{\"moved\":[0,10,640,-32,270,2]}]"), this.page.heard());
+    }
+
+    @Test
+    void ofWhoWantsOnlyAPinNothingElseIsTold() {
+        this.news.tell(List.of(Spot.pin(A, "Ann", "", 1, 71, -3.25)));
+        Assertions.assertEquals(List.of(ALL + "[\"" + A + "\",\"Ann\",10,710,-32,0,4,\"\"]]}]"), this.page.heard());
     }
 }

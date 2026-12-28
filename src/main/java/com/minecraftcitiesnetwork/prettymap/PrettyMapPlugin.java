@@ -324,6 +324,17 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener, MapOw
     }
 
     /**
+     * The PNG file of a texture as players see it, for a module that shows it on the page. Null when there is none, or not yet,
+     * as after a start. From any thread.
+     *
+     * @param id such as {@code entity/equipment/wings/elytra}
+     */
+    public byte @Nullable [] texture(@NotNull String id) throws IOException {
+        PrettyMap running = this.map;
+        return running == null ? null : running.texture(id);
+    }
+
+    /**
      * Lays the resource pack of a module before those of the settings. When its content is another one, it has to be
      * named again. The file must not change after that, so that calls for a new file. Main thread only.
      *

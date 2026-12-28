@@ -5,7 +5,7 @@ import com.minecraftcitiesnetwork.prettymap.web.LiveFeed;
 import java.util.List;
 import org.jetbrains.annotations.NotNull;
 
-/** Tells open pages who is there when that changes, and otherwise only who moved. */
+/** Tells open pages who is there when that changes, and otherwise only who moved or does something else. */
 final class PlayerNews {
 
     /** The name of the module's part of the page. */
@@ -81,5 +81,6 @@ final class PlayerNews {
         to.add(spot.y());
         to.add(spot.z());
         to.add(spot.turn());
+        to.add(spot.doing().ordinal());
     }
 }

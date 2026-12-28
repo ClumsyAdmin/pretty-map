@@ -7,7 +7,7 @@ export const CORNER = 12;
 export const SIZE = 64;
 export const HEIGHT = 32;
 /** Which boxes move together. The shader in figure-painter.js knows these numbers. */
-const BODY = 0, RIGHT_ARM = 1, LEFT_ARM = 2, RIGHT_LEG = 3, LEFT_LEG = 4;
+const BODY = 0, RIGHT_ARM = 1, LEFT_ARM = 2, RIGHT_LEG = 3, LEFT_LEG = 4, HEAD = 5, RIGHT_WING = 6, LEFT_WING = 7;
 /** Colours of neighbours must not get in at the edges. */
 const INSET = .02;
 /** What is worn over the skin stands off this far, hats a little more. */
@@ -15,7 +15,7 @@ const WORN = .25, HAT = .5;
 
 /** Each as part, corner, size, where it lies in the skin, where what is worn over it lies, and how far that stands off. */
 const boxesFor = arm => [
-	[BODY, [-4, 24, -4], [8, 8, 8], [0, 0], [32, 0], HAT],
+	[HEAD, [-4, 24, -4], [8, 8, 8], [0, 0], [32, 0], HAT],
 	[BODY, [-4, 12, -2], [8, 12, 4], [16, 16], [16, 32], WORN],
 	[RIGHT_ARM, [-4 - arm, 12, -2], [arm, 12, 4], [40, 16], [40, 32], WORN],
 	[LEFT_ARM, [4, 12, -2], [arm, 12, 4], [32, 48], [48, 48], WORN],
@@ -23,12 +23,26 @@ const boxesFor = arm => [
 	[LEFT_LEG, [0, 0, -2], [4, 12, 4], [16, 48], [0, 48], WORN],
 ];
 
+/** The left wing as the game has it: its joint is at WING_JOINT, and it is a little larger than its picture. */
+const WING = [[-5, 4, -4], [10, 20, 2], [22, 0], 1];
+export const WING_JOINT = [5, 24, -2];
+/** The numbers of corners of both wings. They come last and have a picture of their own. */
+export const WING_CORNERS = 2 * 36;
+
 /** Returns the corners of all triangles. Slim arms are three dots wide. */
 export function makeModel(isSlim) {
 	const numbers = [];
 	for (const [part, corner, size, skin, worn, off] of boxesFor(isSlim ? 3 : 4)) {
 		addBox(numbers, part, corner, size, skin, 0);
 		addBox(numbers, part, corner, size, worn, off);
+	}
+	const [corner, size, skin, off] = WING, wing = [];
+	addBox(wing, LEFT_WING, corner, size, skin, off);
+	numbers.push(...wing);
+	// The right one is its mirror picture
+	for (let i = 0; i < wing.length; i += CORNER) {
+		const [x, y, z, outX, outY, outZ, normalX, ...rest] = wing.slice(i, i + CORNER);
+		numbers.push(-x, y, z, -outX, outY, outZ, -normalX, ...rest.slice(0, -1), RIGHT_WING);
 	}
 	return new Float32Array(numbers);
 }
