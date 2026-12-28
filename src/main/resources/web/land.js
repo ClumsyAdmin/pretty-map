@@ -12,7 +12,7 @@ const LOOKS = 200, CLOSER = 10;
 const STILL = 6, BRIEF = 500;
 
 /** The x and z of the land under a point of the window, also on hills. Buildings do not count. Null in the sky. */
-export function placeAt(clientX, clientY) {
+export function placeAt(clientX, clientY, heightAt = (x, z) => view.heightAt(x, z, GROUND)) {
 	const ground = view.ground(clientX, clientY);
 	if (!ground) return null;
 	const eye = view.eye(), to = [ground[0], view.cam.y - BOTTOM, ground[1]];
@@ -20,7 +20,7 @@ export function placeAt(clientX, clientY) {
 	const shareAt = height => (height - BOTTOM - eye[1]) / (to[1] - eye[1]);
 	const isInside = share => {
 		const [x, y, z] = at(share);
-		return y + BOTTOM < view.heightAt(x, z, GROUND);
+		return y + BOTTOM < heightAt(x, z);
 	};
 	let above = Math.max(0, shareAt(HIGHEST)), step = (shareAt(BOTTOM) - above) / LOOKS;
 	for (let i = 0; i < LOOKS; i++, above += step) {
@@ -36,7 +36,7 @@ export function placeAt(clientX, clientY) {
 }
 
 const hearers = [];
-let hand = null;
+let hand = null, ground = null;
 
 /**
  * Calls `hear` with { x, y, z } whenever somebody clicks or taps the map, but not a marker or a player. When it returns true
@@ -47,6 +47,21 @@ export function onClick(hear) {
 	// Markers and players listen to the canvas, and the panel to the window. In between it is known whose the click is
 	document.addEventListener('pointerdown', press);
 	document.addEventListener('pointerup', release);
+	// where.js tells heights with it too, so it comes in any case
+	import('./marker-ground.js').then(part => {
+		ground = part;
+	});
+}
+
+/** The height that where.js would tell, as far as heights are here. */
+function heightAt(x, z) {
+	let height = view.heightAt(x, z, GROUND);
+	if (ground) {
+		view.whenHeights([], heights => {
+			height = Math.round(ground.steepLandOf(heights)(x, z));
+		});
+	}
+	return height;
 }
 
 function press({ isPrimary, button, ctrlKey, target, clientX, clientY, timeStamp }) {
@@ -63,6 +78,6 @@ function release(event) {
 	if (Math.hypot(event.clientX - x, event.clientY - y) > STILL) return;
 	const place = placeAt(x, y);
 	if (!place) return;
-	const [east, south] = place, spot = { x: east, y: view.heightAt(east, south, GROUND), z: south };
+	const [east, south] = place, spot = { x: east, y: heightAt(Math.floor(east), Math.floor(south)), z: south };
 	if (hearers.some(hear => hear(spot) === true)) event.preventDefault();
 }

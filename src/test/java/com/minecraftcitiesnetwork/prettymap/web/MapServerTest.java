@@ -304,6 +304,19 @@ class MapServerTest {
         }
     }
 
+    /** Measuring costs nothing until somebody does it. */
+    @Test
+    void whatMeasuresLoadsLater() throws IOException, InterruptedException {
+        String page = get("/").body();
+        Assertions.assertTrue(page.contains("id=\"ruler\""));
+        Assertions.assertFalse(page.contains("measure.js"));
+        int end = page.indexOf("/where.js");
+        String folder = page.substring(page.lastIndexOf("page/", end), end);
+        for (String file : new String[] {"measure.js", "measure-line.js", "measure-picture.js", "measure.css"}) {
+            Assertions.assertEquals(200, get("/" + folder + "/" + file).statusCode(), file);
+        }
+    }
+
     @Test
     void openPagesHearTheNews() throws IOException, InterruptedException {
         this.feed.greet("sample", () -> "{\"all\":1}");

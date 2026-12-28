@@ -33,6 +33,6 @@ onClick(({ x, y, z }) => {
 });
 ```
 
-`x` and `z` are the place on the land, also on a hill, and not rounded. Buildings do not count. `y` is about the height of the land there, known for each 8 x 8 blocks in steps of 2, and -64 where there is no land. Far away from the middle of the picture the exact height may still be on its way, and `y` is too low until then. `view.whenHeights` waits for it.
+`x` and `z` are the place on the land, also on a hill, and not rounded. Buildings do not count. `y` is the height that the page itself shows for that place, and as rough ([Measuring](using.md#measuring)), or -64 where there is no land. Far away from the middle of the picture the exact height may still be on its way, and `y` is too low until then. `view.whenHeights` waits for it.
 
 Return `true` to take the click: no other module hears of it, and the open panel stays open. A click on a marker or a player belongs to them and does not come here. Neither does dragging, pinching, holding for longer than half a second, a right click, or a click on the sky. Return at once, so not from an `async` function. The server hears nothing of clicks.

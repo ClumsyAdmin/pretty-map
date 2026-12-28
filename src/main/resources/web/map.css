@@ -18,6 +18,7 @@
 	--minus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 8h11'/%3E%3C/svg%3E");
 	--plus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 8h11M8 2.5v11'/%3E%3C/svg%3E");
 	--copy: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5.5' y='5.5' width='8.5' height='8.5' rx='1.5'/%3E%3Cpath d='M10.5 5.5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9a1.5 1.5 0 0 0 1.5 1.5h2'/%3E%3C/svg%3E");
+	--ruler: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 11 11 1.5 14.5 5 5 14.5zM4 8.5 5.5 10M6.5 6 8.5 8M9 3.5 10.5 5'/%3E%3C/svg%3E");
 	--copied: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 8.5 3.25 3.25L13 4.75'/%3E%3C/svg%3E");
 }
 
@@ -168,6 +169,7 @@ button,
 }
 
 #camera button[aria-pressed=true],
+#camera button[aria-expanded=true],
 #panel button[aria-pressed=true],
 #panel button[aria-expanded=true],
 #worlds a[aria-current] {
@@ -182,6 +184,7 @@ button,
 
 /* One kind of line for all signs */
 #close,
+#ruler,
 #camera [data-zoom] {
 	display: flex;
 	align-items: center;
@@ -191,6 +194,7 @@ button,
 }
 
 #close::before,
+#ruler::before,
 #camera [data-zoom]::before,
 .copies:not(:disabled)::after {
 	content: '';
@@ -204,6 +208,10 @@ button,
 
 #close {
 	--sign: var(--cross);
+}
+
+#ruler {
+	--sign: var(--ruler);
 }
 
 #camera [data-zoom='.5'] {
@@ -251,6 +259,10 @@ button,
 #where b {
 	display: inline-block;
 	min-width: 4ch;
+}
+
+#where b:nth-of-type(2) {
+	min-width: 3ch;
 }
 
 /* What is open */
@@ -507,6 +519,16 @@ button,
 	/* Above the panel */
 	#camera {
 		bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--row) + 16px);
+	}
+
+	/* The coordinates above the buttons, as all of them do not fit beside each other */
+	#camera {
+		display: grid;
+		grid-template-columns: repeat(5, auto);
+	}
+
+	#where {
+		grid-column: 1 / -1;
 	}
 
 	#camera:has(~ #panel.open) {

@@ -34,13 +34,18 @@ export const panel = {
 	/** Adds a part of a module, and its button behind the search. */
 	add(name, part) {
 		const button = document.createElement('button'), before = openerOf(document.querySelector('#worlds'));
-		part.hidden = true;
-		box.append(part);
 		button.type = 'button';
 		button.textContent = name;
+		before.before(button);
+		this.join(button, part);
+	},
+
+	/** Adds a part whose button is somewhere on the page already. */
+	join(button, part) {
+		part.hidden = true;
+		box.append(part);
 		button.setAttribute('aria-controls', part.id);
 		button.setAttribute('aria-expanded', 'false');
-		before.before(button);
 		openers.push(button);
 		listen(button);
 	},

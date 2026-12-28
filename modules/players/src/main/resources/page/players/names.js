@@ -299,6 +299,8 @@ function listenForClicks(canvas) {
 		down = event.isPrimary && event.button === 0 ? [event.clientX, event.clientY] : null;
 	});
 	canvas.addEventListener('pointerup', event => {
+		// Whoever measures wants the place, and not who stands there
+		if (event.defaultPrevented) return;
 		if (!down || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > STILL) return;
 		const sign = signAt(event, event.pointerType === 'touch');
 		if (!sign) return;

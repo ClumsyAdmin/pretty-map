@@ -1,6 +1,7 @@
-// Tells the coordinates under the mouse. Without a mouse, or while it is not on the map, those in the middle of the picture.
-// A click on them copies them. A click on the map with the right button offers those of that place.
+// Tells the coordinates under the mouse, and how high the ground is there. Without a mouse, or while it is not on the map, those
+// in the middle of the picture. A click on them copies x and z. A click on the map with the right button offers those of that place.
 import { canCopy, clear, copyFrom, tell } from './coordinates.js';
+import { BOTTOM } from './heights.js';
 import { placeAt } from './land.js';
 import './view.js';
 
@@ -10,9 +11,19 @@ const STILL = 6;
 const EDGE = 12;
 
 const button = document.querySelector('#where'), spot = document.querySelector('#spot');
-let mouse = null, waiting = 0, pressed = null;
+const ruler = document.querySelector('#ruler');
+let mouse = null, waiting = 0, pressed = null, ground = null;
 
 const shown = () => (mouse && placeAt(...mouse) || [view.cam.x, view.cam.z]).map(Math.floor);
+
+/** How high the ground is. Null as long as that is not known: it is on its way then, and brings a new picture. */
+function heightOf(x, z) {
+	let height = null;
+	const isKnown = ground && view.whenHeights(ground.blocksBeside(x, z), heights => {
+		height = Math.round(ground.steepLandOf(heights)(x, z));
+	});
+	return isKnown && height > BOTTOM ? height : null;
+}
 
 /** Offers the coordinates of a place, right where it was clicked. */
 function offer(x, y) {
@@ -31,7 +42,8 @@ function offer(x, y) {
 
 function renew() {
 	waiting = 0;
-	tell(button, shown());
+	const [x, z] = shown();
+	tell(button, [x, heightOf(x, z), z]);
 }
 
 const later = () => {
@@ -73,3 +85,11 @@ if (canCopy) {
 view.afterPicture.push(later);
 renew();
 button.hidden = false;
+// Only once the map is there, as nothing waits for it
+import('./marker-ground.js').then(part => {
+	ground = part;
+	later();
+});
+// What measures loads with the first click, and takes the button over
+ruler.onclick = () => import('./measure.js').then(({ start }) => start());
+ruler.hidden = false;
