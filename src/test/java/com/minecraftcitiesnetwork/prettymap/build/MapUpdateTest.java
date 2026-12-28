@@ -71,6 +71,7 @@ class MapUpdateTest {
     private final ReadThreads threads = new ReadThreads();
     private final RandomProps props = new RandomProps(this.random, EDGE);
     private PropFiles models;
+    private boolean isWatched = true;
     /** What the settings say of the map. */
     private MapArea area = new MapArea(0, 0, 250, 63);
     /** What is drawn of the world. Null: all of it. */
@@ -105,7 +106,7 @@ class MapUpdateTest {
             this.models = new PropFiles(this.folder);
         }
         WorldDrawing map = new WorldDrawing(new MapWorld("test", "", this.folder.resolve("region"), this.area,
-                WorldKind.LAND), this.folder.resolve(name), live, this.models, this.threads, () -> this.stopAfter <= 0, Logger.getLogger("test"));
+                WorldKind.LAND), this.folder.resolve(name), live, () -> this.isWatched, this.models, this.threads, () -> this.stopAfter <= 0, Logger.getLogger("test"));
         map.showOnly(this.land);
         map.showLooks(new RandomWorld.KnownLooks());
         map.showProps(name.equals("map") ? this.props : this.props.now());
@@ -328,6 +329,33 @@ class MapUpdateTest {
         Assertions.assertTrue(map.isSaveDue(now + 310_000));
         map.save(now);
         Assertions.assertFalse(map.isSaveDue(now + 310_000), "nothing is new");
+    }
+
+    @Test
+    void changesWaitForOthersWhileNobodyLooks() throws IOException {
+        saveWorld();
+        WorldDrawing map = open("map", new Memory());
+        drawAll(map);
+        show(map);
+        this.isWatched = false;
+        long start = LATER - 100_000;
+        this.world.change(0, 0);
+        map.notice(start);
+        Assertions.assertNull(map.next(start + 25_000));
+        this.world.change(0, 0);
+        map.notice(start + 25_000);
+        WorldDrawing.Task task = map.next(start + 35_000);
+        Assertions.assertNotNull(task, "it does not wait longer because of the second one");
+        Assertions.assertTrue(task.isChange());
+        this.isWatched = true;
+        Assertions.assertNotNull(map.next(start + 5_000), "at once when somebody opens the map");
+        Assertions.assertTrue(map.isNoticeDue(start + 25_200));
+        this.isWatched = false;
+        Assertions.assertFalse(map.isNoticeDue(start + 29_000));
+        Assertions.assertTrue(map.isNoticeDue(start + 30_000));
+        drawNow(map);
+        show(map);
+        compareFiles(map, 0);
     }
 
     @Test

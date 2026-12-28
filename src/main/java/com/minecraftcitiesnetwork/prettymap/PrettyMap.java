@@ -179,7 +179,7 @@ public final class PrettyMap implements AutoCloseable {
         String path = this.folders.of(world.id(), place == 0);
         Shown shown = new Shown(world, path, new LiveFeed(), new AtomicReference<>());
         this.worlds.put(place, shown);
-        this.worker.add(world, this.folder.resolve(path), live, (store, ground) -> {
+        this.worker.add(world, this.folder.resolve(path), live, shown.feed::isWatched, (store, ground) -> {
             shown.feed.startAt(store.version());
             shown.files.set(new Opened(store, ground));
         });

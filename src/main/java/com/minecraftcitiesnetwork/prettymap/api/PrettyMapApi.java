@@ -47,7 +47,8 @@ public interface PrettyMapApi {
      * <p>The answer is what the map shows from afar, so it is not exact. There is one number for each 8 x 8 blocks,
      * rounded down to steps of 2 blocks. Single masts and small gaps do not count. The ground is that of the 72 x 72 blocks
      * around the place, near their lowest, so on a slope it is lower than where one would stand. Water counts as roof and as
-     * ground. A change of the world is in there about a second later. To put somebody on their feet, ask the world itself.
+     * ground. A change of the world is in there about a second later, or half a
+     * minute later while nobody has the map open. To put somebody on their feet, ask the world itself.
      *
      * @param world a {@link org.bukkit.World} or its key
      * @param x     the block

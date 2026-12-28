@@ -37,7 +37,7 @@ import org.jetbrains.annotations.Nullable;
 public final class MapWorker implements Runnable {
 
     /** How often to ask the server what is different in its memory. */
-    private static final long NOTICE_EVERY = 200;
+    private static final long NOTICE_EVERY = WorldDrawing.NOTICE_EVERY;
     /** How often to look for chunks that were saved again. */
     private static final long LOOK_EVERY = 5_000;
     /** While the server is busy, changes may take this share of the time in percent, and new land none. */
@@ -73,7 +73,7 @@ public final class MapWorker implements Runnable {
 
     /** @param folder where its map lies */
     private record Added(@NotNull MapWorld world, @NotNull Path folder, @NotNull LiveChunks live,
-                         @NotNull BiConsumer<PieceStore, GroundMap> whenOpen) {
+                         @NotNull BooleanSupplier isWatched, @NotNull BiConsumer<PieceStore, GroundMap> whenOpen) {
     }
 
     private final Queue<Added> added = new ConcurrentLinkedQueue<>();
@@ -130,12 +130,13 @@ public final class MapWorker implements Runnable {
     /**
      * Takes one more world on. Any thread may call this.
      *
-     * @param folder   where its map lies
-     * @param whenOpen gets the files of the map, before anything is drawn
+     * @param folder    where its map lies
+     * @param isWatched whether any page is open that shows it. Otherwise changes are drawn at leisure
+     * @param whenOpen  gets the files of the map, before anything is drawn
      */
     public void add(@NotNull MapWorld world, @NotNull Path folder, @NotNull LiveChunks live,
-             @NotNull BiConsumer<PieceStore, GroundMap> whenOpen) {
-        this.added.add(new Added(world, folder, live, whenOpen));
+             @NotNull BooleanSupplier isWatched, @NotNull BiConsumer<PieceStore, GroundMap> whenOpen) {
+        this.added.add(new Added(world, folder, live, isWatched, whenOpen));
     }
 
     /**
@@ -320,7 +321,11 @@ public final class MapWorker implements Runnable {
         long now = System.currentTimeMillis();
         if (now - this.lastNotice >= NOTICE_EVERY) {
             this.lastNotice = now;
-            each("look for changes in", world -> world.notice(now));
+            each("look for changes in", world -> {
+                if (world.isNoticeDue(now)) {
+                    world.notice(now);
+                }
+            });
         }
         if (now - this.lastLook >= LOOK_EVERY) {
             this.lastLook = now;
@@ -460,7 +465,7 @@ public final class MapWorker implements Runnable {
     private void openAdded() {
         for (Added next = this.added.poll(); next != null; next = this.added.poll()) {
             try {
-                WorldDrawing drawing = new WorldDrawing(next.world, next.folder, next.live, this.propFiles,
+                WorldDrawing drawing = new WorldDrawing(next.world, next.folder, next.live, next.isWatched, this.propFiles,
                         this.readers, this::isStopped, this.logger);
                 drawing.showLooks(this.shapes);
                 drawing.showProps(this.props.getOrDefault(next.world.id(), Props.NONE));

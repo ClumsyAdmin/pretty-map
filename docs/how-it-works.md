@@ -1,6 +1,7 @@
 # How it works
 
 - One thread for all worlds looks at the loaded chunks in the server's memory, five times a second. So it finds every change, whoever made it: players, commands, water, fire or other plugins. It draws only what the change can be seen in, and open pages get only the difference. A new block shows up in less than a second.
+- While nobody has the map open there is no hurry: it looks every 5 seconds, and a change waits half a minute for others in the same place. Whoever opens the map gets the changes that still wait within moments. Heights for plugins and websites, and pictures below links, can be that old then.
 - The same thread looks every 5 seconds which chunks the server has saved again. That finds what was built while the map was off.
 - While drawing rests to keep to `core-percent`, all of that goes on. A change does not wait because of new land: new land waits longer instead.
 - On a server that keeps its chunks in another way than Paper 26.2 to 26.4.1, the map uses Bukkit's events and copies of chunks instead. Changes by commands and by some plugins then take longer to show up.

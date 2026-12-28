@@ -50,6 +50,12 @@ final class WorldDrawing {
     private static final long SAVE_LAND_EVERY = 60_000;
     /** Changes are in the journals as well. */
     private static final long SAVE_EVERY = 300_000;
+    /** How often to ask the server what is different in its memory. */
+    static final long NOTICE_EVERY = 200;
+    /** The same while no page is open. The server keeps no chunk that is gone for longer than three times this. */
+    private static final long NOTICE_AT_LEISURE = 5_000;
+    /** So long changes wait for others in the same place while no page is open. Most places are built at again and again. */
+    private static final long LEISURE = 30_000;
     /** Somebody may be watching a place that changed, so it is shown at once, but not more often than this. */
     private static final long SHOW_CHANGE_EVERY = 200;
     /** From far away a change is so small that it can wait for others. */
@@ -69,6 +75,7 @@ final class WorldDrawing {
     private final MapWorld world;
     private final MapArea area;
     private final LiveChunks live;
+    private final BooleanSupplier isWatched;
     private final RegionFolder regions;
     private final ReadAhead readAhead;
     private final SharedChunks shared = new SharedChunks();
@@ -113,17 +120,22 @@ final class WorldDrawing {
     private int left;
     private long lastSave = System.currentTimeMillis();
     private long lastShown;
+    private long lastNotice;
     private long lastGround;
     private boolean isChangeUnsent;
     private boolean isUnsaved;
     private int missed;
 
-    /** @param isStopped whether to leave everything as it is now, and only write it down */
-    WorldDrawing(@NotNull MapWorld world, @NotNull Path folder, @NotNull LiveChunks live, @NotNull PropFiles models,
-                 @NotNull ReadThreads threads, @NotNull BooleanSupplier isStopped, @NotNull Logger logger) throws IOException {
+    /**
+     * @param isWatched whether any page is open that shows this world
+     * @param isStopped whether to leave everything as it is now, and only write it down
+     */
+    WorldDrawing(@NotNull MapWorld world, @NotNull Path folder, @NotNull LiveChunks live,
+                 @NotNull BooleanSupplier isWatched, @NotNull PropFiles models, @NotNull ReadThreads threads, @NotNull BooleanSupplier isStopped, @NotNull Logger logger) throws IOException {
         this.world = world;
         this.area = world.area();
         this.live = live;
+        this.isWatched = isWatched;
         this.models = models;
         this.regions = new RegionFolder(world.regions());
         this.readAhead = new ReadAhead(world.regions(), threads);
@@ -367,7 +379,7 @@ final class WorldDrawing {
         }
         this.left = open.size() + this.flights.size();
         ChunkLedger.Place built = this.waiting.first();
-        if (built != null && this.waiting.dueAt(built) <= now) {
+        if (built != null && this.waiting.dueAt(built) + leisure() <= now) {
             // Below zero, so that it comes before new land, and what waits for longest comes first
             return new Task(this, built, this.waiting.dueAt(built) - now - 1.0, true);
         }
@@ -387,7 +399,17 @@ final class WorldDrawing {
     /** When the next change here may be drawn, in milliseconds. */
     long changeDue() {
         ChunkLedger.Place built = this.waiting.first();
-        return built == null ? Long.MAX_VALUE : this.waiting.dueAt(built);
+        return built == null ? Long.MAX_VALUE : this.waiting.dueAt(built) + leisure();
+    }
+
+    /** Not part of when they are due, so that all are when somebody opens the map. */
+    private long leisure() {
+        return this.isWatched.getAsBoolean() ? 0 : LEISURE;
+    }
+
+    /** Whether it is time for {@link #notice}. */
+    boolean isNoticeDue(long now) {
+        return now - this.lastNotice >= (this.isWatched.getAsBoolean() ? NOTICE_EVERY : NOTICE_AT_LEISURE);
     }
 
     /** When there is something to show the next time, in milliseconds. */
@@ -413,6 +435,7 @@ final class WorldDrawing {
 
     /** Asks the server which chunks in its memory are different. */
     void notice(long now) {
+        this.lastNotice = now;
         noticeProps(now);
         this.noticed.addAll(this.live.changed());
         // The server names each only once, so when one cannot be looked at, the others wait here for the next time
