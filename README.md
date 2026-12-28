@@ -18,7 +18,7 @@ A fast 3D web map of your Minecraft world, for Paper
 | **With markers** | **As a globe** |
 | <img src="docs/images/markers.jpg" alt="Train lines, stations and places on the map"> | <img src="docs/images/globe.jpg" alt="Another world as a planet, from far away"> |
 
-- **Quick to draw:** a city 6 km across in about a minute, in 59 MB on disk.
+- **Quick to draw:** a city 6 km across in about a minute, in 58 MB on disk.
 - **Always up to date:** a new block shows in less than a second, on pages that are open too.
 - **Easy on your server:** drawing takes half a processor core unless you allow more, and stops while the server is busy.
 - **One jar:** no database and no other program.
@@ -54,7 +54,7 @@ The same city, a circle 6 km across, drawn from nothing on the same computer (Ap
 | View | 3D | 3D | Flat |
 | Time | **64 s** | 1 h 16 min | 15 s |
 | Processor time | **1.1 min** | 153 min | 0.8 min |
-| Space on disk | **59 MB** | 2.2 GB | 16 MB |
+| Space on disk | **58 MB** | 2.2 GB | 16 MB |
 
 PrettyMap was allowed one processor core here, and BlueMap had its default of one thread. We measured this ourselves on one world, so yours will give other figures. [How we measured, and when another map suits you better](docs/comparison.md).
 
