@@ -27,6 +27,8 @@ public final class Assets implements AutoCloseable {
     private static final List<String> ATLASES = List.of("blocks", "items");
 
     private final List<Path> roots = new ArrayList<>();
+    /** The packs themselves. */
+    private final List<Path> packs = new ArrayList<>();
     private final List<FileSystem> open = new ArrayList<>();
     /** Those asked for last: a block has many states, and all of them are in the same file. */
     private final Map<String, List<JsonObject>> lastStates = new LinkedHashMap<>(16, .75f, true) {
@@ -54,6 +56,7 @@ public final class Assets implements AutoCloseable {
                 folders.add(zip.getPath(""));
             }
         }
+        this.packs.addAll(folders);
         JsonObject game = folders.stream().map(folder -> json(folder.resolve("version.json"))).filter(Objects::nonNull)
                 .findFirst().orElse(null);
         for (Path folder : folders) {
@@ -95,6 +98,21 @@ public final class Assets implements AutoCloseable {
             this.models.put(id, found);
         }
         return this.models.get(id);
+    }
+
+    /** How it is in a biome. Only the game's own are in here, as its file holds its data pack too. */
+    @Nullable Climate climate(@NotNull String biome) {
+        for (Path pack : this.packs) {
+            JsonObject found = json(pack.resolve("data").resolve(path("worldgen/biome", biome, ".json")));
+            if (found != null) {
+                try {
+                    return Climate.read(found);
+                } catch (RuntimeException ex) {
+                    this.logger.warning("The biome " + biome + " cannot be read and looks like plains: " + ex.getMessage());
+                }
+            }
+        }
+        return null;
     }
 
     /** The description of an item. */

@@ -1,5 +1,7 @@
 package com.minecraftcitiesnetwork.prettymap.web;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -9,6 +11,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -35,6 +38,8 @@ class MapServerTest {
     private final HttpClient client = HttpClient.newHttpClient();
     private MapServer server;
     private MapServer.Card card = new MapServer.Card("Map", "", false, false);
+    private String title = "Map";
+    private byte @Nullable [] appIcon;
 
     @BeforeEach
     void start() throws IOException {
@@ -45,9 +50,9 @@ class MapServerTest {
         Files.writeString(this.folder.resolve("map/worlds/the_end/0/1_1.gz"), "end");
         Files.writeString(this.folder.resolve("map/worlds/the_end/chunks.gz"), "private");
         Files.writeString(this.folder.resolve("secret.gz"), "private");
-        this.server = new MapServer(this::read, () -> "{}", () -> new MapServer.Known("{\"about\":\"</script>\"}",
+        this.server = new MapServer(this::read, () -> this.title, () -> "{}", () -> new MapServer.Known("{\"about\":\"</script>\"}",
                         Map.of("data/list.gz", new byte[] {1, 2, 3}), this.card),
-                world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, new NoExtras(),
+                world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, new SomeExtras(),
                 Logger.getLogger("test"));
         this.server.moveTo(new WebAddress("127.0.0.1", 0, null));
     }
@@ -68,7 +73,7 @@ class MapServerTest {
         return new PagePart("sample", MapServerTest.class, MapServerTest::picture);
     }
 
-    private static final class NoExtras implements MapServer.Extras {
+    private final class SomeExtras implements MapServer.Extras {
 
         @Override
         public byte @NotNull [] markers(@NotNull String worldId, @Nullable String layerId) {
@@ -78,6 +83,11 @@ class MapServerTest {
         @Override
         public byte @Nullable [] icon(@NotNull String name) {
             return name.equals("shop") ? new byte[] {1} : null;
+        }
+
+        @Override
+        public byte @Nullable [] appIcon() {
+            return MapServerTest.this.appIcon;
         }
     }
 
@@ -191,6 +201,42 @@ class MapServerTest {
     }
 
     @Test
+    void theMapCanBeInstalledUnderItsTitle() throws IOException, InterruptedException {
+        Assertions.assertTrue(get("/").body().contains("href=\"app.webmanifest\""));
+        this.title = "The \"city\"";
+        HttpResponse<String> answer = get("/app.webmanifest");
+        Assertions.assertEquals("application/manifest+json", answer.headers().firstValue("Content-Type").orElse(""));
+        Assertions.assertEquals("no-cache", keeping(answer));
+        JsonObject app = JsonParser.parseString(answer.body()).getAsJsonObject();
+        Assertions.assertEquals("The \"city\"", app.get("name").getAsString());
+        Assertions.assertEquals("standalone", app.get("display").getAsString());
+        // A web server in front may have the map in a folder
+        Assertions.assertEquals("./", app.get("start_url").getAsString());
+        JsonObject icon = app.getAsJsonArray("icons").get(0).getAsJsonObject();
+        Assertions.assertEquals("512x512", icon.get("sizes").getAsString());
+        Assertions.assertEquals("any maskable", icon.get("purpose").getAsString());
+        Assertions.assertEquals("image/png",
+                get("/" + icon.get("src").getAsString()).headers().firstValue("Content-Type").orElse(""));
+    }
+
+    @Test
+    void theAppTakesTheIconOfTheOwner() throws IOException, InterruptedException {
+        String before = icon().get("src").getAsString();
+        this.appIcon = ByteBuffer.allocate(24).putInt(16, 256).putInt(20, 256).array();
+        JsonObject icon = icon();
+        Assertions.assertEquals("256x256", icon.get("sizes").getAsString());
+        // Nobody knows whether it bears being cut to a circle
+        Assertions.assertEquals("any", icon.get("purpose").getAsString());
+        Assertions.assertNotEquals(before, icon.get("src").getAsString(), "installed apps look for another address");
+        Assertions.assertEquals("24", get("/app.png").headers().firstValue("Content-Length").orElse(""));
+    }
+
+    private @NotNull JsonObject icon() throws IOException, InterruptedException {
+        return JsonParser.parseString(get("/app.webmanifest").body()).getAsJsonObject().getAsJsonArray("icons").get(0)
+                .getAsJsonObject();
+    }
+
+    @Test
     void thePageIsSentPackedToThoseWhoTakeIt() throws IOException, InterruptedException {
         HttpResponse<String> plain = get("/view.js");
         Assertions.assertTrue(plain.body().contains("import"));
@@ -266,6 +312,20 @@ class MapServerTest {
         Assertions.assertEquals(200, first.statusCode());
         String tag = first.headers().firstValue("ETag").orElseThrow();
         Assertions.assertEquals(304, get("/", "If-None-Match", tag).statusCode());
+    }
+
+    /** Older versions of Safari let only the first script wait for view.js, so start.js starts the others after it. */
+    @Test
+    void scriptsThatNeedTheViewWaitForIt() throws IOException, InterruptedException {
+        this.server.show(List.of(sample()));
+        String page = get("/").body();
+        String waiting = page.substring(page.indexOf("<template id=\"later\">"), page.indexOf("</template>"));
+        for (String script : new String[] {"/where.js", "/sample/sample.js", "/search.js"}) {
+            Assertions.assertTrue(waiting.contains(script + "\"></script>"), script);
+            Assertions.assertEquals(1, page.split(script + "\"></script>", -1).length - 1, script);
+            // Sent for at once all the same
+            Assertions.assertTrue(page.contains(script + "\">\n"), script);
+        }
     }
 
     @Test

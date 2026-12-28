@@ -8,6 +8,12 @@ In `settings.yml` each world can have a `start`: the place in the middle, how ma
 
 Up to 40,000 blocks from the middle to each side. Such worlds need memory for the view from afar: by our estimate about 340 MB for 66,000 x 33,000 blocks. We have not run one that large.
 
+## As an app
+
+People can install the map as an app, with its own icon and window: on an iPhone with Share and "Add to Home Screen", in Chrome and Edge with "Install". Chrome and Edge offer that only over [https](https.md). The map still needs a connection.
+
+The app has the name in `title`. For your own icon, put a square PNG file, best 512 pixels wide, into `plugins/PrettyMap/app-icon.png` and run `/prettymap reload`. Use one without transparent parts, as an iPhone makes them black.
+
 ## Several worlds
 
 `worlds` in `settings.yml` lists what is on the map. The page then has a switch between them, and opens with the first one. The Nether is drawn without its roof.
@@ -48,11 +54,11 @@ The map shows the coordinates under the mouse, and on a phone those in the middl
 
 ## Players
 
-With the module players, players are on the map of the world they are in, with their name and face. Spectators, invisible players, players hidden by a vanish plugin and those who used `/prettymap hide` are not. Without the module nobody is on it.
+With the module players, players are on the map of the world they are in. Near the camera they are little people with their own skin, who walk through the streets and disappear behind houses and trees. Farther away, from straight above, and where something stands before them, each is a face on a pin. Close up everybody has their name, and otherwise it shows under the mouse. Where many stand in one spot, not all pins have room: come closer, or use the list. Spectators, invisible players, players hidden by a vanish plugin and those who used `/prettymap hide` are not. Without the module nobody is on it.
 
 People can switch the players off for themselves under Layers. A player they follow stays on the map.
 
-For the faces your server gets the skins of players on the map from `textures.minecraft.net`, once for each skin, and keeps the 8 x 8 dots of the face in `plugins/PrettyMap/modules/players/faces/`. The browsers of visitors only ever ask your server. `faces: false` in the module's `config.yml` turns this off.
+For this your server gets the skins of players on the map from `textures.minecraft.net`, once for each skin, and keeps them in `plugins/PrettyMap/modules/players/faces/`. The browsers of visitors only ever ask your server. With `faces: false` in the module's `config.yml` all look the same: plain grey people and white pins.
 
 ## Finding the map
 
@@ -70,7 +76,7 @@ A link in a chat such as Discord shows the `title` of `settings.yml`. Put a pict
 | `/prettymap link <address>` | Says where players can open the map | `prettymap.admin` |
 | `/prettymap status` | Says how much is left to draw, how many pages are open, and whether somebody from outside could open the map | `prettymap.admin` |
 | `/prettymap redraw` | Draws everything again; the old map stays on show | `prettymap.admin` |
-| `/prettymap reload` | Reads the title, the link, the drawing speed, the address, port and certificate, `markers.yml`, the icons and the settings of modules again; worlds, packs and aliases need a restart | `prettymap.admin` |
+| `/prettymap reload` | Reads the title, the link, the drawing speed, the address, port and certificate, `markers.yml`, the icons, also that of the app, and the settings of modules again; worlds, packs and aliases need a restart | `prettymap.admin` |
 | `/prettymap hide` | Takes you off the map, also after a restart. Needs the module players | `prettymap.hide` |
 | `/prettymap show` | Brings you back. Needs the module players | `prettymap.hide` |
 

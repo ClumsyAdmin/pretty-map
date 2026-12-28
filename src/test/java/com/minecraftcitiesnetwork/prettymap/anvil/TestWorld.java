@@ -100,11 +100,33 @@ public final class TestWorld {
                     }
                 }
                 out.writeByte(0);
+                writeBiomes(out, section.biomes());
                 out.writeByte(0);
             }
             out.writeByte(0);
         }
         return bytes.toByteArray();
+    }
+
+    private static void writeBiomes(@NotNull DataOutputStream out, @NotNull Biomes biomes) throws IOException {
+        out.writeByte(10);
+        out.writeUTF("biomes");
+        out.writeByte(9);
+        out.writeUTF("palette");
+        out.writeByte(8);
+        out.writeInt(biomes.names().length);
+        for (String name : biomes.names()) {
+            out.writeUTF(name);
+        }
+        if (biomes.data() != null) {
+            out.writeByte(12);
+            out.writeUTF("data");
+            out.writeInt(biomes.data().length);
+            for (long packed : biomes.data()) {
+                out.writeLong(packed);
+            }
+        }
+        out.writeByte(0);
     }
 
     private static byte @NotNull [] chunk(@NotNull String block, @NotNull String first, int packing)

@@ -14,6 +14,8 @@ const LINES_BEHIND = .18;
  * the world would run across every house in a street.
  */
 const BEHIND_REACH = 3, BEHIND_MORE = 200, NO_END = 1e9;
+/** Closer than this many blocks nothing more counts as far away. */
+const NEARBY = 400;
 /** How many pixels are added to the line around the chosen marker. */
 const CHOSEN = 3;
 /** The numbers of a point: place 3, box 4, place in the sheet 4, how visible 1. */
@@ -154,7 +156,8 @@ export class MarkerPainter {
 		const common = {
 			matrix: new Float32Array(camera.matrix), at: [middle[0] - eye[0], HEIGHT_OF_ZERO - eye[1], middle[1] - eye[2]],
 			lens, density, pull: PULL * lens, picture: [gl.canvas.width, gl.canvas.height],
-			scale: camera.zoom * gl.canvas.height / 2, wider: 0, ...settingsOf(camera.ball), around: wayAround(view.about),
+			scale: camera.zoom * gl.canvas.height / 2, wider: 0, looksAt: Math.max(NEARBY, camera.d),
+			...settingsOf(camera.ball), around: wayAround(view.about),
 		};
 		const lists = layers.map(id => this.#layers.get(id)).filter(Boolean);
 		gl.enable(gl.BLEND);
@@ -174,7 +177,7 @@ export class MarkerPainter {
 		if (chosen?.shape) {
 			const outline = follow(chosen.shape.lines);
 			this.#fill(this.#chosen, outline, outline.length / LINE, gl.STREAM_DRAW);
-			this.#drawTwice(this.#lines, { ...common, wider: CHOSEN }, [this.#chosen], 1);
+			this.#drawTwice(this.#lines, { ...common, wider: CHOSEN, looksAt: NO_END }, [this.#chosen], 1);
 		}
 		gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
 		signs.sheet.use();

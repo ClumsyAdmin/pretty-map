@@ -1,15 +1,24 @@
 // Mouse, fingers, keys and buttons.
 import { NEAREST } from './camera.js';
 import { touch } from './redraw.js';
-import { shareOf, zoomTowards } from './travel.js';
+import { shareOf, Spring } from './spring.js';
+import { leadOf, nextDistance } from './travel.js';
 import { TwoFingers } from './two-fingers.js';
 
 const STEEPEST = 86;
 const DEGREES_PER_PIXEL = .3;
 /** How many blocks a held key moves per millisecond, for each block of distance. */
 const KEY_SPEED = .0012, KEY_TURN = .08;
-/** The keys that do the same as the buttons, and how fast both zoom, in milliseconds. */
-const ZOOM_KEYS = { '+': .5, '=': .5, '-': 2 }, ZOOM_PACE = 90;
+/** How long the map takes to get going with a key, and to come to rest after it, in milliseconds. */
+const KEY_START = 50, KEY_STOP = 80;
+/** The keys that do the same as the buttons, and what is left of each step while one is held and comes many times a second. */
+const ZOOM_KEYS = { '+': .5, '=': .5, '-': 2 }, HELD = .15;
+/** How fast buttons and keys zoom and lean, and how fast the wheel zooms, see spring.js. */
+const PACE = 100, WHEEL_PACE = 80;
+/** Below so many pixels at a time it is a touchpad, which moves smoothly by itself and only needs its steps rounded off. */
+const NOTCH = 40, TOUCHPAD_PACE = 20;
+/** What is further away than so many times the camera's distance does not stay under the pointer: there a pixel is a long way. */
+const HORIZON = 9;
 const KEYS = { forward: ['w', 'arrowup'], back: ['s', 'arrowdown'], left: ['a', 'arrowleft'], right: ['d', 'arrowright'] };
 /** A finger that only taps slips about this far, in pixels. */
 const SLIP = 6;
@@ -22,6 +31,12 @@ const ANGLED = 48, LOW = 72;
 /** Up to so many degrees it is flat, and up to so many more or less ANGLED. */
 const FLAT_TO = 15, ANGLED_TO = 60;
 const between = (value, least, most) => Math.min(most, Math.max(least, value));
+
+/** Gets going and comes to rest, instead of starting and stopping at once. */
+function follow(pull, wanted, dt) {
+	const next = pull + (wanted - pull) * shareOf(dt, wanted ? KEY_START : KEY_STOP);
+	return wanted || Math.abs(next) > .01 ? next : 0;
+}
 
 /**
  * Safari takes a pinch for its overview of tabs, and a swipe for going back, unless the page says at once that a finger is
@@ -43,9 +58,15 @@ export class Controls {
 	#flat = document.querySelector('#flat');
 	#solid = document.querySelector('#solid');
 	#keys = new Set();
+	/** How the camera should lean and turn, or null. */
 	#goal = null;
-	/** The distance that the buttons zoom to, or null. */
-	#distance = null;
+	#leaning = new Spring(PACE);
+	#turning = new Spring(PACE);
+	/** Where it zooms to: { distance, at }, with the point of the window that keeps its place, or null for the middle. */
+	#zoom = null;
+	#zooming = new Spring(PACE);
+	/** How the keys move the map: ahead, to the right, and round, each between -1 and 1. */
+	#pull = [0, 0, 0];
 	#speed = [0, 0];
 	#lastMove = 0;
 	#dragged = 0;
@@ -87,12 +108,14 @@ export class Controls {
 		canvas.addEventListener('wheel', event => {
 			event.preventDefault();
 			// Two fingers on a touchpad arrive as a wheel with the ctrl key held down
-			const amount = between(event.deltaY, -60, 60) * (event.ctrlKey ? .01 : .0035);
-			this.zoom(Math.exp(amount), event.clientX, event.clientY);
+			const factor = Math.exp(between(event.deltaY, -60, 60) * (event.ctrlKey ? .01 : .0035));
+			const isNotch = Math.abs(event.deltaY) >= NOTCH;
+			if (event.ctrlKey && !isNotch) this.zoom(factor, event.clientX, event.clientY);
+			else this.#zoomBy(factor, [event.clientX, event.clientY], isNotch ? WHEEL_PACE : TOUCHPAD_PACE);
 		}, { passive: false });
 		addEventListener('keydown', event => {
 			if (event.metaKey || event.ctrlKey || /INPUT|TEXTAREA/.test(event.target.tagName)) return;
-			if (ZOOM_KEYS[event.key]) this.#zoomBy(ZOOM_KEYS[event.key]);
+			if (ZOOM_KEYS[event.key]) this.#zoomBy(ZOOM_KEYS[event.key] ** (event.repeat ? HELD : 1));
 			this.#keys.add(event.key.toLowerCase());
 		});
 		addEventListener('keyup', event => this.#keys.delete(event.key.toLowerCase()));
@@ -110,14 +133,27 @@ export class Controls {
 	}
 
 	stop() {
-		this.#goal = this.#distance = null;
+		this.stopZoom();
+		this.#stopLeaning();
 		this.#speed = [0, 0];
+		this.#pull = [0, 0, 0];
+	}
+
+	stopZoom() {
+		this.#zoom = null;
+		this.#zooming.stop();
+	}
+
+	#stopLeaning() {
+		this.#goal = null;
+		this.#leaning.stop();
+		this.#turning.stop();
 	}
 
 	/** Goes on with whatever is moving. */
 	move(dt) {
 		if (this.#goal) this.#approach(dt);
-		if (this.#distance) this.#comeCloser(dt);
+		if (this.#zoom) this.#comeCloser(dt);
 		this.#moveByKeys(dt);
 		if (!this.hands.size && Math.hypot(...this.#speed) > .01) {
 			this.#slide(this.#speed[0] * dt, this.#speed[1] * dt);
@@ -126,11 +162,11 @@ export class Controls {
 	}
 
 	#approach(dt) {
-		const camera = this.#camera, goal = this.#goal, share = 1 - Math.exp(-dt / 90);
-		const turn = (goal.r - camera.r + 540) % 360 - 180;
-		camera.p += (goal.p - camera.p) * share;
-		camera.r += turn * share;
-		if (Math.abs(goal.p - camera.p) + Math.abs(turn) < .1) {
+		const camera = this.#camera, goal = this.#goal, turn = (goal.r - camera.r + 540) % 360 - 180;
+		const lean = this.#leaning.move(goal.p - camera.p, dt, .05), rest = this.#turning.move(turn, dt, .05);
+		camera.p = between(goal.p - lean, 0, STEEPEST);
+		camera.r += turn - rest;
+		if (!lean && !rest) {
 			Object.assign(camera, goal);
 			this.#goal = null;
 		}
@@ -138,32 +174,41 @@ export class Controls {
 		this.showPitch();
 	}
 
-	/** Zooms towards the middle of the picture. Several clicks add up. */
-	#zoomBy(factor) {
-		const camera = this.#camera;
-		this.#distance = between((this.#distance ?? camera.d) * factor, NEAREST, camera.farthest);
+	/** Zooms towards a point of the window, or the middle of the picture. Several clicks and notches add up. */
+	#zoomBy(factor, at = null, pace = PACE) {
+		const camera = this.#camera, goal = this.#zoom?.distance ?? camera.d;
+		// Who turns the wheel back does not have to wait for the rest of the way
+		const isTooLate = at && (goal - camera.d) * (factor - 1) < 0 && (goal * factor - camera.d) * (factor - 1) < 0;
+		let distance = (isTooLate ? camera.d : goal) * factor;
+		// A flick on a touchpad asks for far more than anybody wants. It ends soon after the fingers do
+		if (at) distance = between(distance, camera.d * Math.exp(-leadOf(pace)), camera.d * Math.exp(leadOf(pace)));
+		this.#zoom = { distance: between(distance, NEAREST, camera.farthest), at };
+		this.#zooming.pace = pace;
 		touch();
 	}
 
 	#comeCloser(dt) {
-		touch();
-		if (!zoomTowards(this.#camera, this.#distance, shareOf(dt, ZOOM_PACE))) return;
-		this.#distance = null;
+		const camera = this.#camera, { distance, at } = this.#zoom;
+		this.#goAway(nextDistance(this.#zooming, camera, distance, dt), at);
+		if (camera.d !== Math.min(distance, camera.farthest)) return;
+		this.stopZoom();
 		this.#onRest();
 	}
 
 	#moveByKeys(dt) {
 		const camera = this.#camera, isHeld = name => KEYS[name].some(key => this.#keys.has(key));
-		const ahead = isHeld('forward') - isHeld('back'), aside = isHeld('right') - isHeld('left');
+		const wanted = [isHeld('forward') - isHeld('back'), isHeld('right') - isHeld('left'), this.#keys.has('e') - this.#keys.has('q')];
+		// Not while it only comes to rest, or it would end what somebody has started since
+		if (wanted[0] || wanted[1]) this.#onPan();
+		this.#pull = this.#pull.map((pull, i) => follow(pull, wanted[i], dt));
+		const [ahead, aside, turn] = this.#pull;
 		if (ahead || aside) {
-			this.#onPan();
 			this.#aim();
 			const step = camera.d * KEY_SPEED * dt;
 			camera.x += (camera.forward[0] * ahead + camera.right[0] * aside) * step;
 			camera.z += (camera.forward[2] * ahead + camera.right[2] * aside) * step;
 			touch();
 		}
-		const turn = this.#keys.has('e') - this.#keys.has('q');
 		if (turn && !camera.isOnlyFlat) {
 			camera.r += turn * dt * KEY_TURN;
 			touch();
@@ -181,19 +226,21 @@ export class Controls {
 		return this.#camera.groundAt(clientX - box.left, clientY - box.top, this.#canvas.clientWidth, this.#canvas.clientHeight);
 	}
 
-	/** Changes the distance, while the place under the pointer stays under it. */
+	/** Zooms at once, for fingers: they are smooth by themselves. The place under the pointer stays under it. */
 	zoom(factor, clientX, clientY) {
-		const camera = this.#camera, before = this.ground(clientX, clientY);
-		camera.d = between(camera.d * factor, NEAREST, camera.farthest);
-		this.#distance = null;
-		const after = this.ground(clientX, clientY);
-		if (before && after && !this.keepsMiddle) {
-			const x = before[0] - after[0], z = before[1] - after[1];
-			// Near the horizon a pixel is a long way
-			if (Math.hypot(x, z) < camera.d * 2) {
-				camera.x += x;
-				camera.z += z;
-			}
+		this.stopZoom();
+		this.#goAway(between(this.#camera.d * factor, NEAREST, this.#camera.farthest), [clientX, clientY]);
+	}
+
+	/** Changes the distance, while the place under a point of the window stays under it. */
+	#goAway(distance, at) {
+		const camera = this.#camera, before = at && !this.keepsMiddle && this.ground(...at);
+		const isNear = before && Math.hypot(before[0] - camera.x, before[1] - camera.z) < camera.d * HORIZON;
+		camera.d = distance;
+		const after = isNear && this.ground(...at);
+		if (after) {
+			camera.x += before[0] - after[0];
+			camera.z += before[1] - after[1];
 		}
 		touch();
 	}
@@ -213,7 +260,7 @@ export class Controls {
 		if (this.#camera.isOnlyFlat) return;
 		this.#camera.r += dx * DEGREES_PER_PIXEL;
 		this.#camera.p = between(this.#camera.p - dy * DEGREES_PER_PIXEL, 0, STEEPEST);
-		this.#goal = null;
+		this.#stopLeaning();
 		touch();
 		this.showPitch();
 	}
@@ -222,6 +269,7 @@ export class Controls {
 		this.#canvas.setPointerCapture(event.pointerId);
 		this.hands.set(event.pointerId, [event.clientX, event.clientY]);
 		this.#speed = [0, 0];
+		this.#pull = [0, 0, 0];
 		this.#dragged = 0;
 		this.#lastMove = event.timeStamp;
 		this.#countFingers();
@@ -232,6 +280,8 @@ export class Controls {
 		if (!was) return;
 		const is = [event.clientX, event.clientY], dx = is[0] - was[0], dy = is[1] - was[1];
 		this.hands.set(event.pointerId, is);
+		// The wheel still turns, and the place goes along with the hand
+		if (this.#zoom?.at) this.#zoom.at = is;
 		if (this.#two) {
 			this.#moveByTwo();
 		} else if (!this.#camera.isOnlyFlat && (event.buttons & 2 || event.ctrlKey || event.shiftKey)) {

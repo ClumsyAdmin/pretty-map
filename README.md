@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/logo.svg" alt="" width="128" height="128">
+
 # PrettyMap
 
 A fast 3D web map of your Minecraft world, for Paper
@@ -14,7 +16,7 @@ A fast 3D web map of your Minecraft world, for Paper
 | --- | --- | --- |
 | <img src="docs/images/street.jpg" alt="Buildings and train tracks from close by"> | <img src="docs/images/flat.jpg" alt="The same city from straight above"> | <img src="docs/images/markers.jpg" alt="Train lines, stations and places on the map"> |
 
-- **Quick to draw:** a city 6 km across in about a minute, in 52 MB on disk.
+- **Quick to draw:** a city 6 km across in about a minute, in 56 MB on disk.
 - **Always up to date:** a new block shows in less than a second, on pages that are open too.
 - **Easy on your server:** drawing takes half a processor core unless you allow more, and stops while the server is busy.
 - **One jar:** no database and no other program.
@@ -45,9 +47,9 @@ The same city, a circle 6 km across, drawn from nothing on the same computer (Ap
 | | PrettyMap | BlueMap 5.31 | squaremap 1.4.4 |
 | --- | --- | --- | --- |
 | View | 3D | 3D | Flat |
-| Time | **58 s** | 1 h 16 min | 15 s |
-| Processor time | **0.9 min** | 153 min | 0.8 min |
-| Space on disk | **52 MB** | 2.2 GB | 16 MB |
+| Time | **64 s** | 1 h 16 min | 15 s |
+| Processor time | **1.1 min** | 153 min | 0.8 min |
+| Space on disk | **56 MB** | 2.2 GB | 16 MB |
 
 PrettyMap was allowed one processor core here, and BlueMap had its default of one thread. We measured this ourselves on one world, so yours will give other figures. [How we measured, and when another map suits you better](docs/comparison.md).
 
@@ -70,12 +72,13 @@ Small jars for `plugins/PrettyMap/modules/`. Take only those you want. [What eac
 
 | Jar | Needs | Shows |
 | --- | --- | --- |
-| `prettymap-players` | | Players with their names and faces |
+| `prettymap-players` | | Players as little people with their own skins |
 | `prettymap-realty` | Realty, WorldGuard | Plots for sale and for rent |
 | `prettymap-chestshop` | ChestShop and Treasury of [hibernia-economy](https://github.com/ParadauxIO/hibernia-economy) | Shops, and which sells an item for the least |
 | `prettymap-directions` | Directions, WorldGuard | Stations and bus stops |
 | `prettymap-chunkyborder` | Chunky, ChunkyBorder | The border of each world |
 | `prettymap-griefprevention` | GriefPrevention or GriefPrevention3D | Claims |
+| `prettymap-playerwarps` | PlayerWarps by Olzie | Warps, with search |
 | `prettymap-nexo` | Nexo 1.31 | Furniture and your own textures |
 
 ## More
@@ -85,7 +88,7 @@ Small jars for `plugins/PrettyMap/modules/`. Take only those you want. [What eac
 - [Https and reverse proxies](docs/https.md)
 - [How it works](docs/how-it-works.md)
 
-It draws heights from -64 to 319. Banners, text on signs and night are not drawn yet.
+It draws heights from -64 to 319. Patterns on banners, text on signs and night are not drawn yet.
 
 ## Licence
 

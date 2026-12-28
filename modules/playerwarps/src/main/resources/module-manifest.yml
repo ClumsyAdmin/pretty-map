@@ -1,0 +1,5 @@
+module-name: playerwarps
+entry-class: com.minecraftcitiesnetwork.prettymap.playerwarps.PlayerWarpsModule
+author: MCCitiesNetwork
+expected-plugin-class: com.minecraftcitiesnetwork.prettymap.PrettyMapPlugin
+reloadable: true

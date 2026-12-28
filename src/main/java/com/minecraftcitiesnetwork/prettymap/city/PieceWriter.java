@@ -23,6 +23,7 @@ final class PieceWriter {
     private int kindCount;
     private int lengthCount;
     private int placeCount;
+    private final Picture picture = new Picture();
     /** The pieces of one patch, one after the other. */
     private ByteBuffer out = ByteBuffer.allocate(1 << 20);
 
@@ -80,44 +81,31 @@ final class PieceWriter {
         if (skin == null) {
             return cells;
         }
-        this.kindCount = 0;
-        ByteBuffer worn = finish(skin);
-        // The first may lie in older memory, when there was no room left for the second
-        if (worn.array() == cells.array()) {
-            return this.out.slice(cells.arrayOffset(), cells.capacity() + worn.capacity());
-        }
+        ByteBuffer worn = this.picture.write(skin);
         return ByteBuffer.allocate(cells.capacity() + worn.capacity()).put(cells).put(worn).flip();
+    }
+
+    /** The picture that a whole patch wears from afar. Null when there is nothing. */
+    @Nullable ByteBuffer write(char @Nullable [] fromAfar) {
+        return fromAfar == null ? null : this.picture.write(fromAfar);
+    }
+
+    /** Puts more bytes behind the piece that was written last. */
+    @NotNull ByteBuffer append(@NotNull ByteBuffer piece, byte @NotNull [] more) {
+        if (more.length == 0) {
+            return piece;
+        }
+        if (this.out.remaining() < more.length) {
+            return ByteBuffer.allocate(piece.capacity() + more.length).put(piece).put(more).flip();
+        }
+        this.out.put(more);
+        return this.out.slice(piece.arrayOffset(), piece.capacity() + more.length);
     }
 
     private void forgetKinds() {
         for (int i = 0; i < this.kindCount; i++) {
             this.placeOf[this.kinds[i]] = 0;
         }
-    }
-
-    /** Writes a list of colours, and for each spot its place in there: one byte, or two when there are many. */
-    private @NotNull ByteBuffer finish(char @NotNull [] skin) {
-        char[] spots = new char[skin.length];
-        for (int i = 0; i < skin.length; i++) {
-            spots[i] = (char) placeOf(skin[i]);
-        }
-        forgetKinds();
-        boolean isShort = this.kindCount <= 256;
-        int size = 2 + 2 * this.kindCount + (isShort ? 1 : 2) * spots.length;
-        int start = reserve(size);
-        byte[] out = this.out.array();
-        out[start] = (byte) this.kindCount;
-        out[start + 1] = (byte) (this.kindCount >> 8);
-        int at = add(out, start + 2, this.kinds, this.kindCount);
-        if (isShort) {
-            for (int i = 0; i < spots.length; i++) {
-                out[at + i] = (byte) spots[i];
-            }
-        } else {
-            add(out, at, spots, spots.length);
-        }
-        this.out.position(start + size);
-        return this.out.slice(start, size);
     }
 
     /** Makes room for so many bytes, and returns where they begin. */

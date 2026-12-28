@@ -43,7 +43,7 @@ public final class PieceStore {
     private static final long QUIET = 30_000;
     /** The first line of the list of loose files. Without it, all were packed by an older version, and not as small as they get. */
     private static final String PACKING = "packing 2\n";
-    private static final Pattern LOOSE = Pattern.compile("(\\d)/(-?\\d+)_(-?\\d+)");
+    private static final Pattern LOOSE = Pattern.compile("(\\d+)/(-?\\d+)_(-?\\d+)");
     /** After the server was killed, versions go on this much higher, in case some were given out that nobody noted. */
     private static final int LEAP = 1000;
     /** Pages multiply versions by 16, and are quicker as long as that fits into 31 bits. */
@@ -324,6 +324,11 @@ public final class PieceStore {
         this.unzipped = this.packer.unzip(Files.readAllBytes(file(key)), this.unzipped);
         this.old = Dense.isFor(key.level) ? this.dense.widen(this.unzipped) : this.unzipped;
         return true;
+    }
+
+    /** The four pieces of a file, empty where there is none. Only good until the next file is read or written. */
+    @NotNull List<ByteBuffer> parts(@NotNull Key key) throws IOException {
+        return Arrays.stream(split(load(key))).map(part -> ByteBuffer.wrap(part.from, part.start, part.length).slice()).toList();
     }
 
     /** The four pieces of the file that was loaded last. */

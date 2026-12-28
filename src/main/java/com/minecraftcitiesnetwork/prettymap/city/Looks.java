@@ -11,6 +11,10 @@ public interface Looks {
     /** The air of rooms behind glass, which the page draws only from close by. */
     int ROOM = 65534;
 
+    BiomeColours WHITE = new BiomeColours(0xffffff, 0xffffff, 0xffffff);
+    /** Where nobody knows of a biome. */
+    String USUAL_BIOME = "minecraft:plains";
+
     int numberOf(@NotNull String state);
 
     /** Fills its whole place and lets no light through. */
@@ -20,8 +24,25 @@ public interface Looks {
 
     boolean isWater(int state);
 
-    /** Red, green and blue from 0 to 255. */
+    /**
+     * Red, green and blue from 0 to 255, without what a biome paints. Above them lies which of the {@link BiomeColours} a
+     * block is painted with, or 0, as hardly any is and asking for that too would take time.
+     */
     int colour(int state);
+
+    /** The colour of what is painted, before it is. Comes on top of {@link #colour}. */
+    default int painted(int state) {
+        return 0;
+    }
+
+    /**
+     * The colours of a biome. Equal ones are the same object.
+     *
+     * @param x and z are where it is, as swamps have grass of two colours
+     */
+    default @NotNull BiomeColours biome(@NotNull String name, int x, int z) {
+        return WHITE;
+    }
 
     /** How much of its place a block fills, from 0 to 1. */
     float fill(int state);

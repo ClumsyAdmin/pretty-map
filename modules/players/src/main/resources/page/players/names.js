@@ -1,94 +1,196 @@
-// Names over the players' heads. They move on their own, without the city being drawn anew.
+// Shows who is where: little people near the camera, with their names, and faces on pins farther away or where something
+// stands before them. Pins and names move on their own, without the city being drawn anew.
 //
-// No two names lie on top of each other. Where there is no room for a name only the face is shown, and where there is no
-// room for that either, nothing: the list has everybody, and coming closer makes room. Who is followed comes first, then
-// who is nearest. Switched off in the list of layers, only who is followed has a name.
+// No two of them lie on top of each other. A pin goes aside, with a line to where the player is, and a name is left out.
+// Who is followed comes first, then who is nearest. The name of anybody shows under the mouse. Switched off in the list of
+// layers, only who is followed is shown.
 import { isShown, listLayers } from '../layers.js';
 import { parts } from '../parts.js';
+import { stir } from '../redraw.js';
 import '../view.js';
 import { showFace } from './faces.js';
+import { canDraw, drawFigures, Figure } from './figures.js';
 import { follow } from './follow.js';
 import { choose } from './player-card.js';
 import { roster } from './roster.js';
 
-/** Heights in the picture are counted from the bottom of the world, and a name floats above the head. */
-const ABOVE = 64 + 2.3;
-/** The width and height of a sign with only a face, as in players.css. */
-const SMALL = 20;
-/** A sign that grows needs this much more room than one that stays as it is, so that nothing flips back and forth. */
+/** A pin or a name floats this high above the feet of somebody who is a block high for each block of this. */
+const ABOVE = 2.1 / 1.875;
+/** The size of a pin with its tip, and the height of a name, as in players.css. */
+const PIN = 28, PIN_HEIGHT = 34, TIP = 6, NAME = 18;
+/** Where a pin may go, in pixels from its place, the nearest first. */
+const ASIDE = [0, 1, 2].flatMap(row => [0, 1, -1, 2, -2].map(column => [column * (PIN + 2), -row * (PIN + 4)]))
+	.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+/** What moves to a better place needs this much more room there, so that nothing flips back and forth. */
 const ROOM = 6;
 /** Who comes first is decided this often, in milliseconds. */
 const RANK_EVERY = 1000;
-/** Who has a name already keeps it until somebody else is clearly nearer. */
+/** Who comes first stays that until somebody else is clearly nearer. */
 const STAY = .8;
 /** Steps in a pixel. Smaller movements nobody can see. */
 const STEPS = 32;
-/** How far beside a sign a click or a finger still counts, in pixels. */
+/** Pins and names come and go in this many milliseconds, and a frame counts for at most LONGEST of them. */
+const FADE = 130, LONGEST = 34;
+/** How far beside somebody a click or a finger still counts, in pixels. */
 const NEAR_MOUSE = 1, NEAR_FINGER = 12;
 /** A click that moved further than this was meant for the map. */
 const STILL = 6;
 /** The first in the list of layers. No layer of markers can have this id. */
 const LAYER = { id: ':players', name: 'Players', order: -Infinity, shown: true };
-const GONE = 0, FACE = 1, NAME = 2;
 
 const box = document.createElement('div');
 box.id = 'names';
 box.ariaHidden = 'true';
 view.canvas.after(box);
-let signs = [], camera, rankedAt = -Infinity, waiting = 0, isPlaced = false;
+let signs = [], camera, rankedAt = -Infinity, waiting = 0, drawnAt = 0, placedAt = 0;
+/** What the little people in the picture look like. */
+let drawn = '';
+/** Who is under the mouse. */
+let pointed = null;
 
 class Sign {
-	left = 0;
-	top = 0;
-	/** Undefined until it has a place. */
-	shows;
+	#left = 0;
+	#top = 0;
+	#classes = '';
+	/** How much there is of all of it, and of the name in it, between 0 and 1. */
+	#shown = 0;
+	#name = 0;
+	#opacity = 0;
+	/** Goes from 1 to 0 where the ball begins to hide them. */
+	seen = 1;
+	#isPin = false;
+	isFading = false;
+	/** Which of ASIDE the pin has. */
+	#aside = 0;
+	/** Where it takes clicks: left, top, right and bottom, or null when it is not in the picture. */
+	box = null;
 
 	constructor(player) {
 		this.player = player;
+		this.figure = new Figure(player);
 		this.element = document.createElement('b');
-		this.element.append(player.name);
+		this.name = document.createElement('span');
+		this.name.append(player.name);
+		this.pin = document.createElement('u');
+		this.element.append(this.name, this.pin, document.createElement('i'));
+		this.element.className = 'named';
 		box.append(this.element);
 	}
 
 	/** Reading a size makes the browser lay out the page, so all signs are made first and measured then. */
 	measure() {
-		this.width ??= this.element.offsetWidth;
-		this.height ??= this.element.offsetHeight;
+		this.width ??= this.name.offsetWidth;
 	}
 
-	/** The widest this sign may be here: its name, only its face, or nothing. Takes the room for itself. */
-	fit(x, y, taken) {
-		for (const kind of [NAME, FACE]) {
-			const width = kind === NAME ? this.width : SMALL, height = kind === NAME ? this.height : SMALL;
-			const left = x - width / 2, top = y - height, more = kind > this.shows ? ROOM : 0;
-			if (left > innerWidth || top > innerHeight || left + width < 0 || y < 0) return GONE;
-			if (isFree(taken, left - more, top - more, left + width + more, y + more)) {
-				taken.push(left, top, left + width, y);
-				this.box = [left, top, left + width, y];
-				return kind;
+	/** Finds out where in the picture the player is, and how large. */
+	look(now, isAllowed) {
+		const { matrix: m, lean, ball } = camera, { figure } = this;
+		figure.step(now);
+		figure.isFollowed = this.player.id === follow.id;
+		const [x, y, z] = figure.at, feet = camera.toScreen(x, y, z), { depth } = feet;
+		this.seen = feet.seen;
+		this.isAhead = isAllowed && depth > 0 && this.seen > 0;
+		// While the world is curved everybody is a pin: one sees them from too far away to tell who stands how
+		figure.see(this.isAhead && !ball ? Math.hypot(m[1], m[5], m[9]) * innerHeight / 2 / depth : 0, lean);
+		if (!this.isAhead) return;
+		figure.listen(now);
+		this.depth = depth;
+		this.feet = [feet.left, feet.top];
+		const { left, top } = camera.toScreen(x, y + (figure.isNear ? figure.height : 1.875) * ABOVE, z);
+		this.head = [left, top];
+	}
+
+	/** Takes the room it needs, or shows nothing. @param step how much of a fade this frame is */
+	fit(taken, hasFigures, step) {
+		this.box = null;
+		if (!this.isAhead) return this.#show(false, false, step);
+		const { figure } = this, [x, y] = this.head, isChosen = figure.isFollowed || this === pointed;
+		const isFigure = figure.isNear && hasFigures, isPin = !isFigure || figure.isHidden;
+		if (isFigure) {
+			const [left, bottom] = this.feet, half = figure.tall / 4;
+			this.box = [Math.min(left, x) - half, Math.min(y, bottom - half), Math.max(left, x) + half, Math.max(bottom, y + half)];
+		}
+		// Nobody sees that go
+		if (x < -PIN || y < 0 || x > innerWidth + PIN || y > innerHeight + PIN) return this.#show(false, false, 1);
+		if (isPin) {
+			const aside = this.#findRoom(x, y, taken);
+			if (aside < 0 && !isChosen) {
+				// Nobody can click what is not there
+				this.box = null;
+				return this.#show(false, false, step);
 			}
+			this.#goAside(Math.max(0, aside));
 		}
-		return GONE;
+		const [middle, bottom] = this.#foot(isPin);
+		if (isPin) {
+			this.box = [middle - PIN / 2, bottom - PIN_HEIGHT, middle + PIN / 2, bottom];
+			taken.push(...this.box);
+		}
+		const foot = isPin ? bottom - PIN_HEIGHT : bottom, name = [middle - this.width / 2, foot - NAME, middle + this.width / 2, foot];
+		const isNamed = isChosen || isFigure && figure.isClose && isFree(taken, ...name);
+		if (isNamed) taken.push(...name);
+		this.#show(isNamed, isPin, step);
 	}
 
-	show(kind, x, y, seen) {
-		if (kind !== this.shows) {
-			this.element.hidden = kind === GONE;
-			this.element.classList.toggle('small', kind === FACE);
-			this.shows = kind;
+	/** Where the pin or the name stands. */
+	#foot(isPin) {
+		const [x, y] = this.head, [dx, dy] = ASIDE[isPin ? this.#aside : 0];
+		return [x + dx, y + dy];
+	}
+
+	#findRoom(x, y, taken) {
+		return ASIDE.findIndex(([dx, dy], i) => {
+			const more = i === this.#aside ? 0 : ROOM, left = x + dx - PIN / 2, bottom = y + dy;
+			return isFree(taken, left - more, bottom - PIN_HEIGHT - more, left + PIN + more, bottom + more);
+		});
+	}
+
+	#goAside(aside) {
+		if (aside === this.#aside) return;
+		this.#aside = aside;
+		const [dx, dy] = ASIDE[aside], down = TIP - dy;
+		this.element.style.setProperty('--long', `${Math.hypot(dx, down)}px`);
+		this.element.style.setProperty('--turn', `${Math.atan2(dx, down)}rad`);
+	}
+
+	#show(isNamed, isPin, step) {
+		const isWanted = isNamed || isPin, shown = towards(this.#shown, isWanted, step);
+		// What goes keeps its looks until it is gone
+		if (isWanted) {
+			// A name that comes together with its pin does not fade on its own
+			const name = this.#shown ? towards(this.#name, isNamed, step) : +isNamed;
+			if (name !== this.#name) this.name.style.opacity = name;
+			this.#name = name;
+			this.#isPin = isPin;
 		}
-		if (kind === GONE) return;
-		if (seen !== this.seen) {
-			this.seen = seen;
-			this.element.style.opacity = seen;
+		this.#shown = shown;
+		if (shown * this.seen !== this.#opacity) {
+			this.#opacity = shown * this.seen;
+			this.element.style.opacity = this.#opacity;
 		}
+		this.isFading = shown !== +isWanted || isWanted && this.#name !== +isNamed;
+		if (this.element.hidden !== !shown) this.element.hidden = !shown;
+		if (!shown || !this.isAhead) return;
+		const classes = `${this.#name ? 'named ' : ''}${this.#isPin ? 'pinned ' : ''}${this.#isPin && this.#aside ? 'aside ' : ''}${this.figure.isFollowed ? 'followed ' : ''}`;
+		if (classes !== this.#classes) {
+			this.#classes = classes;
+			this.element.className = classes;
+		}
+		const [x, y] = this.#foot(this.#isPin);
 		const left = Math.round(x * STEPS) / STEPS, top = Math.round(y * STEPS) / STEPS;
-		if (left === this.left && top === this.top) return;
-		this.left = left;
-		this.top = top;
+		if (left === this.#left && top === this.#top) return;
+		this.#left = left;
+		this.#top = top;
 		this.element.style.transform = `translate(${left}px, ${top}px) translate(-50%, -100%)`;
 	}
+
+	remove() {
+		this.element.remove();
+		this.figure.leave();
+	}
 }
+
+const towards = (amount, isWanted, step) => isWanted ? Math.min(1, amount + step) : Math.max(0, amount - step);
 
 /** `taken` holds left, top, right and bottom of each sign, one after the other. */
 function isFree(taken, left, top, right, bottom) {
@@ -98,25 +200,29 @@ function isFree(taken, left, top, right, bottom) {
 	return true;
 }
 
-function place(now) {
-	if (!camera) return;
+/** Finds out how everybody looks now. Returns the little people, the farthest first. */
+function look(now) {
 	if (now - rankedAt > RANK_EVERY) rank(now);
-	const taken = [], areShown = isShown(LAYER);
-	for (const sign of signs) {
-		if (!areShown && sign.player.id !== follow.id) {
-			sign.show(GONE);
-			continue;
-		}
-		const [x, y, z] = sign.player.at(now), { left, top, depth, seen } = camera.toScreen(x, y + ABOVE, z);
-		sign.show(depth > 0 && seen > 0 ? sign.fit(left, top, taken) : GONE, left, top, seen);
-	}
+	const areShown = isShown(LAYER);
+	for (const sign of signs) sign.look(now, areShown || sign.player.id === follow.id);
+	const near = signs.filter(({ figure }) => figure.isNear);
+	if (!near.length || !canDraw(wake)) return [];
+	return near.sort((a, b) => b.depth - a.depth).map(({ figure }) => figure);
+}
+
+function place(hasFigures, now) {
+	const taken = [], step = Math.min(LONGEST, now - placedAt) / FADE;
+	placedAt = now;
+	for (const sign of signs) sign.fit(taken, hasFigures, step);
+	if (signs.some(({ isFading }) => isFading)) wake();
 }
 
 function rank(now) {
 	rankedAt = now;
+	const first = new Set(signs.slice(0, signs.length >> 1));
 	for (const sign of signs) {
 		const { id } = sign.player, [x, y, z] = sign.player.at(now);
-		const away = Math.hypot(...camera.from(x, y + ABOVE, z)) * (sign.shows === NAME ? STAY : 1);
+		const away = Math.hypot(...camera.from(x, y + 64, z)) * (first.has(sign) ? STAY : 1);
 		sign.rank = id === follow.id ? -1 : away;
 	}
 	signs.sort((a, b) => a.rank - b.rank);
@@ -127,35 +233,65 @@ function renew() {
 	const old = new Map(signs.map(sign => [sign.player, sign]));
 	signs = roster.players.map(player => old.get(player) ?? new Sign(player));
 	const now = new Set(signs);
-	for (const sign of old.values()) if (!now.has(sign)) sign.element.remove();
-	for (const sign of signs) showFace(sign.element, sign.player);
+	for (const sign of old.values()) if (!now.has(sign)) sign.remove();
+	if (!now.has(pointed)) pointed = null;
+	for (const sign of signs) showFace(sign.pin, sign.player);
 	for (const sign of signs) sign.measure();
 	rankedAt = -Infinity;
 }
 
+const keyOf = figures => figures.map(figure => figure.look).join(' ');
+
 /** Runs only while somebody moves. */
 function glide(now) {
 	waiting = 0;
-	if (!isPlaced) place(now);
-	isPlaced = false;
+	if (!camera) return;
+	// Following moves the map and the players in the same frame, and once is enough
+	if (drawnAt !== now) {
+		const figures = look(now);
+		if (keyOf(figures) !== drawn || figures.some(figure => figure.isInDoubt)) stir();
+		else place(figures.length > 0, now);
+	}
 	const isSeen = isShown(LAYER) || follow.id !== null;
-	if (isSeen && roster.players.some(player => player.isGliding(now))) waiting = requestAnimationFrame(glide);
+	if (isSeen && signs.some(({ player, figure }) => player.isGliding(now) || figure.isRestless)) wake();
 }
 
-const wake = () => {
+function wake() {
 	waiting ||= requestAnimationFrame(glide);
+}
+
+view.moving = {
+	draw(now, time, depth) {
+		camera = now;
+		drawnAt = time;
+		const figures = look(time);
+		drawFigures(figures, now, depth);
+		drawn = keyOf(figures);
+		place(figures.length > 0, time);
+		if (!figures.length) return;
+		// Without waiting for `glide`, as that would come a frame later
+		if (figures.some(figure => figure.isMoving)) stir();
+		wake();
+	},
 };
 
 function signAt(event, isFinger) {
-	const slack = isFinger ? NEAR_FINGER : NEAR_MOUSE;
-	let nearest, least = slack;
+	let nearest, least = isFinger ? NEAR_FINGER : NEAR_MOUSE;
 	for (const sign of signs) {
-		if (!sign.shows) continue;
+		if (!sign.box) continue;
 		const [left, top, right, bottom] = sign.box, { clientX: x, clientY: y } = event;
 		const away = Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom));
-		if (away <= least) [nearest, least] = [sign, away];
+		// The first is the nearest to the camera
+		if (away < least || away === least && !nearest) [nearest, least] = [sign, away];
 	}
 	return nearest;
+}
+
+function point(sign = null) {
+	if (sign === pointed) return;
+	pointed = sign;
+	view.canvas.classList.toggle('on-name', sign !== null);
+	wake();
 }
 
 // The names lie over the map but let everything through, so that dragging and zooming work on top of them too
@@ -174,25 +310,19 @@ function listenForClicks(canvas) {
 		event.preventDefault();
 	});
 	canvas.addEventListener('pointermove', event => {
-		if (!event.buttons) canvas.classList.toggle('on-name', signAt(event, false) !== undefined);
+		if (!event.buttons && event.pointerType !== 'touch') point(signAt(event, false));
 	});
+	canvas.addEventListener('pointerleave', () => point());
 }
 
-/** Markers leave a click on a name alone. */
+/** Markers leave a click on a player alone. */
 parts.claims.push((event, isFinger) => signAt(event, isFinger) !== undefined);
 
-view.afterPicture.push(now => {
-	camera = view.cam;
-	place(now);
-	// Following moves the map and the names in the same frame, and once is enough
-	isPlaced = waiting !== 0;
-});
 roster.listeners.push(isOther => {
 	if (isOther) renew();
 	wake();
 });
 follow.listeners.push(() => {
-	for (const sign of signs) sign.element.classList.toggle('followed', sign.player.id === follow.id);
 	rankedAt = -Infinity;
 	wake();
 });

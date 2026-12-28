@@ -2,8 +2,10 @@ package com.minecraftcitiesnetwork.prettymap.city;
 
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
 import java.util.ArrayList;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -34,7 +36,7 @@ class PatchBuilderTest {
     @Test
     void aPatchHasAllItsPiecesAndTheGround() {
         Patch patch = new PatchBuilder(new TwoKinds()).build(new PatchView(-1, 2, WorldKind.LAND), PatchBuilderTest::chunk);
-        Assertions.assertEquals(21, patch.pieces().size());
+        Assertions.assertEquals(22, patch.pieces().size(), "16, 4 and 1, and a picture for afar");
         Assertions.assertEquals(-4, patch.pieces().getFirst().x());
         Assertions.assertEquals(8, patch.pieces().getFirst().z());
         Assertions.assertEquals(HIGH, patch.ground().getFirst().heights()[0]);
@@ -87,14 +89,32 @@ class PatchBuilderTest {
         Assertions.assertNotEquals(ground, blocks.skin(x, 5));
         Assertions.assertEquals(ground, blocks.skin(x + 1, 5));
         Assertions.assertEquals(ground, blocks.skin(x, 6));
-        PieceReader fours = reader(patch, 2);
-        Assertions.assertNotEquals(ground, fours.skin(x / 2, 2));
-        Assertions.assertEquals(ground, fours.skin(x / 2 + 1, 2));
+        byte[] picture = PieceReader.bytes(content(patch, Picture.FIRST));
+        int far = PieceReader.colour(picture, 0, 50, 50);
+        Assertions.assertNotEquals(far, PieceReader.colour(picture, 0, x / 2, 2));
+        Assertions.assertEquals(far, PieceReader.colour(picture, 0, x / 2 + 1, 2));
     }
 
     private static @NotNull PieceReader reader(@NotNull Patch patch, int level) {
-        return new PieceReader(PieceReader.bytes(patch.pieces().stream().filter(piece -> piece.level() == level).findFirst()
-                .orElseThrow().content()));
+        return new PieceReader(PieceReader.bytes(content(patch, level)));
+    }
+
+    private static @NotNull ByteBuffer content(@NotNull Patch patch, int level) {
+        return Objects.requireNonNull(patch.pieces().stream().filter(piece -> piece.level() == level).findFirst()
+                .orElseThrow().content());
+    }
+
+    /** Hills are darker on one side and lighter on the other, also where the next patch begins. */
+    @Test
+    void hillsAreSeenFromAfar() {
+        // The land falls off to the south in the middle of the patch, and rises again beyond its end
+        Patch patch = new PatchBuilder(new TwoKinds()).build(new PatchView(0, 0, WorldKind.LAND),
+                (x, z) -> plane(z < 8 || z > 15 ? 47 : 40, "stone"));
+        byte[] picture = PieceReader.bytes(content(patch, Picture.FIRST));
+        int flat = PieceReader.colour(picture, 0, 50, 20);
+        Assertions.assertTrue(PieceReader.colour(picture, 0, 50, 63) > flat, "above the step");
+        Assertions.assertEquals(flat, PieceReader.colour(picture, 0, 50, 64));
+        Assertions.assertTrue(PieceReader.colour(picture, 0, 50, 127) < flat, "below the next one");
     }
 
     @Test

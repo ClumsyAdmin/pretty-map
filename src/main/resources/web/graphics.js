@@ -1,6 +1,7 @@
 // Talks to the graphics chip: programs, textures, and lists of faces.
 import { free } from './free.js';
 import { forNow } from './keep.js';
+import { BIOMES_WIDE } from './piece.js';
 import { PIXELS, QUADS_IN_ROW } from './quad-table.js';
 
 /** A browser can take the graphics chip away. After this many times in a minute the page waits before it tries again. */
@@ -14,6 +15,8 @@ const FACES_AT_ONCE = 1 << 16;
 export const FACES_UNIT = 2;
 /** And this one what a piece of cells wears on top. */
 export const SKIN_UNIT = 3;
+/** props.js has one more, and this one is for the colours of biomes in a piece of blocks. */
+export const BIOMES_UNIT = 5;
 
 export function openGraphics(canvas) {
 	// film.js does the smoothing, and has a depth of its own
@@ -192,6 +195,21 @@ export function uploadSkin(gl, skin) {
 	return { texture };
 }
 
+/** Hands over how biomes paint a piece of blocks. Only where they differ does that take a picture. */
+export function uploadBiomes(gl, biomes) {
+	if (!biomes?.picture) return biomes;
+	const texture = gl.createTexture(), kind = gl.TEXTURE_2D_ARRAY, size = BIOMES_WIDE;
+	gl.activeTexture(gl.TEXTURE0 + BIOMES_UNIT);
+	gl.bindTexture(kind, texture);
+	gl.texStorage3D(kind, 1, gl.RGBA8, size, size, 3);
+	gl.texSubImage3D(kind, 0, 0, 0, 0, size, size, 3, gl.RGBA, gl.UNSIGNED_BYTE, biomes.picture);
+	gl.texParameteri(kind, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+	gl.texParameteri(kind, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+	gl.texParameteri(kind, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+	gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
+	return { colours: biomes.colours, texture };
+}
+
 export function discard(gl, list) {
-	if (list) gl.deleteTexture(list.texture);
+	if (list?.texture) gl.deleteTexture(list.texture);
 }

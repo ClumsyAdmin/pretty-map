@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.prettymap.memory;
 
+import com.minecraftcitiesnetwork.prettymap.anvil.Biomes;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
@@ -13,7 +14,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Reads the blocks of loaded chunks straight from the server's memory, from any thread and without changing anything.
+ * Reads the blocks and biomes of loaded chunks straight from the server's memory, from any thread and without changing anything.
  * Bukkit has nothing like it: no event tells about blocks that commands or plugins place, and copying chunks takes the
  * main thread's time. This is the only class that depends on the insides of the server. When these are others than it
  * knows, {@link #find} says so, and {@link EventWatch} does the work instead.
@@ -38,6 +39,8 @@ final class ServerSections {
     private final MethodHandle sections;
     private final MethodHandle lowest;
     private final MethodHandle states;
+    private final MethodHandle biomes;
+    private final MethodHandle nameOfBiome;
     private final MethodHandle copy;
     private final MethodHandle strategy;
     private final MethodHandle pack;
@@ -63,6 +66,8 @@ final class ServerSections {
         this.sections = method(chunk, "getSections", Object[].class);
         this.lowest = method(chunk, "getMinSectionY", int.class);
         this.states = method(section, "getStates", Object.class);
+        this.biomes = method(section, "getBiomes", Object.class);
+        this.nameOfBiome = method(Class.forName("net.minecraft.core.Holder", true, server), "getRegisteredName", String.class);
         this.copy = method(container, "copy", Object.class);
         this.strategy = field(container, "strategy");
         this.pack = method(container, "pack", Object.class, strategies);
@@ -133,12 +138,20 @@ final class ServerSections {
     }
 
     /**
-     * Becomes another number when a block in the section does. The list of kinds only ever grows, and one that is made
+     * Becomes another number when a block or a biome in the section does. The list of kinds only ever grows, and one that is made
      * anew comes with a new object, so that object can stand for the list. Four sums side by side are faster than one.
      */
     long sum(@NotNull Object section) {
         try {
-            Object content = (Object) this.data.invokeExact((Object) this.states.invokeExact(section));
+            return mix(sumOf((Object) this.states.invokeExact(section)), sumOf((Object) this.biomes.invokeExact(section)));
+        } catch (Throwable ex) {
+            throw failed(ex);
+        }
+    }
+
+    private long sumOf(@NotNull Object container) {
+        try {
+            Object content = (Object) this.data.invokeExact(container);
             long[] raw = (long[]) this.raw.invokeExact((Object) this.storage.invokeExact(content));
             long a = System.identityHashCode(content);
             long b = 1;
@@ -168,8 +181,30 @@ final class ServerSections {
     /** The blocks of a section in the same form as the server would save them. */
     @NotNull Packed pack(@NotNull Object section) {
         try {
+            return packed((Object) this.states.invokeExact(section));
+        } catch (Throwable ex) {
+            throw failed(ex);
+        }
+    }
+
+    /** The same for its biomes, with their names. */
+    @NotNull Biomes biomes(@NotNull Object section) {
+        try {
+            Packed packed = packed((Object) this.biomes.invokeExact(section));
+            String[] names = new String[packed.kinds.size()];
+            for (int i = 0; i < names.length; i++) {
+                names[i] = (String) this.nameOfBiome.invokeExact((Object) packed.kinds.get(i));
+            }
+            return new Biomes(names, packed.data);
+        } catch (Throwable ex) {
+            throw failed(ex);
+        }
+    }
+
+    private @NotNull Packed packed(@NotNull Object container) {
+        try {
             // From a copy, so that the server never has to wait to place a block
-            Object copy = (Object) this.copy.invokeExact((Object) this.states.invokeExact(section));
+            Object copy = (Object) this.copy.invokeExact(container);
             Object packed = (Object) this.pack.invokeExact(copy, (Object) this.strategy.invokeExact(copy));
             Optional<?> places = (Optional<?>) this.places.invokeExact(packed);
             return new Packed((List<?>) this.kinds.invokeExact(packed),

@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -37,7 +38,7 @@ public final class MapServer implements AutoCloseable {
 
     private static final Pattern DATA =
             Pattern.compile("/data/(shapes\\.json\\.gz|textures\\.gz|props\\.gz|(worlds/[a-z0-9_][a-z0-9_.-]*/)?"
-                    + "(list\\.gz|rough\\.gz|tops\\.gz|[0-7]/-?\\d{1,7}_-?\\d{1,7}\\.gz"
+                    + "(list\\.gz|rough\\.gz|tops\\.gz|(?:\\d|1[01])/-?\\d{1,7}_-?\\d{1,7}\\.gz"
                     + "|tops/-?\\d{1,7}_-?\\d{1,7}(,-?\\d{1,7}_-?\\d{1,7}){0,31}\\.gz))");
     private static final Pattern PICTURE = Pattern.compile("/data/parts/([a-z0-9-]+)/([a-z0-9-]+)\\.png");
     private static final Pattern ICON = Pattern.compile("/icons/([a-z0-9_.-]{1,130})\\.png");
@@ -45,7 +46,8 @@ public final class MapServer implements AutoCloseable {
     private static final Pattern WORLD = Pattern.compile("world=([a-z0-9_.-]*)(?:&layer=((?:[^%&]|%[0-9A-Fa-f]{2}){1,900}))?");
     private static final Map<String, String> TYPES = Map.of("js", "text/javascript", "css", "text/css", "html",
             "text/html; charset=utf-8", "woff2", "font/woff2", "png", "image/png", "webp", "image/webp", "svg",
-            "image/svg+xml", "json", "application/json", "gz", "application/octet-stream");
+            "image/svg+xml", "json", "application/json", "gz", "application/octet-stream",
+            "webmanifest", "application/manifest+json");
     /** Pictures of the server's owner, for the tab and for links in a chat. */
     public static final String ICON_OF_SERVER = "server-icon.png";
     public static final String PREVIEW = "preview.png";
@@ -54,6 +56,7 @@ public final class MapServer implements AutoCloseable {
     private static final String NEVER = "no-store";
     /** Long enough that the workers of one page share its files, too short to outlive an update. */
     private static final String SHARE = "max-age=10";
+    private static final String APP_ICON = "/app.png";
     private static final int BEAT_SECONDS = 20;
 
     private static final Duration RENEWAL = Duration.ofHours(1);
@@ -62,6 +65,7 @@ public final class MapServer implements AutoCloseable {
     /** One for each open page, waiting for news. */
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
     private final MapFiles files;
+    private final Supplier<String> title;
     private final Supplier<String> about;
     private final Supplier<Known> known;
     private final Function<String, LiveFeed> feeds;
@@ -69,6 +73,8 @@ public final class MapServer implements AutoCloseable {
     private final Extras extras;
     private final PageFiles pageFiles = new PageFiles();
     private final Visits visits = new Visits();
+    /** The icon of the map as an app, for owners without one of their own. */
+    private final byte[] appIcon = Objects.requireNonNull(PageFiles.read(APP_ICON));
 
     /**
      * What index.html brings along.
@@ -98,20 +104,25 @@ public final class MapServer implements AutoCloseable {
 
         /** The PNG file with this name, or null. */
         byte @Nullable [] icon(@NotNull String name);
+
+        /** The owner's own icon for the map as an app, a square PNG file, or null. */
+        byte @Nullable [] appIcon();
     }
 
     /**
      * Nobody can open it before {@link #moveTo}.
      *
      * @param files   the drawn map
+     * @param title   the name of the map
      * @param about   what the page has to know before anything else, as JSON
      * @param known   what index.html brings along of that and of the drawn map, so that a page need not ask first
      * @param feeds   finds the news of a world by its name, which is empty when the page did not name one
      */
-    public MapServer(@NotNull MapFiles files, @NotNull Supplier<String> about,
+    public MapServer(@NotNull MapFiles files, @NotNull Supplier<String> title, @NotNull Supplier<String> about,
                      @NotNull Supplier<Known> known, @NotNull Function<String, LiveFeed> feeds, @NotNull Extras extras,
                      @NotNull Logger logger) throws IOException {
         this.files = files;
+        this.title = title;
         this.about = about;
         this.known = known;
         this.feeds = feeds;
@@ -194,6 +205,13 @@ public final class MapServer implements AutoCloseable {
             send(exchange, this.about.get().getBytes(StandardCharsets.UTF_8), "json", ASK);
         } else if (path.equals("/markers.json")) {
             send(exchange, this.extras.markers(world(exchange), layer(exchange)), "gz", ASK);
+        } else if (path.equals("/app.webmanifest")) {
+            byte[] own = this.extras.appIcon();
+            send(exchange, AppManifest.of(this.title.get(), own == null ? this.appIcon : own, own != null)
+                    .getBytes(StandardCharsets.UTF_8), "webmanifest", ASK);
+        } else if (path.equals(APP_ICON)) {
+            byte[] own = this.extras.appIcon();
+            sendPicture(exchange, own == null ? this.appIcon : own);
         } else if (ICON.matcher(path).matches()) {
             sendPicture(exchange, this.extras.icon(path.substring("/icons/".length(), path.length() - ".png".length())));
         } else if (DATA.matcher(path).matches()) {

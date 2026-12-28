@@ -84,7 +84,7 @@ final class PageFiles {
         StringBuilder scripts = new StringBuilder();
         for (PagePart part : parts.values()) {
             String own = folder + part.name() + "/";
-            part.files().keySet().stream().filter(file -> file.endsWith(".js") && !file.equals(part.script()))
+            part.files().keySet().stream().filter(file -> file.endsWith(".js"))
                     .forEach(file -> styles.append("<link rel=\"modulepreload\" href=\"").append(own).append(file).append("\">\n"));
             styles.append("<link rel=\"stylesheet\" href=\"").append(own).append(part.style()).append("\">\n");
             scripts.append("<script type=\"module\" data-cfasync=\"false\" src=\"").append(own).append(part.script()).append("\"></script>\n");
@@ -194,7 +194,8 @@ final class PageFiles {
         return new PageFile(name, content, isFixed);
     }
 
-    private static byte @Nullable [] read(@NotNull String name) throws IOException {
+    /** A file of the page as it lies in the jar, or null. */
+    static byte @Nullable [] read(@NotNull String name) throws IOException {
         try (InputStream in = PageFiles.class.getResourceAsStream("/web" + name)) {
             return in == null ? null : in.readAllBytes();
         }

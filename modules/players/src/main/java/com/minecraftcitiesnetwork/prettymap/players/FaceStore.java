@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.prettymap.players;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URL;
@@ -30,8 +31,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Gets the faces of players from Mojang's skins, and keeps them in memory and on disk. Visitors get them from here, so
- * their browsers never ask Mojang. Only players on the map start a download, never a visitor.
+ * Gets the skins of players from Mojang, and keeps them and their faces on disk. Visitors get them from here, so their
+ * browsers never ask Mojang. Only players on the map start a download, never a visitor.
  */
 final class FaceStore implements AutoCloseable {
 
@@ -40,7 +41,9 @@ final class FaceStore implements AutoCloseable {
     private static final Pattern PATH = Pattern.compile("/texture/([0-9a-f]{1,64})");
     /** The start of a texture's id tells skins apart well enough, and every page gets it for every player. */
     private static final int KEY_LENGTH = 20;
-    private static final Pattern KEY = Pattern.compile("[0-9a-f]{1," + KEY_LENGTH + "}");
+    /** The whole skin has the key of the face and this. */
+    private static final String SKIN = "-skin";
+    private static final Pattern KEY = Pattern.compile("[0-9a-f]{1," + KEY_LENGTH + "}(?:" + SKIN + ")?");
     private static final int IN_MEMORY = 2000;
     private static final int LARGEST_SKIN = 64 * 1024;
     private static final int AT_ONCE = 4;
@@ -91,8 +94,12 @@ final class FaceStore implements AutoCloseable {
         return path.matches() ? path.group(1) : null;
     }
 
-    /** The key of a face if it is here already. Otherwise null, and it is sent for. Never waits. */
-    public @Nullable String keyOf(@NotNull String texture) {
+    /**
+     * The key of a face if it is here already, and the skin as well. Otherwise null, and they are sent for. Never waits.
+     *
+     * @param isSlim whether the player's arms are slim
+     */
+    public @Nullable String keyOf(@NotNull String texture, boolean isSlim) {
         String key = texture.substring(0, Math.min(KEY_LENGTH, texture.length()));
         if (inMemory(key) != null) {
             return key;
@@ -101,12 +108,12 @@ final class FaceStore implements AutoCloseable {
         Instant until = this.notBefore.get(key);
         if (until == null || now.isAfter(until)) {
             this.notBefore.put(key, Instant.MAX);
-            this.threads.execute(() -> fetchInTurn(texture, key));
+            this.threads.execute(() -> fetchInTurn(texture, key, isSlim));
         }
         return null;
     }
 
-    /** The picture of a face, for a visitor. Never starts a download. */
+    /** The picture of a face or a skin, for a visitor. Never starts a download. */
     public byte @Nullable [] read(@NotNull String key) throws IOException {
         if (!KEY.matcher(key).matches()) {
             return null;
@@ -125,7 +132,7 @@ final class FaceStore implements AutoCloseable {
         return this.folder.resolve(key + ".png");
     }
 
-    private void fetchInTurn(@NotNull String texture, @NotNull String key) {
+    private void fetchInTurn(@NotNull String texture, @NotNull String key, boolean isSlim) {
         try {
             this.free.acquire();
         } catch (InterruptedException ex) {
@@ -133,24 +140,24 @@ final class FaceStore implements AutoCloseable {
             return;
         }
         try {
-            fetch(texture, key);
+            fetch(texture, key, isSlim);
         } finally {
             this.free.release();
         }
     }
 
-    private void fetch(@NotNull String texture, @NotNull String key) {
+    private void fetch(@NotNull String texture, @NotNull String key, boolean isSlim) {
         try {
             Path file = file(key);
             byte[] face;
-            if (Files.exists(file)) {
+            if (Files.exists(file) && Files.exists(file(key + SKIN))) {
                 face = Files.readAllBytes(file);
             } else {
-                face = Face.from(download(texture));
+                BufferedImage skin = Skin.read(download(texture));
+                face = Face.from(skin);
                 Files.createDirectories(this.folder);
-                Path fresh = this.folder.resolve(key + ".new");
-                Files.write(fresh, face);
-                Files.move(fresh, file, StandardCopyOption.REPLACE_EXISTING);
+                write(key + SKIN, Skin.whole(skin, isSlim));
+                write(key, face);
             }
             synchronized (this.faces) {
                 this.faces.put(key, face);
@@ -159,11 +166,18 @@ final class FaceStore implements AutoCloseable {
         } catch (IOException ex) {
             this.notBefore.put(key, Instant.now().plus(RETRY));
             this.logger.log(this.hasWarned ? Level.FINE : Level.WARNING,
-                    "Could not get a player's skin, so the map shows a plain head: " + ex.getMessage());
+                    "Could not get a player's skin, so the map shows a plain one: " + ex.getMessage());
             this.hasWarned = true;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /** Nobody ever reads half a file. */
+    private void write(@NotNull String key, byte @NotNull [] png) throws IOException {
+        Path fresh = this.folder.resolve(key + ".new");
+        Files.write(fresh, png);
+        Files.move(fresh, file(key), StandardCopyOption.REPLACE_EXISTING);
     }
 
     private byte @NotNull [] download(@NotNull String texture) throws IOException, InterruptedException {

@@ -33,9 +33,10 @@ how far the camera leans in degrees) and its `kind`:
 | 2 | 4 blocks | 512 x 512 | a colour |
 | 3 to 6 | 8 to 64 blocks | 1024 to 8192 | a height and a colour for the whole column |
 | 7 | | 128 x 128 | no cells: what stands there without being a block, such as furniture |
+| 8 to 11 | | 512 to 4096 | no cells: pictures that levels 2 to 6 wear on top |
 
 The file `<level>/<x>_<z>.gz` starts at block `x * 128 * 2^level`, and likewise for z. Level 7 lies as
-level 0 does.
+level 0 does, level 8 as level 2 does, and 9 to 11 as 3 to 5 do.
 
 ## One file
 
@@ -59,7 +60,7 @@ A list holds two bytes per number: first the low bytes of all numbers, then the 
 than pairs.
 
 At level 0 a kind is a line of `blocks.txt`, counted from 0, and `shapes.json.gz` says how it looks. At level 1 and 2
-it is a colour plus 1, with five bits each for red, green and blue. Three numbers mean the same everywhere:
+it is a colour plus 1, with five bits each for red, green and blue, and 32768 more when it is water. Three numbers mean the same everywhere:
 
 - 0: air
 - 65534: air in a room, seen only through glass
@@ -98,12 +99,11 @@ as many as are needed, which is (kinds - 256) / 255, rounded up. The first one s
 one byte, the second for the next 256. Those that come most often are in the first part of the list. Both parts are
 sorted by kind and length, and the differences start anew in the second.
 
-### What cells wear on top
+### What cells of level 1 wear on top
 
-In both ways, a piece of level 1 or 2 goes on with a picture of 128 x 128 colours, for its own 64 x 64 columns without the ones around
-them: west to east, then north to south. Each is the colour of the highest block there. At level 1 that is one for every
-block, and at level 2 the mean of 2 x 2. The page shows it on the highest cell of each column, so that streets and roofs
-stay sharp from afar.
+In both ways, a piece of level 1 goes on with a picture of 128 x 128 colours, for its own 64 x 64 columns without the ones around
+them: west to east, then north to south. Each is the colour of the highest block in one column of blocks. The page shows it on the
+highest cell of each column, so that streets and roofs stay sharp from afar.
 
 | Bytes | What |
 | --- | --- |
@@ -112,7 +112,37 @@ stay sharp from afar.
 | 16384 | the place of each spot's colour in that list: the low byte |
 | 16384 | the high bytes. Only when there are more than 256 colours |
 
-Pieces from before version 0.1.2 end without it.
+Pieces from before version 0.1.2 end without it. Up to 0.1.3 those of level 2 had one as well.
+
+## A piece of level 8 to 11
+
+Only such a picture, with one colour for 2 x 2 blocks at level 8, and for twice as many each way with every level. So a whole file
+has 256 x 256 colours. One piece of level 3 wears a file of level 8, level 4 one of level 9, and so on. The four pieces of a file
+of level 2 share the file of level 8 at the same place, so nothing has to be loaded when the page goes from one to the other.
+
+A colour is halfway between the mean of the four that it stands for and the first of them. The mean alone would blur streets and
+trees. In level 8 it is lighter where the ground falls off to the south and east and darker where it rises, as simple columns
+from afar have no shade that would tell hills from plains.
+
+The page loads them after the pieces, which have plain colours until then. Pieces of level 2 wait for theirs, and rougher ones stand
+in.
+
+### Biomes
+
+In both ways, a piece of level 0 ends with the colours that its biomes give to grass, leaves and water. When nothing follows,
+all of it has those of plains. Colours of levels 1 to 6 are those of the biome already.
+
+| Bytes | What |
+| --- | --- |
+| number | how many different ones there are |
+| 9 for each | grass, leaves and water, with red, green and blue each |
+| numbers | which of them each place has, only when there is more than one |
+
+A place is 4 x 4 blocks. There are 18 x 18: the 16 x 16 of the piece and one more on each side, west to east, then north to
+south. In between, colours run into each other. Borders run on, so most places can be guessed. The first is 0. Others of the
+first row are like the one to their west, and the first of each other row is like the one to its north. The rest are like the
+one to their west when those to the north and to the north-west are alike, and otherwise like the one to their north. What
+is written is how many places are as guessed, then what the next one is, and so on by turns. The last guesses are left out.
 
 ## A piece of level 3 to 6
 
@@ -162,8 +192,8 @@ JSON. Everything is written in columns, which packs to less than half: `solid[7]
   against the next block, 16 when it covers that whole side, 32 when it is clear, 64 when it is
   one of water or lava, and 128 when it is the side of those for where there is more of the same above. The other sides
   are for where there is not.
-- `tints`: the colours of leaves, grass and water, at most 8. Colours that few blocks have are in
-  their pictures. `water`: the number of plain water.
+- `tints`: what blocks are painted with, at most 8. 1, 2 and 3 are grass, leaves and water: each piece has its own, and here
+  are those of plains. The others are the same everywhere. Colours that few blocks have are in their pictures. `water`: the number of plain water.
 
 `textures.gz` holds the pictures, 16 x 16 with four bytes per pixel, one after the other.
 Parts of larger pictures, such as the sides of signs and chests, share a layer when they are small.
@@ -216,7 +246,7 @@ eighth bit says that more follow.
 
 - `blocks.txt`: the kinds of block by number. New ones are added at the end, before any piece uses them.
 - `props.txt`: the looks of props by number, as `blocks.txt` for blocks.
-- `chunks.gz`: how each chunk looked when it was drawn, with its props, and which patches are drawn. `ground.gz`: levels 3 and up.
+- `chunks.gz`: how each chunk looked when it was drawn, with its props, and which patches are drawn. `ground.gz`: levels 3 to 6.
 - `loose.txt`: files that were packed in a hurry. They are packed again, dense and as small as they get, while there is
   nothing to draw. Without the line `packing 2` it is from an older version, and all files are packed again.
 - `list.log` and `chunks.log`: what changed since `list.gz` and `chunks.gz` were written. After the server was killed,

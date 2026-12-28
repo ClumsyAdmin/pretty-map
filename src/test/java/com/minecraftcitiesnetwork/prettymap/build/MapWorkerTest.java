@@ -109,7 +109,7 @@ class MapWorkerTest {
             throws IOException, InterruptedException {
         Path out = this.folder.resolve("map");
         Files.createDirectories(out);
-        this.packs = new Packs(List.of(this.folder.resolve("pack")), name -> Map.of(), Logger.getLogger("test"));
+        this.packs = new Packs(List.of(this.folder.resolve("pack")), name -> Map.of(), Map.of(), Logger.getLogger("test"));
         MapWorker worker = new MapWorker(this.packs, new ShapeFiles(out), new PropFiles(out), () -> false, () -> percent,
                 this::hear, this.log.logger());
         worker.add(world, out, live, (store, ground) -> { });

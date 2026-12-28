@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.prettymap.griefprevention;
 
 import com.minecraftcitiesnetwork.prettymap.api.Marker;
 import com.minecraftcitiesnetwork.prettymap.api.Shape;
+import com.minecraftcitiesnetwork.prettymap.settings.CardText;
 import java.util.DoubleSummaryStatistics;
 import java.util.HashMap;
 import java.util.List;
@@ -43,8 +44,8 @@ final class ClaimMarkers {
         int colour = this.settings.colours().of(claim, this.names);
         Marker.Builder marker = claim.hasHeights() || this.settings.hasWalls()
                 ? Marker.area(claim.corners(), claim.low(), claim.high() + 1.0) : Marker.ground(claim.corners());
-        return marker.label(this.settings.texts().title(claim, values))
-                .detail(this.settings.texts().details(claim, values, Marker::plain))
+        CardText text = this.settings.texts().of(claim);
+        return marker.label(text.title(values)).detail(text.details(values, Marker::plain))
                 .colour(colour).fill(colour, this.settings.opacity()).width(this.settings.width())
                 .distance(0, this.settings.farthest()).build();
     }

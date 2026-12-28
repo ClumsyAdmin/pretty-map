@@ -8,6 +8,7 @@ import com.minecraftcitiesnetwork.prettymap.command.MapOwner;
 import com.minecraftcitiesnetwork.prettymap.command.PrettyMapCommand;
 import com.minecraftcitiesnetwork.prettymap.marker.bukkit.MarkerService;
 import com.minecraftcitiesnetwork.prettymap.memory.BlockDefaults;
+import com.minecraftcitiesnetwork.prettymap.memory.ServerBiomes;
 import com.minecraftcitiesnetwork.prettymap.memory.WorldWatch;
 import com.minecraftcitiesnetwork.prettymap.settings.Choices;
 import com.minecraftcitiesnetwork.prettymap.settings.PrettyMapSettings;
@@ -356,7 +357,8 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener, MapOw
             }
             packs.add(ClientJar.get(folder.resolve("cache"), minecraft));
             PrettyMap started = new PrettyMap(this.settings, folder.resolve("map"),
-                    new PrettyMap.Surroundings(packs, this.defaults, () -> this.isBusy), this.markers, getLogger());
+                    new PrettyMap.Surroundings(packs, this.defaults, ServerBiomes.read(getLogger()), () -> this.isBusy),
+                    this.markers, getLogger());
             synchronized (this) {
                 if (this.isStopped) {
                     started.close();

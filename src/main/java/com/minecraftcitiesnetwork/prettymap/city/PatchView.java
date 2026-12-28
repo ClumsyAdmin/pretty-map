@@ -19,6 +19,8 @@ public final class PatchView {
     Columns cells2 = new Columns(PatchBuilder.WIDE / 2);
     Columns cells4 = new Columns(PatchBuilder.WIDE / 4);
     final Skin skin = new Skin();
+    /** Null until it is drawn for the first time. */
+    @Nullable BiomeMap biomes;
     /** Cells of 2 and 4 blocks start at this layer. */
     int bottom = Columns.NOTHING;
     /** Columns that are left out, row by row, as if the world ended there. Null when there are none. */
@@ -38,6 +40,6 @@ public final class PatchView {
 
     /** About how much memory it takes. */
     public int bytes() {
-        return this.blocks.bytes() + this.cells2.bytes() + this.cells4.bytes() + Skin.bytes();
+        return this.blocks.bytes() + this.cells2.bytes() + this.cells4.bytes() + Skin.bytes() + BiomeMap.bytes();
     }
 }

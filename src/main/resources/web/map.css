@@ -502,10 +502,33 @@ button,
 	inset: 50% 24px auto;
 	max-width: 420px;
 	margin: 0 auto;
-	padding: 16px;
+	padding: 16px 16px 8px;
+	-webkit-user-select: text;
+	user-select: text;
+	overflow-wrap: anywhere;
 	transform: translateY(-50%);
 	border-radius: 6px;
 	background: var(--box);
 	color: var(--text);
 	font: 15px/1.5 system-ui, sans-serif;
+}
+
+#sorry p {
+	margin: 0;
+}
+
+#sorry small {
+	color: var(--quiet);
+	font-size: 13px;
+}
+
+/* The words of the buttons begin where the text does */
+#sorry div {
+	display: flex;
+	margin: 8px 0 0 -16px;
+}
+
+#sorry button {
+	padding: 0 12px;
+	color: var(--action);
 }

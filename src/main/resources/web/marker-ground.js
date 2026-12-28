@@ -1,10 +1,23 @@
 // Lays a flat area on the ground: cuts it into small parts, and lifts each corner to the height there.
-import { BLOCK_BITS } from './heights.js';
+import { BLOCK_BITS, BOTTOM, GROUND, ROOFS } from './heights.js';
 
 /** The page knows one height for so many blocks. */
 const SPOT = 8;
 /** Above the ground, as heights are only known roughly. */
 const LIFT = 1.5;
+/** Land rises at most this much from one spot to the next. What rises more is a house or a tree. */
+const STEEPEST = 4;
+/** So many spots around are looked at for that. */
+const REACH = 4;
+/** The spots around, the nearest first: how far away they are to the east and to the south, and how much land rises from there. */
+const AROUND = Array.from({ length: (2 * REACH + 1) ** 2 }, (_, i) => [i % (2 * REACH + 1) - REACH, (i / (2 * REACH + 1) | 0) - REACH])
+	.map(([x, z]) => [x * SPOT, z * SPOT, Math.hypot(x, z) * STEEPEST])
+	.filter(([, , rise]) => rise > 0 && rise <= REACH * STEEPEST)
+	.sort((a, b) => a[2] - b[2]);
+/** Where the ground goes up and down by no more than this it is flat, and GROUND is right. Whatever is higher was built. */
+const FLAT = 4;
+/** The spots around that are looked at for that. */
+const BESIDE = AROUND.filter(([x, z]) => Math.max(Math.abs(x), Math.abs(z)) <= 3 * SPOT);
 
 /**
  * @param parts corners, the order in which they make triangles, and pieces of line, as marker-shapes.js makes them
@@ -23,6 +36,44 @@ export function layOnGround({ corners, order, lines }, groundAt) {
 }
 
 /**
+ * Tells how high the land is at a block. GROUND alone lies deep inside a hill, as it is about the lowest place around, and
+ * ROOFS lie on houses and trees. So where the ground goes up and down, this is the highest that land can be without rising
+ * too steeply from anything near.
+ */
+export function landOf(heights) {
+	const known = new Map();
+	/** How far land may lie above GROUND. */
+	const mostAbove = (x, z, ground) => {
+		let lowest = ground, highest = ground;
+		for (const [right, down] of BESIDE) {
+			const near = heights.at(x + right, z + down, GROUND);
+			if (near <= BOTTOM) continue;
+			lowest = Math.min(lowest, near);
+			highest = Math.max(highest, near);
+		}
+		return Math.min(REACH * STEEPEST, Math.max(0, highest - lowest - FLAT) * 2);
+	};
+	const find = (x, z) => {
+		const ground = heights.at(x, z, GROUND);
+		let land = heights.at(x, z, ROOFS);
+		if (land <= ground) return ground;
+		// At the edge of the map the lowest place around is nothing at all
+		if (ground > BOTTOM) land = Math.min(land, ground + mostAbove(x, z, ground));
+		for (const [right, down, rise] of AROUND) {
+			if (land <= ground) return ground;
+			const near = heights.at(x + right, z + down, ROOFS);
+			if (near > BOTTOM) land = Math.min(land, near + rise);
+		}
+		return Math.max(land, ground);
+	};
+	return (x, z) => {
+		const spot = Math.floor(x / SPOT) * 2 ** 24 + Math.floor(z / SPOT);
+		if (!known.has(spot)) known.set(spot, find(x, z));
+		return known.get(spot);
+	};
+}
+
+/**
  * Where heights have to be known for that: one block in each place whose heights come together.
  *
  * @param middle from where the parts are counted
@@ -30,8 +81,12 @@ export function layOnGround({ corners, order, lines }, groundAt) {
 export function blocksUnder({ corners, lines }, [middleX, middleZ]) {
 	const blocks = new Map();
 	const note = (x, z) => {
-		const block = [x + middleX, z + middleZ];
-		blocks.set((block[0] >> BLOCK_BITS) * 2 ** 20 + (block[1] >> BLOCK_BITS), block);
+		for (const right of [-REACH * SPOT, REACH * SPOT]) {
+			for (const down of [-REACH * SPOT, REACH * SPOT]) {
+				const block = [x + middleX + right, z + middleZ + down];
+				blocks.set((block[0] >> BLOCK_BITS) * 2 ** 20 + (block[1] >> BLOCK_BITS), block);
+			}
+		}
 		return 0;
 	};
 	for (const [x, , z] of corners) between(note, x, z);
@@ -51,8 +106,9 @@ export function blocksAround(ring) {
 		north = Math.min(north, ring[i + 1]);
 		south = Math.max(south, ring[i + 1]);
 	}
-	if (Math.max(east - west, south - north) + 2 * SPOT >= 1 << BLOCK_BITS) return null;
-	return [west - SPOT, east + SPOT].flatMap(x => [[x, north - SPOT], [x, south + SPOT]]);
+	const edge = (1 + REACH) * SPOT;
+	if (Math.max(east - west, south - north) + 2 * edge >= 1 << BLOCK_BITS) return null;
+	return [west - edge, east + edge].flatMap(x => [[x, north - edge], [x, south + edge]]);
 }
 
 const lengthOf = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);

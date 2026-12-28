@@ -67,9 +67,11 @@ uniform float density;   // pixels for each point of the screen
 uniform float wider;
 uniform float scale;     // pixels for a block at a distance of one block
 uniform float strength;
+uniform float looksAt;   // how far away that is what one looks at
 flat out vec2 start;
 flat out vec2 end;
 flat out float half_;
+flat out float large;    // whether it is much larger than what one looks at, as the border of the world mostly is
 flat out vec4 shade;
 
 const float NEAR = .3;
@@ -89,6 +91,7 @@ void main() {
 	float middle = max(NEAR, (matrix * vec4(put(reach.xyz, reach.xyz), 1)).w);
 	float most = max(1., reach.w * scale / middle * .3);
 	half_ = (min(width * density, most) + wider * density) / 2.;
+	large = smoothstep(.5, 1.5, reach.w / looksAt);
 	shade = vec4(colour.rgb, strength * visibility((first + last) / 2.));
 
 	vec2 along = end - start;
@@ -105,17 +108,21 @@ precision highp float;
 flat in vec2 start;
 flat in vec2 end;
 flat in float half_;
+flat in float large;
 flat in vec4 shade;
 uniform float lens;
+uniform float looksAt;
 uniform float until;   // from how far away on it fades, and at twice that it is gone
 out vec4 result;
 
 void main() {
 	vec2 along = end - start, here = gl_FragCoord.xy - start;
 	float share = clamp(dot(here, along) / max(dot(along, along), 1e-6), 0., 1.);
-	float cover = clamp(half_ + .5 - length(here - along * share), 0., 1.);
-	if (cover == 0.) discard;
 	float far = lens / gl_FragCoord.w;
+	// Otherwise it would be a thick line across the whole horizon
+	float rest = 1. - large * smoothstep(1., 3., far / looksAt);
+	float cover = clamp(max(half_ * mix(.4, 1., rest), .5) + .5 - length(here - along * share), 0., 1.) * mix(.25, 1., rest);
+	if (cover == 0.) discard;
 	result = vec4(shade.rgb, shade.a * cover * (1. - smoothstep(until, until * 2., far)));
 }`,
 };

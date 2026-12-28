@@ -31,6 +31,10 @@ dependencies:
       load: BEFORE
       required: false
       join-classpath: true
+    PlayerWarps:
+      load: BEFORE
+      required: false
+      join-classpath: true
     GriefPrevention:
       load: BEFORE
       required: false

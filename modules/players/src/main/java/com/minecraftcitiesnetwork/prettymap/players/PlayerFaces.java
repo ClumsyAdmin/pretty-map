@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.WeakHashMap;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import org.bukkit.profile.PlayerTextures;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -23,7 +24,7 @@ final class PlayerFaces {
     private int readInTick;
 
     /** What a player's profile said, and at which tick to read it again. */
-    private record Look(@Nullable String texture, int until) {
+    private record Look(@Nullable String texture, boolean isSlim, int until) {
     }
 
     PlayerFaces(@NotNull FaceStore store) {
@@ -37,10 +38,13 @@ final class PlayerFaces {
         if ((look == null || now >= look.until) && mayRead(now)) {
             // The first round is shorter by a different time for everybody, so not all are read in the same tick
             int wait = look == null ? Math.floorMod(player.getUniqueId().hashCode(), LOOK_AGAIN) : LOOK_AGAIN;
-            look = new Look(FaceStore.textureIn(player.getPlayerProfile().getTextures().getSkin()), now + wait);
+            PlayerTextures textures = player.getPlayerProfile().getTextures();
+            look = new Look(FaceStore.textureIn(textures.getSkin()),
+                    textures.getSkinModel() == PlayerTextures.SkinModel.SLIM, now + wait);
             this.looks.put(player, look);
         }
-        return look == null || look.texture == null ? "" : Objects.requireNonNullElse(this.store.keyOf(look.texture), "");
+        return look == null || look.texture == null ? ""
+                : Objects.requireNonNullElse(this.store.keyOf(look.texture, look.isSlim), "");
     }
 
     private boolean mayRead(int now) {

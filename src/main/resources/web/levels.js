@@ -9,11 +9,15 @@ export const ROUGH = 3;
 export const COARSEST = 6;
 /** Not a level: the files of what stands on the real blocks lie beside those of the levels. */
 export const PROPS = 7;
+/** Neither are these: what level 2 and 3 wear on top. The next ones are for level 4 to 6. */
+export const PICTURES = 8, LAST_PICTURES = 11;
 /** Nothing in the world is higher than this many blocks. */
 export const TALLEST = 384;
 
+/** How many cells or columns wide a piece is. */
+export const SIZE_OF_PIECE = 64;
 /** How many blocks wide a piece is. */
-export const widthOf = level => 64 * 2 ** Math.max(level, 0);
+export const widthOf = level => SIZE_OF_PIECE * 2 ** Math.max(level, 0);
 /** The level of the four pieces that cover one of this level. */
 export const finerThan = level => level === 1 ? BLOCKS : level - 1;
 export const nameOf = (level, x, z) => `${level}/${x}_${z}`;

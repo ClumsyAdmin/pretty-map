@@ -1,6 +1,7 @@
 // Looks at a place on the ground from a distance, and works out what that means for the picture.
 import { Ball, isBall, leanAt, radiusOf, wayAround } from './globe.js';
 import { BOTTOM, GROUND, ROOFS } from './heights.js';
+import { TALLEST, widthOf } from './levels.js';
 import { touch } from './redraw.js';
 
 /** Where the camera looks between islands, until it has been over one. */
@@ -25,6 +26,8 @@ const radians = degrees => degrees * Math.PI / 180;
 
 export class Camera {
 	#city;
+	/** Whether it looks as steeply as wanted, with no building in the way. Then it follows at once. */
+	#isFree = true;
 
 	/** x and z: the place in the middle. d: the distance in blocks. p: degrees from straight down. r: turn in degrees. */
 	constructor(city) {
@@ -85,14 +88,17 @@ export class Camera {
 		}
 		let pitch = this.p;
 		while (pitch > LEAST_PITCH && this.#isBlocked(pitch)) pitch -= 2;
-		if (isFirst) {
+		if (isFirst || this.#isFree && pitch === this.p) {
 			this.shownPitch = pitch;
 		} else if (Math.abs(pitch - this.shownPitch) > .02) {
 			// Quickly out of a building, slowly back
 			this.shownPitch += (pitch - this.shownPitch) * (1 - Math.exp(-dt / (pitch < this.shownPitch ? 70 : 260)));
 			touch();
+		} else {
+			this.shownPitch = pitch;
 		}
 		if (this.p < LEAST_PITCH) this.shownPitch = this.p;
+		this.#isFree = this.shownPitch === this.p;
 	}
 
 	#floor() {
@@ -128,6 +134,9 @@ export class Camera {
 		const angled = Math.min(1, degrees / FLAT_BELOW), away = Math.max(this.d * (12 - 9 * (this.ball?.amount ?? 0)), 900);
 		this.reach = away + (this.d - away) * angled * angled * (3 - 2 * angled);
 		this.zoom = this.reach / this.d / Math.tan(LENS);
+		/** How many degrees it leans in the picture, and how many blocks lie in a pixel in the middle of the picture. */
+		this.lean = degrees;
+		this.blocksPerPixel = 2 * this.d * Math.tan(LENS) / height;
 		const near = Math.max(.4, this.d * .02, (this.reach - this.d) * .9 - 320);
 		const far = Math.max(HORIZON, this.d * 6) + this.reach;
 
@@ -135,8 +144,6 @@ export class Camera {
 		const right = [Math.cos(turn), 0, Math.sin(turn)];
 		const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2],
 			back[0] * right[1] - back[1] * right[0]];
-		/** How many degrees it leans in the picture. */
-		this.lean = degrees;
 		Object.assign(this, { back, right, up, forward: [Math.sin(turn), 0, -Math.cos(turn)] });
 
 		const eye = [this.x + back[0] * this.reach, this.y - BOTTOM + back[1] * this.reach, this.z + back[2] * this.reach];
@@ -213,6 +220,12 @@ export class Camera {
 		const along = axis => m[axis] * a + m[axis + 4] * b + m[axis + 8] * c + m[axis + 12], depth = along(3);
 		return { left: (along(0) / depth + 1) / 2 * width, top: (1 - along(1) / depth) / 2 * height, depth,
 			seen: this.ball ? this.ball.visibility(place) : 1, far: Math.hypot(a, b, c) };
+	}
+
+	/** Whether a piece is in the picture, or just outside of it. */
+	isBeside({ level, x, z }) {
+		const width = widthOf(level), { eye } = this;
+		return this.sees(this.westOf(x * width, width), -eye[1], z * width - eye[2], width, TALLEST, this.wideEdges);
 	}
 
 	/** The place on the ground under a point of the picture. Null in the sky. */

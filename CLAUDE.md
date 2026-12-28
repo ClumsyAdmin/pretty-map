@@ -37,6 +37,8 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
 - `docs/map-format.md` describes every file of the map. Change it together with `PieceWriter`, `Dense`, `web/piece.js` and
   `web/runs.js`.
 - The page starts in `web/view.js`, which puts the parts together. List every new part in `index.html`, or it loads late.
+  What imports `view.js` goes into the template `later` there, as do the scripts of modules: `start.js` starts them once `view` is set,
+  because older versions of Safari let only the first script wait for it. Never import `view.js` anywhere else while the page opens.
 - `choose.js` decides which pieces are drawn, `pieces.js` fetches only those and then what lies around the picture. Pieces
   of which only the underground is in the picture come last. `fade.js` lets fine pieces replace rough ones, and
   `sharpness.js` picks how much detail a computer gets. Screens with many pixels get more from above (`detailFrom`), but
@@ -48,10 +50,16 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
   a plane would be a tower. What is thin or lies flat, such as snow and crops, only gives its colour (`Looks.cover`).
 - `Skin` is one true colour for each block that is seen from above. Cells of 2 and 4 blocks wear it on their highest face
   (`WEARS_SKIN` in `web/mesh-cells.js`), so streets stay sharp from afar without more faces.
+- `BiomeMap` has the colours of the biomes for each 4 x 4 blocks, taken where the highest ground is, and `BiomePaints` works them out as
+  the game does. Pieces of level 0 carry them, and `CoarseCells` paints with them what is seen from afar. No face knows its
+  biome: the shader looks the colour up by place, only for what is painted and only in pieces with more than one biome.
+- Water has the same share of its biome's colour in `CoarseCells`, `web/shaders.js` and `web/waters.js`. Change them together.
 - The page behind the canvas shines through wherever the canvas is not opaque, so `painter.js` never writes alpha.
 - What the first picture needs comes before all else on the line: `index.html` sends for the coarsest pieces and a few
   heights. Small files come at the end of `index.html` itself (`PrettyMap.brought`), so that nobody waits for a second answer.
   The shapes of blocks are sent for once real blocks are close to being drawn (`Chooser.isNearBlocks`).
+- `AppManifest` tells browsers how to install the map as an app. Its icon is `web/app.png`, made from `docs/images/logo.svg` without its round corners, or
+  the owner's `app-icon.png`, which `Icons` reads. Ours may be cut to a circle, so keep its edges empty.
 - `heights.js` knows exact heights only of some places. `at` gives null and sends for them when they are not here, `atLeast`
   something lower, and `when` waits for all that a marker needs. Never ask for all heights: large worlds have 134 MB.
 - The page never gives up: whatever does not come is asked for again. After an update of the plugin, open pages load anew
@@ -65,8 +73,9 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
   before, or their commands would be missing.
 - `Visits` knows only whether somebody from outside opened the page. Never keep addresses.
 - `keep.js` is the only one that touches `localStorage` and `sessionStorage`: some browsers forbid both. When the page cannot start,
-  `sorry` in `index.html` says why, so it never just stays empty. Every script tag has `data-cfasync="false"`, or Cloudflare's
-  Rocket Loader holds it back. The page also knows its own scripts by that, and opens again when one of them did not come. Never do
+  `sorry` in `index.html` says why, with details to copy for whoever runs the server, so it never just stays empty. Errors count
+  only when there is no map a few seconds later, and those of scripts from elsewhere ("Script error.") never do. Every script tag has
+  `data-cfasync="false"`, or Cloudflare's Rocket Loader holds it back. The page also knows its own scripts by that, and opens again when one of them did not come. Never do
   that for others: web servers in front add some, and browsers block those.
 - The page sleeps while nothing changes. Call `touch()` when the picture is another one, `wake()` when it may soon be.
 - Memory: give large arrays back with `free()` when done. Shaders hand as little as possible from corners to pixels,
@@ -78,8 +87,12 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
 - `file.js` fetches files, and only the differences when the browser has an older version.
 - `mesher.js` runs in workers and turns pieces into faces with `mesh-blocks.js`, `mesh-cells.js` and `mesh-ground.js`.
 - PrettyMap itself knows nothing of players: all of that is in the module `players`, also its part of the page
-  (`modules/players/src/main/resources/page/players`). There `roster.js` holds who is on the map, `names.js` draws the names,
+  (`modules/players/src/main/resources/page/players`). There `roster.js` holds who is on the map, `names.js` decides who is a little person and who a pin, and draws pins and names,
   `list.js` the list, and `follow.js` moves the camera with a player, and `player-card.js` shows who it is and where. Changes that need no new picture must not call `touch()`.
+- `figures.js` is how each little person stands and walks, and `figure-painter.js`, which loads once somebody is near, draws them. It
+  also asks the graphics chip who is hidden; the answer comes with a later picture. `Skin` turns every skin into one kind.
+- What moves in front of the city goes into `view.moving` and calls `stir()`, not `touch()`: `film.js` then keeps the picture of the
+  city and its depth, and only what moves is drawn again. The next `touch()` ends that.
 - A module adds to the page with a `PagePart` (`PrettyMapPlugin.addPart`): scripts, styles, pictures, and news through
   `LiveFeed.send`. In the page `parts.js` is where they meet the rest, and `lead.js` lets one move the camera. Its files
   count for the version of the page, so open pages load anew when a module comes, goes or changes.
@@ -89,7 +102,7 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
   A right-click opens its own small box, the only thing besides the panel that opens.
 - `globe.js` curves the world into a ball, and `BEND` in `shaders.js` does the same for corners: change both together. The world stays
   flat for everything else. Whoever puts a place on the screen asks `camera.toScreen`, which also says whether the ball hides it,
-  and never works with `matrix` alone.
+  and never works with `matrix` alone. `UNBEND` goes back to the flat map, for biomes. Players are all pins while the world is curved.
 - `poles.js` finds the colours of the patches that cover the poles of a planet. The last pass of the ball in `shaders.js` paints them, together with its shade.
 - `homeOf` in `index.html` says where a world opens, as the settings want it. `Camera.keepInside` keeps everybody over the world, and
   whoever moves the camera towards a place asks `camera.within` first, or it never gets there.
@@ -111,11 +124,15 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
 - `Packs` can change while the map runs (`PrettyMapPlugin.usePack`). `MapWorker` then reads all shapes again, and draws anew
   only when blocks look different. `PackLayers` picks the files for this version of the game, `Sprites` makes the pictures
   that have no file of their own.
+- `CardText` and `SettingReader` are for modules whose texts, lists and colours the owner of the server can choose. A line of a
+  card is left out when something in it is missing, so what must not be shown is simply not given to it.
 - The module `nexo` works at most about a millisecond in each tick (`FurnitureMap`). Nexo answers only questions about
   entities in a world, so `FurnitureLooks` asks with a stand-in, and `Notes` leaves out what changes without being seen.
 - Ask other plugins only for what is shown: Realty's lists look up the names of all owners.
 - `search.js` finds things, and `markers.js` shows what was found, also when its layer is off. `travel.js` glides the camera
   to a place; whatever moves the camera otherwise has to stop it.
+- `spring.js` moves whatever goes to a goal on its own: the zoom of the wheel, buttons and keys, 2D and 3D, `travel.js` and following. It
+  keeps its speed when the goal changes, so never start it anew for each notch of the wheel. Fingers move the map at once, without it.
 - `marker-shapes.js` makes areas only once their layer is shown, as a layer can hold thousands.
 - `ReadAhead` reads the chunks of the next patches on `ReadThreads`, only for land that is new and only above 100 percent.
   Never read through the server's own region file objects: when a thread that does so is interrupted, Java shuts the file,

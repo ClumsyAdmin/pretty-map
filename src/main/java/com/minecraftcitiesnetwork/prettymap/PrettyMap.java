@@ -13,6 +13,7 @@ import com.minecraftcitiesnetwork.prettymap.city.Patch;
 import com.minecraftcitiesnetwork.prettymap.settings.PrettyMapSettings;
 import com.minecraftcitiesnetwork.prettymap.settings.StartSettings;
 import com.minecraftcitiesnetwork.prettymap.settings.WorldSettings;
+import com.minecraftcitiesnetwork.prettymap.shape.Climate;
 import com.minecraftcitiesnetwork.prettymap.shape.Packs;
 import com.minecraftcitiesnetwork.prettymap.store.GroundMap;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
@@ -52,7 +53,7 @@ public final class PrettyMap implements AutoCloseable {
     private static final long STOP_WITHIN = 20_000;
     /** Pages load the heights anew rather than hear of more changes than this. */
     private static final int MOST_TOPS = 1000;
-    private static final Pattern PIECE = Pattern.compile("([0-7])/(-?\\d{1,7})_(-?\\d{1,7})\\.gz");
+    private static final Pattern PIECE = Pattern.compile("(\\d|1[01])/(-?\\d{1,7})_(-?\\d{1,7})\\.gz");
     private static final Pattern TOPS = Pattern.compile("(-?\\d{1,7})_(-?\\d{1,7})");
     /** The level that a page loads before all others, and the most files of it that index.html names. */
     private static final int COARSEST = 6;
@@ -96,9 +97,10 @@ public final class PrettyMap implements AutoCloseable {
      *
      * @param packs    where textures come from, the winning pack first
      * @param defaults the properties of a block when nothing else is said
+     * @param biomes   how it is in each biome that the server has, by their names
      */
     public record Surroundings(@NotNull List<Path> packs, @NotNull Function<String, Map<String, String>> defaults,
-                               @NotNull BooleanSupplier isServerBusy) {
+                               @NotNull Map<String, Climate> biomes, @NotNull BooleanSupplier isServerBusy) {
     }
 
     /** Opens the pages. {@link #start} has to follow before anything is drawn, and {@link #add} brings worlds in. */
@@ -109,12 +111,12 @@ public final class PrettyMap implements AutoCloseable {
         this.logger = logger;
         Files.createDirectories(folder);
         this.folders = new MapFolders(folder);
-        this.packs = new Packs(around.packs(), around.defaults(), logger);
+        this.packs = new Packs(around.packs(), around.defaults(), around.biomes(), logger);
         this.shapes = new ShapeFiles(folder);
         this.props = new PropFiles(folder);
         this.worker = new MapWorker(this.packs, this.shapes, this.props, around.isServerBusy(), () -> settings.get().corePercent(), this::tell, logger);
         PrettyMapSettings now = settings.get();
-        this.server = new MapServer(this::read, this::about, this::known, this::feedFor, extras, logger);
+        this.server = new MapServer(this::read, () -> settings.get().title(), this::about, this::known, this::feedFor, extras, logger);
         try {
             this.server.moveTo(now.webAddress());
         } catch (IOException ex) {

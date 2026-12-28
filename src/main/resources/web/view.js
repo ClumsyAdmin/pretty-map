@@ -27,6 +27,8 @@ const PLACE = ['x', 'z', 'd', 'p', 'r'];
 const measuring = { density: 2 };
 /** While the picture moves: every so many frames. */
 const LOOK_AHEAD_EVERY = 8;
+/** How long the first frame after a rest counts. The rest itself would make everything begin with a jump. */
+const FIRST_MS = 16;
 
 let hasDrawn = false;
 const rememberPlace = () => {
@@ -70,6 +72,7 @@ const controls = new Controls(canvas, camera, writeAddress, () => {
 	travel.stop();
 });
 travel.onRest = writeAddress;
+travel.onZoom = () => controls.stopZoom();
 lead.listeners.push(() => {
 	controls.stop();
 	controls.keepsMiddle = lead.isTaken;
@@ -210,16 +213,15 @@ async function take({ shapes, props, files, version, tops }, id) {
 	touch();
 }
 
-let last = 0, scriptMs = 0, hasLookedAhead = false, mayLoadShapes = false;
-/** The first picture comes before any detail that is only nice to have. */
-let isFirstHere = false;
+/** When the last frame was, or null when the page slept since. */
+let last = null, scriptMs = 0, hasLookedAhead = false, mayLoadShapes = false;
 
-const detailNow = () => isFirstHere ? sharpness.detailFrom(camera.lean, canvas.height, painter.faces) : sharpness.detail;
+const detailNow = () => ({ ...sharpness.detail, isFine: pieces.isFine(camera) });
 
 function frame(now) {
 	if (app) wake();
 	app?.before(now);
-	const dt = Math.min(50, now - last);
+	const dt = last === null ? FIRST_MS : Math.min(50, now - last);
 	last = now;
 	controls.move(dt);
 	lead.move(camera, dt, now);
@@ -229,16 +231,27 @@ function frame(now) {
 	pieces.unpack();
 	fitCanvas();
 	if (!redraw.isNeeded) {
-		sharpness.rest(now);
 		if (!hasLookedAhead) lookAhead();
+		if (redraw.isStirred) drawMoving(dt, now);
+		else sharpness.rest(now);
 		return;
 	}
-	redraw.isNeeded = false;
-	draw(dt, now);
+	draw(dt, now, false);
 	scriptMs = performance.now() - now;
 }
 
-function draw(dt, now) {
+/** Draws only what moves, in front of the last picture. The first time that takes a whole picture, to have one to keep. */
+function drawMoving(dt, now) {
+	const depth = film.beginAgain();
+	if (!depth) return draw(dt, now, true);
+	redraw.isStirred = false;
+	sharpness.pause();
+	window.view.moving?.draw(camera, now, depth);
+	film.end();
+}
+
+function draw(dt, now, isKept) {
+	redraw.isNeeded = redraw.isStirred = false;
 	pieces.frame++;
 	camera.aim(canvas.width, canvas.height);
 	pieces.startPicture();
@@ -246,12 +259,15 @@ function draw(dt, now) {
 	const items = fader.blend(chosen, dt, pieces.frame);
 	pieces.refresh(items);
 	pieces.ask();
+	pieces.wear(chosen, dt, camera);
 	if (mayLoadShapes && chooser.isNearBlocks && !city.shapes) loadShapes();
 	hasLookedAhead = false;
 	if (pieces.frame % LOOK_AHEAD_EVERY === 0) lookAhead();
 	film.begin(sharpness.detail.points);
 	const near = painter.draw(items, camera);
 	window.view.overlay?.draw(camera, dt);
+	if (isKept) film.keep();
+	window.view.moving?.draw(camera, now, null);
 	film.end();
 	hasDrawn = true;
 	pieces.tidy();
@@ -266,12 +282,10 @@ function draw(dt, now) {
 function lookAhead() {
 	if (!pieces.isComplete) return;
 	pieces.startAhead();
-	chooser.lookAhead(detailNow());
+	const around = chooser.lookAhead(detailNow());
 	pieces.ask();
+	pieces.wearAhead(around.filter(({ piece }) => camera.isBeside(piece)));
 	hasLookedAhead = true;
-	if (isFirstHere) return;
-	isFirstHere = true;
-	touch();
 }
 
 function fitCanvas() {
@@ -304,6 +318,11 @@ window.view = {
 	get about() { return city.about; },
 	/** Draws over each picture: markers.js, once there are markers. */
 	overlay: null,
+	/**
+	 * Draws what moves in front of each picture, for a module. With `stir` it is drawn again and the city is not. Then it gets
+	 * a texture that says how far away the city is at each pixel, and otherwise null, as the film still knows.
+	 */
+	moving: null,
 	/** Called after each picture, with the time of its frame. */
 	afterPicture: [],
 	back, enter, cam: camera, canvas, gl, bench, renew, touch,
@@ -340,6 +359,9 @@ if (!app) {
 		enter(world.id, place);
 	});
 }
-run(frame, () => film.free());
+run(frame, () => {
+	film.free();
+	last = null;
+});
 // Browsers draw nothing for a page that nobody sees, so it would not even fall asleep, and keep all of the film
 document.addEventListener('visibilitychange', () => document.hidden && film.free());

@@ -1,8 +1,10 @@
 package com.minecraftcitiesnetwork.prettymap.city;
 
+import com.minecraftcitiesnetwork.prettymap.anvil.Biomes;
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
 import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -18,6 +20,7 @@ public final class RandomWorld implements PatchBuilder.Chunks {
     public static final List<String> KINDS = List.of("minecraft:air", "minecraft:stone", "minecraft:glass",
             "minecraft:water", "minecraft:fern", "minecraft:oak_leaves", "minecraft:oak_slab", "minecraft:bricks",
             "minecraft:black_concrete");
+    public static final List<String> BIOMES = List.of("minecraft:plains", "test:dry", "test:marsh", "test:cold");
     private static final int STONE = 1;
     private static final int GLASS = 2;
     private static final int WATER = 3;
@@ -28,6 +31,8 @@ public final class RandomWorld implements PatchBuilder.Chunks {
     private final Random random;
     /** Blocks from west to east, then north to south, then up, as numbers of {@link #KINDS}. */
     private final Map<ChunkPlace, byte[][]> chunks = new HashMap<>();
+    /** Where no biome is, there are plains. In the order x, z, y, each for 4 x 4 x 4 blocks. */
+    private final Map<ChunkPlace, String[]> biomes = new HashMap<>();
     private final Set<ChunkPlace> built = new HashSet<>();
 
     /** All chunks from one to another, both included. */
@@ -44,7 +49,37 @@ public final class RandomWorld implements PatchBuilder.Chunks {
             house(from.x() * 16 + random.nextInt((to.x() - from.x() + 1) * 16),
                     from.z() * 16 + random.nextInt((to.z() - from.z() + 1) * 16));
         }
+        for (int i = 0; i < size / 8; i++) {
+            biome(from.x() * 16 + random.nextInt((to.x() - from.x() + 1) * 16),
+                    from.z() * 16 + random.nextInt((to.z() - from.z() + 1) * 16));
+        }
         this.built.clear();
+    }
+
+    /** Another biome near a block, mostly from top to bottom. */
+    private void biome(int x, int z) {
+        String name = BIOMES.get(this.random.nextInt(BIOMES.size()));
+        int fromY = this.random.nextInt(3) == 0 ? this.random.nextInt(SECTIONS * 4) : 0;
+        int wide = this.random.nextInt(40);
+        int deep = this.random.nextInt(40);
+        for (int cellZ = z >> 2; cellZ <= z + deep >> 2; cellZ++) {
+            for (int cellX = x >> 2; cellX <= x + wide >> 2; cellX++) {
+                ChunkPlace place = new ChunkPlace(cellX >> 2, cellZ >> 2);
+                if (this.chunks.containsKey(place)) {
+                    String[] all = this.biomes.computeIfAbsent(place, key -> plains());
+                    for (int y = fromY; y < SECTIONS * 4; y++) {
+                        all[(y * 4 + (cellZ & 3)) * 4 + (cellX & 3)] = name;
+                    }
+                    this.built.add(place);
+                }
+            }
+        }
+    }
+
+    private static @NotNull String @NotNull [] plains() {
+        String[] all = new String[SECTIONS * 64];
+        Arrays.fill(all, "minecraft:plains");
+        return all;
     }
 
     private void house(int x, int z) {
@@ -67,10 +102,11 @@ public final class RandomWorld implements PatchBuilder.Chunks {
     public void change(int x, int z) {
         int kind = this.random.nextInt(3) == 0 ? 0 : this.random.nextInt(KINDS.size());
         int y = this.random.nextInt(12) == 0 ? this.random.nextInt(SECTIONS * 16) : GROUND - 14 + this.random.nextInt(44);
-        switch (this.random.nextInt(10)) {
+        switch (this.random.nextInt(11)) {
             case 0 -> fill(x, y, z, x + this.random.nextInt(24), y + this.random.nextInt(8),
                     z + this.random.nextInt(24), kind);
             case 1 -> house(x, z);
+            case 4 -> biome(x, z);
             // A shaft or a mast, up to the top of the world
             case 2 -> fill(x, y, z, x, this.random.nextInt(3) == 0 ? SECTIONS * 16 - 1 : y + 20, z, kind);
             // Nothing is left, not even the ground
@@ -100,8 +136,12 @@ public final class RandomWorld implements PatchBuilder.Chunks {
         }
     }
 
+    /** What {@link #copy} gives. */
+    public record Copy(@NotNull Map<ChunkPlace, byte[][]> chunks, @NotNull Map<ChunkPlace, String[]> biomes) {
+    }
+
     /** Everything as it is now, to go back to. */
-    public @NotNull Map<ChunkPlace, byte[][]> copy() {
+    public @NotNull Copy copy() {
         Map<ChunkPlace, byte[][]> copy = new HashMap<>();
         this.chunks.forEach((place, sections) -> {
             byte[][] all = new byte[SECTIONS][];
@@ -110,13 +150,17 @@ public final class RandomWorld implements PatchBuilder.Chunks {
             }
             copy.put(place, all);
         });
-        return copy;
+        Map<ChunkPlace, String[]> biomes = new HashMap<>();
+        this.biomes.forEach((place, all) -> biomes.put(place, all.clone()));
+        return new Copy(copy, biomes);
     }
 
     /** Goes back to how everything was, as after a crash. */
-    public void restore(@NotNull Map<ChunkPlace, byte[][]> copy) {
+    public void restore(@NotNull Copy copy) {
         this.chunks.clear();
-        this.chunks.putAll(copy);
+        this.chunks.putAll(copy.chunks);
+        this.biomes.clear();
+        this.biomes.putAll(copy.biomes);
         this.built.clear();
     }
 
@@ -134,17 +178,18 @@ public final class RandomWorld implements PatchBuilder.Chunks {
     @Override
     public @NotNull List<ChunkSection> at(int chunkX, int chunkZ) {
         byte[][] sections = this.chunks.get(new ChunkPlace(chunkX, chunkZ));
+        String[] biomes = this.biomes.getOrDefault(new ChunkPlace(chunkX, chunkZ), plains());
         List<ChunkSection> out = new ArrayList<>();
         for (int y = 0; sections != null && y < SECTIONS; y++) {
-            out.add(section(y - 4, sections[y]));
+            out.add(section(y - 4, sections[y], Biomes.of(Arrays.copyOfRange(biomes, y * 64, y * 64 + 64))));
         }
         return out;
     }
 
     /** As Minecraft writes it: only the kinds that are there, in the order in which they are met. */
-    private static @NotNull ChunkSection section(int y, byte[] blocks) {
+    private static @NotNull ChunkSection section(int y, byte[] blocks, @NotNull Biomes biomes) {
         if (blocks == null) {
-            return new ChunkSection(y, new String[] {KINDS.getFirst()}, null);
+            return new ChunkSection(y, new String[] {KINDS.getFirst()}, null, biomes);
         }
         List<String> kinds = new ArrayList<>();
         int[] places = new int[KINDS.size()];
@@ -158,16 +203,19 @@ public final class RandomWorld implements PatchBuilder.Chunks {
             data[i / 16] |= (long) (places[kind] - 1) << i % 16 * 4;
         }
         if (kinds.size() == 1) {
-            return new ChunkSection(y, kinds.toArray(String[]::new), null);
+            return new ChunkSection(y, kinds.toArray(String[]::new), null, biomes);
         }
-        return new ChunkSection(y, kinds.toArray(String[]::new), data);
+        return new ChunkSection(y, kinds.toArray(String[]::new), data, biomes);
     }
 
     /** What the kinds look like. */
     public static final class KnownLooks implements Looks {
 
-        private static final int[] COLOURS = {0, 0x808080, 0xddeeff, 0x3050c0, 0x40a030, 0x207018, 0xa08050, 0x903020,
+        private static final int[] COLOURS = {0, 0x808080, 0xddeeff, 0, 0, 0, 0xa08050, 0x903020,
                 0x101010};
+        private static final List<BiomeColours> PAINTS = List.of(new BiomeColours(0x90c050, 0x70a030, 0x4070e0),
+                new BiomeColours(0xc0b050, 0xa0a020, 0x4070e0), new BiomeColours(0x607030, 0x607030, 0x607060),
+                new BiomeColours(0x80b090, 0x60a080, 0x3030c0));
         private static final float[] FILLS = {0, 1, 1, 1, 0, 1, .6f, 1, 1};
 
         @Override
@@ -192,7 +240,26 @@ public final class RandomWorld implements PatchBuilder.Chunks {
 
         @Override
         public int colour(int state) {
-            return COLOURS[state];
+            return paint(state) << 24 | COLOURS[state];
+        }
+
+        private static int paint(int state) {
+            return switch (KINDS.get(state)) {
+                case "minecraft:fern" -> BiomeColours.GRASS;
+                case "minecraft:oak_leaves" -> BiomeColours.LEAVES;
+                case "minecraft:water" -> BiomeColours.WATER;
+                default -> 0;
+            };
+        }
+
+        @Override
+        public int painted(int state) {
+            return paint(state) == 0 ? 0 : 0x909090;
+        }
+
+        @Override
+        public @NotNull BiomeColours biome(@NotNull String name, int x, int z) {
+            return PAINTS.get(BIOMES.indexOf(name));
         }
 
         @Override

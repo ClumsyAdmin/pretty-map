@@ -29,7 +29,8 @@ worlds:
 #    middle-z: 0
 #    radius: 500
 
-# The name in the browser's tab, in chats that show a link to the map, and in the game's pause menu.
+# The name in the browser's tab, in chats that show a link to the map, in the game's pause menu, and of the map as an app.
+# The file app-icon.png in this folder, a square of 512 pixels, gives the app your own icon.
 title: Map
 
 # With true the map is only seen from straight above: nobody can tilt or turn it, and the buttons 2D and 3D are gone.
