@@ -1,0 +1,8 @@
+[
+  { "at": "", "world": "overworld", "place": null },
+  { "at": "the_end", "world": "the_end", "place": null },
+  { "at": "the_end/", "world": "the_end", "place": null },
+  { "at": "12,-34,500", "world": "overworld", "place": [12, -34, 500] },
+  { "at": "12,-34,500,60,-20", "world": "overworld", "place": [12, -34, 500] },
+  { "at": "the_end/-29999984,29999984,1,48,0", "world": "the_end", "place": [-29999984, 29999984, 1] }
+]

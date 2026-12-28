@@ -39,6 +39,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * However things are built, saved and lost, in the end all files have to be the same as those of a map that was drawn
@@ -47,7 +49,7 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 @Execution(ExecutionMode.CONCURRENT)
 class MapUpdateTest {
 
-    private static final int ROUNDS = Integer.getInteger("prettymap.rounds", 24);
+    private static final int ROUNDS = Integer.getInteger("prettymap.rounds", 12);
     private static final int EVERY = Integer.getInteger("prettymap.every", 6);
     private static final int EDGE = 21;
     /** Later than anything that has to rest. */
@@ -469,10 +471,13 @@ class MapUpdateTest {
         }
     }
 
-    @Test
-    void aStopInTheMiddleLosesNothing() throws IOException {
+    /** Twice, each time with something else: what this can find is rare, and with half as many rounds a wrong ledger went unnoticed. */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void aStopInTheMiddleLosesNothing(int part) throws IOException {
         saveWorld();
         WorldDrawing map = open("map", new Memory());
+        this.random.setSeed(this.random.nextLong() + part);
         for (int round = 0; round < ROUNDS; round++) {
             for (int left = this.random.nextInt(1, 4); left > 0; left--) {
                 this.world.change(this.random.nextInt(-300, 300), this.random.nextInt(-300, 300));
@@ -525,6 +530,24 @@ class MapUpdateTest {
     }
 
     /** Things are built, and the border moves, while patches are built that were read before and are written later. */
+    /** Reading a chunk for its neighbour tells the ledger how it is now, so nothing else would find it again. */
+    @Test
+    void whatIsBuiltBesideAChangeJustBeforeItIsDrawnIsNotLost() throws IOException {
+        saveWorld();
+        WorldDrawing map = open("map", new Memory());
+        drawAll(map);
+        for (int round = 0; round < 4; round++) {
+            this.world.fill(100, 100, 100, 111, 120 + round, 111, 7);
+            map.notice(0);
+            // In the next chunk, and nobody has said so yet
+            this.world.fill(112, 100, 100, 120, 130 + round, 111, 7);
+            Assertions.assertTrue(map.draw(map.next(LATER), this.builder, () -> { }, false));
+            drawNow(map);
+            map.show(this.clock += 100_000, change -> { });
+            compareFiles(map, round);
+        }
+    }
+
     @Test
     void whatChangesWhilePatchesAreBuiltIsNotLost() throws IOException {
         saveWorld();

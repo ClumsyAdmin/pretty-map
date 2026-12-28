@@ -6,6 +6,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
@@ -111,6 +112,21 @@ class PieceStoreTest {
         again.put(patch(0, 0, 3));
         Assertions.assertTrue(again.stateOf(NEAR).version() > highest);
         Assertions.assertTrue(again.stateOf(SHARED).version() > highest);
+    }
+
+    /** When the power fails, the last notes may not have come to the disk, but browsers keep what they were given. */
+    @Test
+    void aVersionThatNobodyNotedIsNotUsedAgain() throws IOException {
+        PieceStore store = new PieceStore(this.folder);
+        store.put(patch(0, 0, 1));
+        store.put(patch(0, 0, 2));
+        Path notes = this.folder.resolve("list.log");
+        byte[] all = Files.readAllBytes(notes);
+        Files.write(notes, Arrays.copyOf(all, all.length / 2));
+        PieceStore again = new PieceStore(this.folder);
+        again.put(patch(0, 0, 3));
+        Assertions.assertTrue(again.stateOf(NEAR).version() > store.version());
+        Assertions.assertTrue(again.stateOf(SHARED).version() > store.version());
     }
 
     @Test

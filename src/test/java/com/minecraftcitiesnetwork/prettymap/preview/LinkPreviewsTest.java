@@ -1,5 +1,9 @@
 package com.minecraftcitiesnetwork.prettymap.preview;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.minecraftcitiesnetwork.prettymap.city.Picture;
 import com.minecraftcitiesnetwork.prettymap.city.WorldKind;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
@@ -10,6 +14,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -108,6 +114,23 @@ class LinkPreviewsTest {
     void nearPlacesArePngAndFarOnesJpeg() throws IOException, LinkPreviews.BusyException {
         Assertions.assertEquals("png", this.previews.draw(this.previews.find("0,0,150")).type());
         Assertions.assertEquals("jpeg", this.previews.draw(this.previews.find("0,0,2000")).type());
+    }
+
+    /** The list that worlds.test.js reads as well: chats have to show what the page opens. */
+    @Test
+    void addressesAreReadAsThePageReadsThem() throws IOException {
+        for (JsonElement line : JsonParser.parseString(Files.readString(Path.of("src/test/page/addresses.json"))).getAsJsonArray()) {
+            JsonObject address = line.getAsJsonObject();
+            LinkPreviews.Place place = this.previews.find(address.get("at").getAsString());
+            Assertions.assertNotNull(place, address::toString);
+            Assertions.assertEquals(address.get("world").getAsString(), place.world().id());
+            Assertions.assertEquals(address.get("place").isJsonNull(), place.isHome());
+            if (!place.isHome()) {
+                JsonArray where = address.getAsJsonArray("place");
+                Assertions.assertEquals(where.get(0).getAsInt(), place.x());
+                Assertions.assertEquals(where.get(1).getAsInt(), place.z());
+            }
+        }
     }
 
     @Test
