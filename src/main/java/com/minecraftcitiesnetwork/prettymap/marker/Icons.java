@@ -14,7 +14,7 @@ import java.util.stream.Stream;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/** The pictures of points: those in the owner's folder, and those that plugins bring. PNG files only. */
+/** The pictures of points: those in the owner's folder, and those that plugins bring. Also that of the app. PNG files only. */
 public final class Icons {
 
     private static final Pattern NAME = Pattern.compile("[a-z0-9_-]{1,64}");
@@ -22,19 +22,28 @@ public final class Icons {
     private static final long PNG = 0x89504E470D0A1A0AL;
     private static final int LARGEST_FILE = 256 * 1024;
     private static final int LARGEST_SIDE = 256;
+    private static final String APP = "app-icon.png";
+    private static final int LARGEST_APP_FILE = 1024 * 1024;
+    /** Browsers do not install an app with a smaller icon, or blur it. */
+    private static final int SMALLEST_APP_SIDE = 192;
+    private static final int LARGEST_APP_SIDE = 1024;
     /** A file has its size after its mark and the head of its first part. */
     private static final int SIZE_AT = 16;
     private static final int HEAD = 24;
 
     private final Path folder;
+    private final Path appFile;
     private volatile Map<String, byte[]> own = Map.of();
+    private volatile byte @Nullable [] app;
     private final Map<String, byte[]> added = new ConcurrentHashMap<>();
 
+    /** @param folder the plugin's own, with the icons in a folder in there */
     public Icons(@NotNull Path folder) {
-        this.folder = folder;
+        this.folder = folder.resolve("icons");
+        this.appFile = folder.resolve(APP);
     }
 
-    /** Reads the owner's folder again. */
+    /** Reads the owner's files again. */
     public @NotNull Reading read() throws IOException {
         Files.createDirectories(this.folder);
         Map<String, byte[]> found = new HashMap<>();
@@ -54,7 +63,32 @@ public final class Icons {
                 }
             }
         }
-        return new Reading(problems, () -> this.own = Map.copyOf(found));
+        byte[] foundApp = readApp(problems);
+        return new Reading(problems, () -> {
+            this.own = Map.copyOf(found);
+            this.app = foundApp;
+        });
+    }
+
+    private byte @Nullable [] readApp(@NotNull List<String> problems) throws IOException {
+        if (!Files.exists(this.appFile)) {
+            return null;
+        }
+        byte[] png = Files.size(this.appFile) > LARGEST_APP_FILE ? new byte[0] : Files.readAllBytes(this.appFile);
+        if (isPng(png)) {
+            ByteBuffer file = ByteBuffer.wrap(png);
+            int side = file.getInt(SIZE_AT);
+            if (side == file.getInt(SIZE_AT + 4) && side >= SMALLEST_APP_SIDE && side <= LARGEST_APP_SIDE) {
+                return png;
+            }
+        }
+        problems.add(APP + ": It has to be a square PNG of up to " + LARGEST_APP_FILE / 1024 + " KB, "
+                + SMALLEST_APP_SIDE + " to " + LARGEST_APP_SIDE + " pixels wide");
+        return null;
+    }
+
+    private static boolean isPng(byte @NotNull [] file) {
+        return file.length >= HEAD && ByteBuffer.wrap(file).getLong(0) == PNG;
     }
 
     /** Takes a picture from a plugin. Returns the name that markers use. */
@@ -73,6 +107,11 @@ public final class Icons {
         return icon == null ? this.added.get(name) : icon;
     }
 
+    /** The owner's own icon for the map as an app, or null. */
+    public byte @Nullable [] app() {
+        return this.app;
+    }
+
     private static @NotNull String checkName(@NotNull String name) {
         if (!NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("An icon's name has lowercase letters, digits, dashes and underscores"
@@ -83,7 +122,7 @@ public final class Icons {
 
     private static byte @NotNull [] checkPicture(byte @NotNull [] png) {
         ByteBuffer file = ByteBuffer.wrap(png);
-        if (png.length < HEAD || png.length > LARGEST_FILE || file.getLong(0) != PNG
+        if (!isPng(png) || png.length > LARGEST_FILE
                 || !isSide(file.getInt(SIZE_AT)) || !isSide(file.getInt(SIZE_AT + 4))) {
             throw new IllegalArgumentException("An icon has to be a PNG of up to " + LARGEST_FILE / 1024 + " KB and "
                     + LARGEST_SIDE + " x " + LARGEST_SIDE + " pixels");

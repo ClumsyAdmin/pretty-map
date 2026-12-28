@@ -56,6 +56,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - What the first picture needs comes before all else on the line: `index.html` sends for the coarsest pieces and a few
   heights. Small files come at the end of `index.html` itself (`PrettyMap.brought`), so that nobody waits for a second answer.
   The shapes of blocks are sent for once real blocks are close to being drawn (`Chooser.isNearBlocks`).
+- `AppManifest` tells browsers how to install the map as an app. Its icon is `web/app.png`, made from `docs/images/logo.svg`, or
+  the owner's `app-icon.png`, which `Icons` reads. Ours may be cut to a circle, so keep its edges empty.
 - `heights.js` knows exact heights only of some places. `at` gives null and sends for them when they are not here, `atLeast`
   something lower, and `when` waits for all that a marker needs. Never ask for all heights: large worlds have 134 MB.
 - The page never gives up: whatever does not come is asked for again. After an update of the plugin, open pages load anew

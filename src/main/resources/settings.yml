@@ -24,7 +24,8 @@ worlds:
 #    middle-z: 0
 #    radius: 500
 
-# The name in the browser's tab.
+# The name in the browser's tab, and of the map as an app. The file app-icon.png in this folder, a square of 512 pixels,
+# gives the app your own icon.
 title: Map
 
 # The names of icons: hover shows them while the mouse is on the icon, and always shows as many as there is room for.

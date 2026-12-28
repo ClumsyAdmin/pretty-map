@@ -4,6 +4,12 @@
 
 In `settings.yml` each world can have a `start`: the place in the middle, how many blocks the window shows, and whether the view is flat, angled or 3D, which looks along the streets. Without it the whole world is shown from above, or what is there of a new one. `icon-names` says whether the names of icons always show, or only under the mouse, and `icon-names-side` on which side of the icon.
 
+## As an app
+
+People can install the map as an app, with its own icon and window: on an iPhone with Share and "Add to Home Screen", in Chrome and Edge with "Install". Chrome and Edge offer that only over [https](https.md). The map still needs a connection.
+
+The app has the name in `title`. For your own icon, put a square PNG file, best 512 pixels wide, into `plugins/PrettyMap/app-icon.png` and run `/prettymap reload`. Use one without transparent parts, as an iPhone makes them black.
+
 ## Several worlds
 
 `worlds` in `settings.yml` lists what is on the map. The page then has a switch between them, and opens with the first one. The Nether is drawn without its roof.
@@ -31,7 +37,7 @@ For this your server gets the skins of players on the map from `textures.minecra
 | `/prettymap` | Gives a link to the map | Everybody |
 | `/prettymap status` | Says how much is left to draw and how many pages are open | `prettymap.admin` |
 | `/prettymap redraw` | Draws everything again; the old map stays on show | `prettymap.admin` |
-| `/prettymap reload` | Reads the title, the link, the drawing speed, the address, port and certificate, `markers.yml`, the icons and the settings of modules again; worlds, packs and aliases need a restart | `prettymap.admin` |
+| `/prettymap reload` | Reads the title, the link, the drawing speed, the address, port and certificate, `markers.yml`, the icons, also that of the app, and the settings of modules again; worlds, packs and aliases need a restart | `prettymap.admin` |
 | `/prettymap hide` | Takes you off the map, also after a restart. Needs the module players | `prettymap.hide` |
 | `/prettymap show` | Brings you back. Needs the module players | `prettymap.hide` |
 

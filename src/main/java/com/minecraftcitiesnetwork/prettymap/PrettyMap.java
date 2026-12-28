@@ -116,7 +116,7 @@ public final class PrettyMap implements AutoCloseable {
         this.props = new PropFiles(folder);
         this.worker = new MapWorker(this.packs, this.shapes, this.props, around.isServerBusy(), () -> settings.get().corePercent(), this::tell, logger);
         PrettyMapSettings now = settings.get();
-        this.server = new MapServer(this::read, this::about, this::known, this::feedFor, extras, logger);
+        this.server = new MapServer(this::read, () -> settings.get().title(), this::about, this::known, this::feedFor, extras, logger);
         try {
             this.server.moveTo(now.webAddress());
         } catch (IOException ex) {

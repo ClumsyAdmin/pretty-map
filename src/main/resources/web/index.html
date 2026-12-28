@@ -5,6 +5,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Map</title>
 <link rel="icon" href="data:,">
+<!-- For those who install the map as an app. Where people have to log in first, the browser needs to say who they are -->
+<link rel="manifest" href="app.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="app.png">
 <!-- data-cfasync keeps Cloudflare's Rocket Loader away. It would start all scripts late, and never where a browser blocks it -->
 <!-- Everything the first picture needs is sent for at once, not one file after the other -->
 <script data-cfasync="false">

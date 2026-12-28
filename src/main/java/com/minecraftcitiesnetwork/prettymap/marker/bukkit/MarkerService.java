@@ -49,7 +49,7 @@ public final class MarkerService implements PrettyMapApi, MapServer.Extras, List
     public MarkerService(@NotNull Plugin plugin) {
         this.plugin = plugin;
         this.news = new MarkerNews(this.book, plugin.getLogger());
-        this.icons = new Icons(plugin.getDataFolder().toPath().resolve("icons"));
+        this.icons = new Icons(plugin.getDataFolder().toPath());
         this.file = new MarkerFile(plugin.getDataFolder().toPath(), this.book);
     }
 
@@ -146,6 +146,11 @@ public final class MarkerService implements PrettyMapApi, MapServer.Extras, List
     @Override
     public byte @Nullable [] icon(@NotNull String name) {
         return this.icons.get(name);
+    }
+
+    @Override
+    public byte @Nullable [] appIcon() {
+        return this.icons.app();
     }
 
     @Override

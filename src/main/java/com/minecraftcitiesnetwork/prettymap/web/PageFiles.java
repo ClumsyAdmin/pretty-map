@@ -176,7 +176,8 @@ final class PageFiles {
         return new PageFile(name, content, isFixed);
     }
 
-    private static byte @Nullable [] read(@NotNull String name) throws IOException {
+    /** A file of the page as it lies in the jar, or null. */
+    static byte @Nullable [] read(@NotNull String name) throws IOException {
         try (InputStream in = PageFiles.class.getResourceAsStream("/web" + name)) {
             return in == null ? null : in.readAllBytes();
         }
