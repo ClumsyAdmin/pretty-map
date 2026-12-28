@@ -82,7 +82,7 @@ final class PageFiles {
         StringBuilder scripts = new StringBuilder();
         for (PagePart part : parts.values()) {
             String own = folder + part.name() + "/";
-            part.files().keySet().stream().filter(file -> file.endsWith(".js") && !file.equals(part.script()))
+            part.files().keySet().stream().filter(file -> file.endsWith(".js"))
                     .forEach(file -> styles.append("<link rel=\"modulepreload\" href=\"").append(own).append(file).append("\">\n"));
             styles.append("<link rel=\"stylesheet\" href=\"").append(own).append(part.style()).append("\">\n");
             scripts.append("<script type=\"module\" data-cfasync=\"false\" src=\"").append(own).append(part.script()).append("\"></script>\n");

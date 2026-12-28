@@ -37,6 +37,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - `docs/map-format.md` describes every file of the map. Change it together with `PieceWriter`, `Dense`, `web/piece.js` and
   `web/runs.js`.
 - The page starts in `web/view.js`, which puts the parts together. List every new part in `index.html`, or it loads late.
+  What imports `view.js` goes into the template `later` there, as do the scripts of modules: `start.js` starts them once `view` is set,
+  because older versions of Safari let only the first script wait for it. Never import `view.js` anywhere else while the page opens.
 - `choose.js` decides which pieces are drawn, `pieces.js` fetches only those and then what lies around the picture. Pieces
   of which only the underground is in the picture come last. `fade.js` lets fine pieces replace rough ones, and
   `sharpness.js` picks how much detail a computer gets. Screens with many pixels get more from above (`detailFrom`), but
@@ -67,8 +69,9 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   Everything else, such as `Difference`, knows only plain pieces, and `Dense.widen` and `widen` in `web/runs.js` must give back
   the very same bytes. Raise the number in `PieceStore.PACKING` when files should be packed in another way.
 - `keep.js` is the only one that touches `localStorage` and `sessionStorage`: some browsers forbid both. When the page cannot start,
-  `sorry` in `index.html` says why, so it never just stays empty. Every script tag has `data-cfasync="false"`, or Cloudflare's
-  Rocket Loader holds it back. The page also knows its own scripts by that, and opens again when one of them did not come. Never do
+  `sorry` in `index.html` says why, with details to copy for whoever runs the server, so it never just stays empty. Errors count
+  only when there is no map a few seconds later, and those of scripts from elsewhere ("Script error.") never do. Every script tag has
+  `data-cfasync="false"`, or Cloudflare's Rocket Loader holds it back. The page also knows its own scripts by that, and opens again when one of them did not come. Never do
   that for others: web servers in front add some, and browsers block those.
 - The page sleeps while nothing changes. Call `touch()` when the picture is another one, `wake()` when it may soon be.
 - Memory: give large arrays back with `free()` when done. Shaders hand as little as possible from corners to pixels,

@@ -289,6 +289,20 @@ class MapServerTest {
         Assertions.assertEquals(304, get("/", "If-None-Match", tag).statusCode());
     }
 
+    /** Older versions of Safari let only the first script wait for view.js, so start.js starts the others after it. */
+    @Test
+    void scriptsThatNeedTheViewWaitForIt() throws IOException, InterruptedException {
+        this.server.show(List.of(sample()));
+        String page = get("/").body();
+        String waiting = page.substring(page.indexOf("<template id=\"later\">"), page.indexOf("</template>"));
+        for (String script : new String[] {"/where.js", "/sample/sample.js", "/search.js"}) {
+            Assertions.assertTrue(waiting.contains(script + "\"></script>"), script);
+            Assertions.assertEquals(1, page.split(script + "\"></script>", -1).length - 1, script);
+            // Sent for at once all the same
+            Assertions.assertTrue(page.contains(script + "\">\n"), script);
+        }
+    }
+
     @Test
     void openPagesHearTheNews() throws IOException, InterruptedException {
         this.feed.greet("sample", () -> "{\"all\":1}");

@@ -11,16 +11,36 @@
 <!-- data-cfasync keeps Cloudflare's Rocket Loader away. It would start all scripts late, and never where a browser blocks it -->
 <!-- Everything the first picture needs is sent for at once, not one file after the other -->
 <script data-cfasync="false">
-// Says why there is no map, instead of staying empty. Only the first reason counts
-const sorry = text => {
+// Says why there is no map, instead of staying empty. Only the first reason counts. This is all that is sure to be here
+const sorry = (text, details = '') => {
 	if (window.view || document.querySelector('#sorry')) return;
-	const line = document.createElement('p');
-	line.id = 'sorry';
-	line.textContent = text;
-	(document.body ?? document.documentElement).append(line);
+	const box = document.createElement('div'), row = document.createElement('div');
+	const add = (to, name, text) => to.appendChild(Object.assign(document.createElement(name), { textContent: text }));
+	box.id = 'sorry';
+	box.setAttribute('role', 'alert');
+	add(box, 'p', text);
+	if (details) add(box, 'small', details.split('\n')[0]);
+	add(row, 'button', 'Try again').onclick = () => location.reload();
+	// Browsers let only pages with https copy
+	if (navigator.clipboard) {
+		const copy = add(row, 'button', 'Copy details');
+		copy.onclick = () => navigator.clipboard.writeText([text, details, navigator.userAgent, location.href, new Date().toISOString()]
+			.filter(Boolean).join('\n')).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Not copied'; });
+	}
+	box.append(row);
+	(document.body ?? document.documentElement).append(box);
 };
-addEventListener('error', ({ message }) => message && sorry(`The map could not start: ${message}`));
-addEventListener('unhandledrejection', ({ reason }) => sorry(`The map could not start: ${reason?.message ?? reason}`));
+let failed = false;
+/** Many a map starts in spite of an error, so it gets some time to. */
+const fail = (message, where = '') => {
+	if (failed) return;
+	failed = true;
+	setTimeout(() => sorry('The map could not start.', `${message}\n${where}`.trim()), 4000);
+};
+// "Script error." is all that browsers tell of scripts from elsewhere, as extensions add them. The map can do without those
+addEventListener('error', ({ message, filename, lineno, error }) => message && message !== 'Script error.'
+	&& fail(message, error?.stack || filename && `${filename}:${lineno}`));
+addEventListener('unhandledrejection', ({ reason }) => fail(String(reason?.message ?? reason), reason?.stack));
 // What map.json says, and the files of the coarsest level of each world. The server writes it here
 const known = null;
 // No preload links for these: Safari would load them twice. city.js and pieces.js take them from here
@@ -116,12 +136,14 @@ for (const worker of workers) worker.addEventListener('error', ({ message }) => 
 <link rel="modulepreload" href="quad-table.js">
 <link rel="modulepreload" href="redraw.js">
 <link rel="modulepreload" href="sea.js">
+<link rel="modulepreload" href="search.js">
 <link rel="modulepreload" href="shaders.js">
 <link rel="modulepreload" href="sharpness.js">
 <link rel="modulepreload" href="spring.js">
 <link rel="modulepreload" href="travel.js">
 <link rel="modulepreload" href="two-fingers.js">
 <link rel="modulepreload" href="waters.js">
+<link rel="modulepreload" href="where.js">
 <link rel="modulepreload" href="worlds.js">
 <!-- marker-book.js loads markers.js and its parts when there are markers -->
 <link rel="stylesheet" href="map.css">
@@ -162,7 +184,11 @@ const files = {};
 for (const [url, text] of Object.entries(files)) early[url] ??= new Response(Uint8Array.from(atob(text), letter => letter.charCodeAt()));
 </script>
 <script type="module" data-cfasync="false" src="panel.js"></script>
+<!-- These need the view. start.js starts them when it is there -->
+<template id="later">
 <script type="module" data-cfasync="false" src="where.js"></script>
 <!-- scripts of modules -->
 <script type="module" data-cfasync="false" src="search.js"></script>
+</template>
+<script type="module" data-cfasync="false" src="start.js"></script>
 </html>
