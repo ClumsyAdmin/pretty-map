@@ -102,9 +102,10 @@ tasks {
 
     test {
         maxHeapSize = "3g"
-        // Classes run side by side, but their own tests only where they say so: those that draw many patches
+        // Some read files that the tests of the page read as well
+        inputs.dir("src/test/page").withPathSensitivity(PathSensitivity.RELATIVE)
+        // Only tests that say so run side by side: those that draw many patches
         systemProperty("junit.jupiter.execution.parallel.enabled", true)
-        systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent")
         systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
         systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", Runtime.getRuntime().availableProcessors().coerceIn(2, 6))
         // More changes than a normal build tries: -Dprettymap.changes=500 -Dprettymap.rounds=200 -Dprettymap.seed=1
@@ -119,7 +120,7 @@ tasks {
         val hasNode = providers.environmentVariable("PATH").map { path -> path.split(File.pathSeparator).any { File(it, "node").canExecute() || File(it, "node.exe").canExecute() } }
         val isOnGitHub = providers.environmentVariable("CI").isPresent
         onlyIf("Node is there") { isOnGitHub || hasNode.get() }
-        val scripts = files("src/main/resources/web", "src/test/page").asFileTree.matching { include("**/*.js") }
+        val scripts = files("src/main/resources/web", "src/test/page").asFileTree.matching { include("**/*.js", "**/*.json") }
         val done = layout.buildDirectory.file("page-test/done")
         inputs.files(scripts).withPathSensitivity(PathSensitivity.RELATIVE)
         outputs.file(done)
