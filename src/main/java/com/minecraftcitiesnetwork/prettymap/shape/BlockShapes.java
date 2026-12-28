@@ -1,6 +1,5 @@
 package com.minecraftcitiesnetwork.prettymap.shape;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.minecraftcitiesnetwork.prettymap.city.Looks;
 import java.util.ArrayList;
@@ -21,10 +20,8 @@ public final class BlockShapes implements Looks {
     private static final Pattern UNSEEN = Pattern.compile("(cave_|void_)?air|light|barrier|structure_void|moving_piston");
     private static final Pattern WET = Pattern.compile("kelp|kelp_plant|seagrass|tall_seagrass");
     private static final Pattern MERGES = Pattern.compile("glass|leaves|ice$|slime|honey|copper_grate");
-    private static final Pattern BOXED = Pattern.compile("chest|shulker|decorated_pot");
-    private static final Pattern HEAD = Pattern.compile("head|skull");
     private static final Pattern THIN = Pattern.compile(
-            "rail|torch|grass|flower|petals|button|pressure_plate|carpet|lantern|chain|rod");
+            "rail|torch|grass|flower|petals|button|pressure_plate|carpet|lantern|chain|rod|banner|conduit|redstone_wire");
     /** So thin that it only paints what it lies on. */
     private static final Pattern FLAT = Pattern.compile("(minecraft:)?(snow(\\[layers=[12]])?|\\w+_carpet(\\[.*)?)");
     private static final int DEEP_WATER = 37 << 16 | 104 << 8 | 114;
@@ -38,7 +35,7 @@ public final class BlockShapes implements Looks {
     private final Map<String, Integer> numbers = new ConcurrentHashMap<>();
     private final List<Entry> entries = new ArrayList<>();
     // Read from other threads without a lock, so they are swapped whole when they grow
-    private volatile Facts facts = new Facts(new byte[0], new int[0], new float[0]);
+    private volatile Facts facts = new Facts(new byte[0], new int[0], new float[0], new float[0], new float[0]);
 
     private final NumberRows shadeRows = new NumberRows(Tints.SHADES.length);
     private final NumberRows quadRows = new NumberRows(ShapeTable.NUMBERS);
@@ -48,7 +45,8 @@ public final class BlockShapes implements Looks {
     private int lastQuad;
     private int textLength;
 
-    private record Facts(byte @NotNull [] kinds, int @NotNull [] colours, float @NotNull [] fills) {
+    private record Facts(byte @NotNull [] kinds, int @NotNull [] colours, float @NotNull [] fills,
+                         float @NotNull [] covers, float @NotNull [] denses) {
     }
 
     /**
@@ -76,7 +74,10 @@ public final class BlockShapes implements Looks {
     private static final int SOLID = 1;
     private static final int GLASS = 2;
     private static final int WATER = 4;
-    private static final int COVER = 8;
+    /** Nothing that stands on the ground hides more of it than this. */
+    private static final double MOST_COVER = .65;
+    /** The map is mostly seen at an angle, where plants hide more than from straight above. */
+    private static final double SLANTED = 1.5;
 
     /**
      * @param defaults the properties a block has when nothing else is said, by its name. Worlds leave those out
@@ -134,15 +135,24 @@ public final class BlockShapes implements Looks {
         if (number >= old.kinds.length) {
             int size = Math.max(1024, number * 2);
             now = new Facts(Arrays.copyOf(old.kinds, size), Arrays.copyOf(old.colours, size),
-                    Arrays.copyOf(old.fills, size));
+                    Arrays.copyOf(old.fills, size), Arrays.copyOf(old.covers, size), Arrays.copyOf(old.denses, size));
         }
         boolean lava = name.equals("minecraft:lava");
         now.kinds[number] = (byte) ((entry.solid ? SOLID : 0) | (name.contains("glass") ? GLASS : 0)
-                | (name.startsWith("minecraft:water") ? WATER : 0) | (flat ? COVER : 0));
+                | (name.startsWith("minecraft:water") ? WATER : 0));
         now.colours[number] = entry.fluid && !lava ? DEEP_WATER : entry.colour;
         now.fills[number] = entry.fluid ? 1 : flat || !entry.hasTop ? 0 : entry.solid || entry.merges ? 1
                 : entry.own > 4 && !THIN.matcher(name).find() ? .6f : 0;
+        List<Face> own = entry.faces.subList(0, entry.own);
+        now.covers[number] = flat ? 1 : (float) Math.min(MOST_COVER, SLANTED * this.table.hides(own));
+        now.denses[number] = entry.merges && !name.contains("glass") ? dense(own) : 1;
         this.facts = now;
+    }
+
+    /** Ice, slime and honey show what lies below them. */
+    private float dense(@NotNull List<Face> faces) {
+        return (float) faces.stream().filter(face -> face.side() == UP).map(face -> this.table.picture(face.texture()))
+                .filter(Texture::clear).mapToDouble(Texture::filled).max().orElse(1);
     }
 
     private @NotNull Map<String, String> properties(@NotNull String name, @NotNull String state) {
@@ -168,14 +178,13 @@ public final class BlockShapes implements Looks {
         JsonObject file = BlockStates.choose(this.assets.blockStates(name), properties);
         if (file != null) {
             for (JsonObject variant : BlockStates.variants(file, properties)) {
-                faces.addAll(this.reader.faces(name, variant));
-            }
-            if (faces.isEmpty()) {
-                faces.addAll(standIn(name, plain, file));
+                faces.addAll(this.reader.faces(layer -> Tints.of(plain, layer, properties), variant));
             }
         }
         boolean merges = MERGES.matcher(plain).find() && !plain.contains("pane");
-        Entry dry = entry(faces, merges, false);
+        List<Face> drawn = DrawnBlocks.faces(plain, properties, this.table);
+        faces.addAll(drawn);
+        Entry dry = drawn.isEmpty() ? entry(faces, merges, false) : withDrawn(faces, plain);
         boolean standsInWater = WET.matcher(plain).matches() || "true".equals(properties.get("waterlogged"));
         return standsInWater && !dry.solid ? inWater(dry) : dry;
     }
@@ -206,24 +215,28 @@ public final class BlockShapes implements Looks {
                 new double[] {16, high, 16}, lava ? 0 : Tints.WATER);
     }
 
-    /** Chests, heads and the like are drawn by the game itself and have no model: a box has to do. */
-    private @NotNull List<Face> standIn(@NotNull String name, @NotNull String plain, @NotNull JsonObject file) {
-        JsonObject variants = file.getAsJsonObject("variants");
-        if (variants == null || variants.isEmpty()) {
-            return List.of();
+    /**
+     * Models that the game draws by code have many small boxes, so each face counts as much as it is large. What is thin
+     * has no colour from afar, as hardly any of it is seen from above.
+     */
+    private @NotNull Entry withDrawn(@NotNull List<Face> faces, @NotNull String plain) {
+        Entry entry = entry(faces, false, false);
+        double[] sum = new double[3];
+        double area = 0;
+        for (Face face : faces) {
+            if (face.side() == 3) {
+                double own = this.table.area(face);
+                area += own;
+                for (int i = 0; i < 3; i++) {
+                    sum[i] += own * this.table.picture(face.texture()).mean()[i];
+                }
+            }
         }
-        JsonElement first = variants.entrySet().iterator().next().getValue();
-        String texture = this.reader.particle(BlockStates.first(first).get("model").getAsString());
-        if (texture == null) {
-            return List.of();
-        }
-        if (BOXED.matcher(plain).find()) {
-            boolean whole = plain.contains("shulker");
-            return this.reader.box(name, texture, whole ? new double[3] : new double[] {1, 0, 1},
-                    whole ? new double[] {16, 16, 16} : new double[] {15, 14, 15}, 0);
-        }
-        return HEAD.matcher(plain).find()
-                ? this.reader.box(name, texture, new double[] {4, 0, 4}, new double[] {12, 8, 12}, 0) : List.of();
+        int colour = area == 0 || THIN.matcher(plain).find() ? 0
+                : (int) (sum[0] / area) << 16 | (int) (sum[1] / area) << 8 | (int) (sum[2] / area);
+        // Lid and box of a shulker close their place only together
+        return new Entry(entry.faces, entry.solid || plain.endsWith("shulker_box"), false, false, false, entry.own, colour,
+                entry.hasTop);
     }
 
     private @NotNull Entry entry(@NotNull List<Face> faces, boolean merges, boolean fluid) {
@@ -281,7 +294,12 @@ public final class BlockShapes implements Looks {
 
     @Override
     public float cover(int state) {
-        return is(state, COVER) ? 1 : Looks.super.cover(state);
+        return this.facts.covers[state];
+    }
+
+    @Override
+    public float dense(int state) {
+        return this.facts.denses[state];
     }
 
     /** Changes when a kind of block fills its place, shines or is coloured in another way than before. */
@@ -291,6 +309,8 @@ public final class BlockShapes implements Looks {
             sum = sum * 31 + this.facts.kinds[i];
             sum = sum * 31 + this.facts.colours[i];
             sum = sum * 31 + Float.floatToIntBits(this.facts.fills[i]);
+            sum = sum * 31 + Float.floatToIntBits(this.facts.covers[i]);
+            sum = sum * 31 + Float.floatToIntBits(this.facts.denses[i]);
         }
         return sum;
     }

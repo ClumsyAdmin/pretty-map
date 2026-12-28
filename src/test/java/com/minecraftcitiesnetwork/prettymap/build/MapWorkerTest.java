@@ -287,7 +287,7 @@ class MapWorkerTest {
     void itIsKnownWhenTheThreadHasEnded() throws IOException, InterruptedException {
         TestWorld.write(this.folder.resolve("region"), 100, "minecraft:stone", "minecraft:stone");
         Files.createDirectories(this.folder.resolve("map"));
-        Files.writeString(this.folder.resolve("map/looks.txt"), "not\na number\n1");
+        Files.writeString(this.folder.resolve("map/looks.txt"), "not\na number\n" + ShapeFiles.STYLE);
         run(worker -> {
             for (int i = 0; i < 500 && !worker.hasEnded(); i++) {
                 Thread.sleep(10);

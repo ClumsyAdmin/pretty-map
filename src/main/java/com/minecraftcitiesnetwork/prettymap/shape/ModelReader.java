@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntFunction;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -14,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 final class ModelReader {
 
     static final String[] SIDES = {"west", "east", "down", "up", "north", "south"};
+    private static final int UP = 3;
     private static final int DEEPEST = 20;
     private static final double[] MIDDLE = {8, 8, 8};
 
@@ -25,12 +27,12 @@ final class ModelReader {
         this.table = table;
     }
 
-    /** A variant of a block: its model and how that is turned. */
-    @NotNull List<Face> faces(@NotNull String block, @NotNull JsonObject variant) {
+    /** A variant of a block: its model and how that is turned. @param tints says for each {@code tintindex} what it is painted with */
+    @NotNull List<Face> faces(@NotNull IntFunction<Tints.Tint> tints, @NotNull JsonObject variant) {
         String id = variant.get("model").getAsString();
         double[] turned = {number(variant, "x"), number(variant, "y"), number(variant, "z")};
         boolean locked = variant.has("uvlock") && variant.get("uvlock").getAsBoolean();
-        return faces(block, elements(id), textures(id), turned, locked);
+        return faces(tints, elements(id), textures(id), turned, locked);
     }
 
     /** A plain box with the same texture all around. */
@@ -48,12 +50,8 @@ final class ModelReader {
         element.add("faces", faces);
         JsonArray elements = new JsonArray();
         elements.add(element);
-        return faces(block, elements, Map.of("a", texture), new double[3], false).stream()
+        return faces(layer -> Tints.NONE, elements, Map.of("a", texture), new double[3], false).stream()
                 .map(face -> this.table.tinted(face, tint)).toList();
-    }
-
-    @Nullable String particle(@NotNull String model) {
-        return lookUp(textures(model), "particle");
     }
 
     @NotNull List<JsonObject> parents(@NotNull String id) {
@@ -99,7 +97,7 @@ final class ModelReader {
         return found;
     }
 
-    private @NotNull List<Face> faces(@NotNull String block, @NotNull JsonArray elements,
+    private @NotNull List<Face> faces(@NotNull IntFunction<Tints.Tint> tints, @NotNull JsonArray elements,
                                       @NotNull Map<String, String> textures, double @NotNull [] turned,
                                       boolean locked) {
         List<Face> out = new ArrayList<>();
@@ -130,14 +128,20 @@ final class ModelReader {
                         Geometry.rotate(corners, axis, -turned[axis], MIDDLE);
                     }
                 }
-                int tint = face.has("tintindex") ? Tints.of(block) : 0;
-                Face made = this.table.face(corners, uv, locked, over ? .02 * n : 0, texture, tint);
-                if (made != null) {
-                    out.add(made);
-                }
+                Tints.Tint tint = face.has("tintindex") ? tints.apply(face.get("tintindex").getAsInt()) : Tints.NONE;
+                out.addAll(this.table.faces(corners, locked ? null : uv,
+                        new ShapeTable.Skin(texture, tint, over ? .02 * n : 0, shading(element))));
             }
         }
         return out;
+    }
+
+    /** Plants are lit from above on all sides, and say so. Older packs do it with "shade". */
+    private static int shading(@NotNull JsonObject element) {
+        if (element.has("shade_direction_override")) {
+            return List.of(SIDES).indexOf(element.get("shade_direction_override").getAsString());
+        }
+        return element.has("shade") && !element.get("shade").getAsBoolean() ? UP : ShapeTable.OWN_SIDE;
     }
 
     static void tilt(double @NotNull [] @NotNull [] corners, @NotNull JsonObject rotation) {

@@ -91,7 +91,7 @@ float watery(vec3 own) {
 export const BLOCKS = {
 	vertex: START + FACE + `
 uniform sampler2D quads;
-out vec2 uv;
+centroid out vec2 uv;   // never past the end of its part of a picture
 out float open;
 flat out uint kind;   // from the lowest bit: picture 16, tint 3, side 3, light of the sky 3, depth of water 3, glass 1
 
@@ -122,7 +122,7 @@ uniform sampler2DArray pictures;
 uniform float clear;   // 1 while glass and water are drawn
 uniform float lens;
 uniform vec3 tints[8];
-in vec2 uv;
+centroid in vec2 uv;
 in float open;
 flat in uint kind;
 
