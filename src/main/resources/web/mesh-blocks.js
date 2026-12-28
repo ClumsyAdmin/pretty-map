@@ -4,8 +4,9 @@ import { free } from './free.js';
 import { CLEAR, COVERS, FLUSH, SIDE, SLANTED } from './block-shapes.js';
 import { DOWN, FaceList, isEvenAlong, isEvenUp, join, LONGEST, ShadeBox, SIDE_X, SIDE_Y, SIDE_Z, Skyline, UP } from './mesh-parts.js';
 
-// What a face looks like, in one number: corners (8 bits), light (3), depth of water (3), clear, seen from outside
-const NO_SHADE = 255, LIGHT = 8, DEPTH = 11, IS_CLEAR = 14, OUTSIDE = 15;
+// What a face looks like, in one number: corners (8 bits), light (3), depth of water (3), clear, and then whether it is seen
+// from outside, or of a clear one, whether it lies under water
+const NO_SHADE = 255, LIGHT = 8, DEPTH = 11, IS_CLEAR = 14, OUTSIDE = 15, UNDER_WATER = 15;
 const DEEPEST = 7, BLOCKS_PER_DEPTH = 3;
 /** Which way a face points, with one more for slanted ones. */
 const FACINGS = SLANTED + 1;
@@ -14,13 +15,14 @@ export function meshBlocks(bytes, shapes) {
 	const piece = readCells(bytes), { cells, height } = piece;
 	const skyline = new Skyline(piece, shapes.throwsShade);
 	const shade = new ShadeBox(piece, shapes.isOpaque);
-	// What is clear lets through only what was painted before it, so the water comes first: it may lie below ice
-	const water = new FaceList(), clear = new FaceList();
+	// What is clear lets through only what was painted before it: first the sides of ice in the water, then the surface of
+	// the water, then what lies on it, such as the top of the ice
+	const underWater = new FaceList(256), surface = new FaceList(), clear = new FaceList();
 	// First what lies outside, then its small parts, then the rooms, each by the way it faces: the page skips what
 	// cannot be seen
 	const solid = Array.from({ length: 3 * FACINGS }, () => new FaceList(256));
 	const listFor = (quad, look) => {
-		if (look >> IS_CLEAR & 1) return shapes.isSurface[quad] ? water : clear;
+		if (look >> IS_CLEAR & 1) return look >> UNDER_WATER & 1 ? underWater : shapes.isSurface[quad] ? surface : clear;
 		return solid[(look >> OUTSIDE ? shapes.isSmall[quad] : 2) * FACINGS + shapes.facing[quad]];
 	};
 	const found = findFaces(piece, shapes, skyline, shade), { places, groups } = sortByQuad(found, shapes);
@@ -36,7 +38,7 @@ export function meshBlocks(bytes, shapes) {
 	}
 	free(marks, places, cells, piece.filled);
 	const { faces, parts } = join(solid);
-	return { solid: faces, clear: join([water, clear]).faces, parts, lo: piece.lowest, h: height };
+	return { solid: faces, clear: join([underWater, surface, clear]).faces, parts, lo: piece.lowest, h: height };
 }
 
 /** Returns the faces that can be seen: the quad of each, and in another list the number of the cell and the look. */
@@ -104,7 +106,10 @@ function findFaces({ cells, height, filled }, shapes, skyline, shade) {
 				const lightY = isFlush ? y + SIDE_Y[side] : y;
 				const lightZ = isFlush ? z + SIDE_Z[side] : z;
 				let outside = 1;
-				if (!isFlush) {
+				if (lies & CLEAR) {
+					// Water ends with a wall at ice and glass, which belongs behind them
+					outside = isFlush && (isWater ? next !== AIR : isFluid[next]) ? 1 : 0;
+				} else if (!isFlush) {
 					if (ownOutside < 0) ownOutside = isOutside(x, y, z);
 					outside = ownOutside;
 				} else if (next !== AIR) {
