@@ -3,12 +3,15 @@ package com.minecraftcitiesnetwork.prettymap.web;
 import com.minecraftcitiesnetwork.prettymap.store.MapFile;
 import com.minecraftcitiesnetwork.prettymap.store.Pack;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.BlockingQueue;
@@ -21,6 +24,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.eclipse.jetty.http.HttpField;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
@@ -52,6 +56,8 @@ public final class MapServer implements AutoCloseable {
     private static final String NEVER = "no-store";
     /** Long enough that the workers of one page share its files, too short to outlive an update. */
     private static final String SHARE = "max-age=10";
+    /** For what websites ask, so that a web server in front can answer many of them. */
+    private static final String SECOND = "public, max-age=1";
     private static final String APP_ICON = "/app.png";
     private static final int BEAT_SECONDS = 20;
 
@@ -67,6 +73,7 @@ public final class MapServer implements AutoCloseable {
     private final Function<String, LiveFeed> feeds;
     private final Logger logger;
     private final Extras extras;
+    private final WebApi api;
     private final PageFiles pageFiles = new PageFiles();
     /** The icon of the map as an app, for owners without one of their own. */
     private final byte[] appIcon = Objects.requireNonNull(PageFiles.read(APP_ICON));
@@ -100,17 +107,19 @@ public final class MapServer implements AutoCloseable {
      * @param title   the name of the map
      * @param about   what the page has to know before anything else, as JSON
      * @param known   what index.html brings along of that and of the drawn map, so that a page need not ask first
+     * @param api     what websites and programs may ask
      * @param feeds   finds the news of a world by its name, which is empty when the page did not name one
      */
     public MapServer(@NotNull MapFiles files, @NotNull Supplier<String> title, @NotNull Supplier<String> about,
                      @NotNull Supplier<Known> known, @NotNull Function<String, LiveFeed> feeds, @NotNull Extras extras,
-                     @NotNull Logger logger) throws IOException {
+                     @NotNull WebApi api, @NotNull Logger logger) throws IOException {
         this.files = files;
         this.title = title;
         this.about = about;
         this.known = known;
         this.feeds = feeds;
         this.extras = extras;
+        this.api = api;
         this.logger = logger;
         this.server = new WebServer(new Answers(), RENEWAL, logger);
     }
@@ -197,6 +206,8 @@ public final class MapServer implements AutoCloseable {
             data(exchange, path.substring("/data/".length()));
         } else if (path.startsWith("/data/parts/")) {
             picture(exchange, PICTURE.matcher(path));
+        } else if (path.startsWith(WebApi.PATH) && this.api.isOn()) {
+            api(exchange, path.substring(WebApi.PATH.length()));
         } else {
             page(exchange, path.equals("/") ? PageFiles.START : path);
         }
@@ -213,15 +224,54 @@ public final class MapServer implements AutoCloseable {
         if (isKnown(exchange, '"' + Integer.toHexString(Arrays.hashCode(content)) + '"')) {
             return;
         }
-        exchange.set(HttpHeader.VARY, "Accept-Encoding");
-        String accepted = exchange.asked(HttpHeader.ACCEPT_ENCODING);
-        if (accepted != null && accepted.contains("gzip")) {
-            exchange.set(HttpHeader.CONTENT_ENCODING, "gzip");
-        } else {
-            content = Pack.unzip(content);
-        }
+        content = packedOrNot(exchange, content);
         String keep = file.isFixed() ? KEEP : file.name().equals(PageFiles.START) ? ASK : SHARE;
         send(exchange, content, ending(path), keep);
+    }
+
+    private void api(@NotNull Exchange exchange, @NotNull String path) throws IOException {
+        // Every website may read the answers, also those that say what is wrong
+        exchange.response.getHeaders().put(HttpHeader.ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+        List<HttpField> named = exchange.request.getHeaders().getFields(HttpHeader.X_FORWARDED_FOR);
+        InetAddress from = exchange.request.getConnectionMetaData().getRemoteSocketAddress() instanceof InetSocketAddress address
+                ? address.getAddress() : null;
+        // The answer may come from the thread of the game, which has better things to do than to send it
+        this.api.answer(path, exchange.query(), from, named.isEmpty() ? null : named.getLast().getValue())
+                .whenCompleteAsync((reply, problem) -> {
+                    try {
+                        if (problem != null) {
+                            throw new IOException(problem);
+                        }
+                        send(exchange, reply);
+                    } catch (IOException | RuntimeException ex) {
+                        this.logger.log(Level.WARNING, "The map could not answer a website.", ex);
+                        empty(exchange, HttpStatus.INTERNAL_SERVER_ERROR_500);
+                    }
+                }, this.threads);
+    }
+
+    private static void send(@NotNull Exchange exchange, @NotNull WebApi.Reply reply) throws IOException {
+        exchange.response.setStatus(reply.status());
+        if (reply.retryAfter() > 0) {
+            exchange.set(HttpHeader.RETRY_AFTER, String.valueOf(reply.retryAfter()));
+            exchange.response.getHeaders().put("Access-Control-Expose-Headers", "Retry-After");
+        }
+        byte[] content = reply.content();
+        if (reply.isPacked()) {
+            content = packedOrNot(exchange, content);
+        }
+        send(exchange, content, "json", reply.status() == HttpStatus.OK_200 ? SECOND : NEVER);
+    }
+
+    /** As it is for those who take it packed. */
+    private static byte @NotNull [] packedOrNot(@NotNull Exchange exchange, byte @NotNull [] packed) throws IOException {
+        exchange.set(HttpHeader.VARY, "Accept-Encoding");
+        String accepted = exchange.asked(HttpHeader.ACCEPT_ENCODING);
+        if (accepted == null || !accepted.contains("gzip")) {
+            return Pack.unzip(packed);
+        }
+        exchange.set(HttpHeader.CONTENT_ENCODING, "gzip");
+        return packed;
     }
 
     private static void icon(@NotNull Exchange exchange, byte @Nullable [] picture) {

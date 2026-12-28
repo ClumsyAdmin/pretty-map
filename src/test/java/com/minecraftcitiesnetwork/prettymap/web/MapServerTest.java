@@ -52,6 +52,7 @@ class MapServerTest {
         this.server = new MapServer(this::read, () -> this.title, () -> "{}", () -> new MapServer.Known("{\"about\":\"</script>\"}",
                         Map.of("data/list.gz", new byte[] {1, 2, 3})),
                 world -> world.isEmpty() || world.equals("the_end") ? this.feed : null, new SomeExtras(),
+                new WebApi(() -> false, List::of, new SomeExtras()),
                 Logger.getLogger("test"));
         this.server.moveTo(new WebAddress("127.0.0.1", 0, null));
     }

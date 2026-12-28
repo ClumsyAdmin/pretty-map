@@ -1,5 +1,6 @@
 package com.minecraftcitiesnetwork.prettymap.store;
 
+import com.minecraftcitiesnetwork.prettymap.api.Heights;
 import com.minecraftcitiesnetwork.prettymap.city.Floating;
 import com.minecraftcitiesnetwork.prettymap.city.Patch;
 import java.io.IOException;
@@ -90,6 +91,31 @@ class GroundMapTest {
         Assertions.assertTrue(again.draw(store).files().isEmpty(), "the same files");
         again.put(0, 0, land());
         Assertions.assertFalse(again.draw(store).files().isEmpty(), "it is gone");
+    }
+
+    @Test
+    void aHeightIsWhatTheMapShowsThere() throws IOException {
+        GroundMap ground = open(2);
+        Assertions.assertNull(ground.heightsAt(8, 8), "nothing is drawn yet");
+        Patch.Ground land = land();
+        land.heights()[0] = 91;
+        land.heights()[10 * Patch.Ground.SPOTS + 10] = 141;
+        land.floating()[1] = Floating.of(200, 190, 0xffffff);
+        ground.put(0, 0, land);
+        ground.draw(new PieceStore(this.folder));
+        ground.save();
+        for (GroundMap each : List.of(ground, open(2))) {
+            Assertions.assertEquals(new Heights(HIGH - 64, 140 - 64), each.heightsAt(80, 87), "a house");
+            Assertions.assertEquals(new Heights(HIGH - 64, HIGH - 64), each.heightsAt(88, 87), "beside it");
+            // Most of what is around these is not drawn
+            Assertions.assertEquals(new Heights(90 - 64, 90 - 64), each.heightsAt(7, 0), "a pit at the edge");
+            Assertions.assertEquals(new Heights(HIGH - 64, 200 - 64), each.heightsAt(8, 0), "under a plane at the edge");
+            Assertions.assertNull(each.heightsAt(-1, 0), "beside the land");
+            for (int far : new int[] {Integer.MIN_VALUE, Integer.MAX_VALUE, -GroundMap.STEP - 1, GroundMap.STEP}) {
+                Assertions.assertNull(each.heightsAt(far, 0));
+                Assertions.assertNull(each.heightsAt(0, far));
+            }
+        }
     }
 
     @Test

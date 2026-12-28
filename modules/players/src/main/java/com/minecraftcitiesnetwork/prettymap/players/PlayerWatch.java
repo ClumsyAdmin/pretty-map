@@ -11,7 +11,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.metadata.MetadataValue;
 import org.jetbrains.annotations.NotNull;
 
-/** Tells open pages once a second where players are. Runs on the main thread, and only while somebody looks. */
+/** Tells open pages and websites that ask where players are, once a second. Runs on the main thread, and only while somebody looks. */
 final class PlayerWatch implements Runnable {
 
     private final World world;
@@ -20,6 +20,7 @@ final class PlayerWatch implements Runnable {
     private final PlayerFaces faces;
     private final BooleanSupplier hasFaces;
     private final PlayerNews news;
+    private final PlayerAnswers answers = new PlayerAnswers();
 
     /** @param hasFaces whether names have a face beside them. May change at any time */
     PlayerWatch(@NotNull World world, @NotNull LiveFeed feed, @NotNull MapChoices choices,
@@ -30,13 +31,17 @@ final class PlayerWatch implements Runnable {
         this.faces = faces;
         this.hasFaces = hasFaces;
         this.news = new PlayerNews(feed);
+        feed.answer(PlayerNews.PART, this.answers::ask);
     }
 
     @Override
     public void run() {
-        if (!this.feed.isWatched()) {
+        boolean isWatched = this.feed.isWatched();
+        if (!isWatched) {
             this.news.forget();
-            return;
+            if (!this.answers.isAsked()) {
+                return;
+            }
         }
         List<Spot> spots = new ArrayList<>();
         for (Player player : this.world.getPlayers()) {
@@ -44,7 +49,10 @@ final class PlayerWatch implements Runnable {
                 spots.add(spot(player));
             }
         }
-        this.news.tell(spots);
+        if (isWatched) {
+            this.news.tell(spots);
+        }
+        this.answers.tell(spots);
     }
 
     private @NotNull Spot spot(@NotNull Player player) {

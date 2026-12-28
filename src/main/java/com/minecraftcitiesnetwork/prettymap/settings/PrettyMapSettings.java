@@ -21,6 +21,7 @@ public record PrettyMapSettings(
         @Setting("link") @Nullable String link,
         @Setting("certificate") @Nullable String certificate,
         @Setting("certificate-key") @Nullable String certificateKey,
+        @Setting("web-api") boolean webApi,
         @Setting("icon-names") @Nullable String iconNames,
         @Setting("icon-names-side") @Nullable String iconNamesSide,
         @Setting("copy-coordinates-as") @Nullable String copyCoordinatesAs,

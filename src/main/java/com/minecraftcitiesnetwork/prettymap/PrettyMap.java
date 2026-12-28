@@ -3,6 +3,7 @@ package com.minecraftcitiesnetwork.prettymap;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.minecraftcitiesnetwork.prettymap.api.Heights;
 import com.minecraftcitiesnetwork.prettymap.build.LiveChunks;
 import com.minecraftcitiesnetwork.prettymap.build.MapArea;
 import com.minecraftcitiesnetwork.prettymap.build.MapWorker;
@@ -22,11 +23,13 @@ import com.minecraftcitiesnetwork.prettymap.store.PieceStore;
 import com.minecraftcitiesnetwork.prettymap.web.LiveFeed;
 import com.minecraftcitiesnetwork.prettymap.web.MapServer;
 import com.minecraftcitiesnetwork.prettymap.web.PagePart;
+import com.minecraftcitiesnetwork.prettymap.web.WebApi;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.BindException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.IntSummaryStatistics;
@@ -116,7 +119,8 @@ public final class PrettyMap implements AutoCloseable {
         this.props = new PropFiles(folder);
         this.worker = new MapWorker(this.packs, this.shapes, this.props, around.isServerBusy(), () -> settings.get().corePercent(), this::tell, logger);
         PrettyMapSettings now = settings.get();
-        this.server = new MapServer(this::read, () -> settings.get().title(), this::about, this::known, this::feedFor, extras, logger);
+        this.server = new MapServer(this::read, () -> settings.get().title(), this::about, this::known, this::feedFor, extras,
+                new WebApi(() -> settings.get().webApi(), this::openWorlds, extras), logger);
         try {
             this.server.moveTo(now.webAddress());
         } catch (IOException ex) {
@@ -211,6 +215,29 @@ public final class PrettyMap implements AutoCloseable {
     private @Nullable LiveFeed feedFor(@NotNull String worldId) {
         return this.worlds.values().stream().filter(shown -> worldId.isEmpty() || shown.world.id().equals(worldId))
                 .map(Shown::feed).findFirst().orElse(null);
+    }
+
+    /** What {@link WebApi} can tell of: worlds whose files are open. */
+    private @NotNull List<WebApi.Shown> openWorlds() {
+        List<WebApi.Shown> open = new ArrayList<>();
+        for (Shown shown : this.worlds.values()) {
+            Opened files = shown.files.get();
+            if (files != null) {
+                open.add(new WebApi.Shown(shown.world, files.ground, shown.feed));
+            }
+        }
+        return open;
+    }
+
+    /** How high a place is, or null where nothing is drawn. From any thread, and without a look at the disk. */
+    public @Nullable Heights heightsAt(@NotNull String worldId, int x, int z) {
+        for (Shown shown : this.worlds.values()) {
+            if (shown.world.id().equals(worldId)) {
+                Opened files = shown.files.get();
+                return files == null ? null : files.ground.heightsAt(x, z);
+            }
+        }
+        return null;
     }
 
     private void tell(@NotNull MapWorker.Change change) {

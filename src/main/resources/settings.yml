@@ -50,6 +50,10 @@ link: ''
 certificate: ''
 certificate-key: ''
 
+# Lets other websites and programs ask the map for worlds, heights, markers and players, under /api/v1/. They hear nothing
+# that the page does not show. docs/api.md describes it.
+web-api: false
+
 # How much of the processor drawing may use, in percent of one core. With more than 100, up to 800, more threads read
 # and build new land, so the first drawing is done sooner. It stops by itself while the server is busy.
 core-percent: 50

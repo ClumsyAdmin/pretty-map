@@ -110,6 +110,19 @@ class SettingsLoaderTest {
     }
 
     @Test
+    void websitesMayAskOnlyWhenTheOwnerSaysSo() throws IOException {
+        SettingsLoader loader = new SettingsLoader(this.folder, Logger.getLogger("test"));
+        Assertions.assertFalse(loader.load().webApi());
+        Path file = this.folder.resolve("settings.yml");
+        String own = Files.readString(file);
+        Files.writeString(file, own.replace("web-api: false", "web-api: true"));
+        Assertions.assertTrue(loader.load().webApi());
+        // As in a file from before there was one
+        Files.writeString(file, own.replace("web-api: false", ""));
+        Assertions.assertFalse(loader.load().webApi());
+    }
+
+    @Test
     void coordinatesAreCopiedAsTheOwnerWantsButNeverWithoutBoth() throws IOException {
         SettingsLoader loader = new SettingsLoader(this.folder, Logger.getLogger("test"));
         Assertions.assertEquals("{x} ~ {z}", loader.load().copyCoordinatesAs());

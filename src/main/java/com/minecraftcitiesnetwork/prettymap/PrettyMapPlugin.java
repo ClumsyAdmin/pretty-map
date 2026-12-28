@@ -94,7 +94,10 @@ public final class PrettyMapPlugin extends JavaPlugin implements Listener {
         }
         // Jetty tells about every address it opens, and so does the map
         Configurator.setLevel(JETTY, org.apache.logging.log4j.Level.WARN);
-        this.markers = new MarkerService(this);
+        this.markers = new MarkerService(this, (world, x, z) -> {
+            PrettyMap running = this.map;
+            return running == null ? null : running.heightsAt(world, x, z);
+        });
         this.markers.start();
         PrettyMapCommand command = new PrettyMapCommand(() -> this.map, () -> this.settings.get().link(), this::reload);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS,

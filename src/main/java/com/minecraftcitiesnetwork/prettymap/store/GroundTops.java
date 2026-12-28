@@ -70,6 +70,16 @@ final class GroundTops {
         out.write(rough);
     }
 
+    /** Half of how high everything reaches at a spot, and 0 where there is nothing or no map. */
+    int highestAt(int x, int z) {
+        return x >= 0 && z >= 0 && x < this.size && z < this.size ? get(this.highest, x, z) : 0;
+    }
+
+    /** Half of how high the ground around a spot of the map is. */
+    int groundAt(int x, int z) {
+        return get(this.ground, x, z);
+    }
+
     private int get(byte @NotNull [][] layer, int x, int z) {
         byte[] tile = layer[(z >> BITS) * this.tiles + (x >> BITS)];
         return tile == null ? 0 : tile[(z & WIDE - 1) << BITS | x & WIDE - 1] & 255;

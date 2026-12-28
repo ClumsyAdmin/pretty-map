@@ -1,9 +1,11 @@
 package com.minecraftcitiesnetwork.prettymap.store;
 
+import com.minecraftcitiesnetwork.prettymap.api.Heights;
 import com.minecraftcitiesnetwork.prettymap.city.Bounds;
 import com.minecraftcitiesnetwork.prettymap.city.Box;
 import com.minecraftcitiesnetwork.prettymap.city.Floating;
 import com.minecraftcitiesnetwork.prettymap.city.Patch;
+import com.minecraftcitiesnetwork.prettymap.city.PatchBuilder;
 import com.minecraftcitiesnetwork.prettymap.city.Piece;
 import java.io.BufferedInputStream;
 import java.io.IOException;
@@ -325,6 +327,38 @@ public final class GroundMap {
             this.tops.writeTile(place.x() - this.spotX / GroundTops.WIDE, place.z() - this.spotZ / GroundTops.WIDE, all);
         }
         return Pack.zip(all.array());
+    }
+
+    /** How high the 8 x 8 blocks around this one are, or null where nothing is drawn. Any thread may ask. */
+    public @Nullable Heights heightsAt(int x, int z) {
+        int column = Math.floorDiv(x, Patch.Ground.SPOT) - this.spotX;
+        int row = Math.floorDiv(z, Patch.Ground.SPOT) - this.spotZ;
+        // Asking for the version first shows this thread all heights that were there before it
+        int highest = this.topsVersion == 0 ? 0 : this.tops.highestAt(column, row);
+        if (highest == 0) {
+            return null;
+        }
+        int ground = this.tops.groundAt(column, row);
+        if (ground == 0) {
+            ground = groundAtTheEdge(column, row);
+        }
+        // In a pit the ground around it is higher
+        return new Heights(Math.min(ground, highest) * 2 + PatchBuilder.BOTTOM, highest * 2 + PatchBuilder.BOTTOM);
+    }
+
+    /** Where much around a spot is not drawn, all of that counts as the lowest ground. This leaves it out. */
+    private int groundAtTheEdge(int column, int row) {
+        int wide = 2 * NEAR + 1;
+        int[] drawn = new int[wide * wide];
+        int count = 0;
+        for (int i = 0; i < drawn.length; i++) {
+            int height = this.tops.highestAt(column + i % wide - NEAR, row + i / wide - NEAR);
+            if (height > 0) {
+                drawn[count++] = height;
+            }
+        }
+        Arrays.sort(drawn, 0, count);
+        return count == 0 ? 0 : drawn[count * LOW / drawn.length];
     }
 
     /** Writes everything down for the next start. */
