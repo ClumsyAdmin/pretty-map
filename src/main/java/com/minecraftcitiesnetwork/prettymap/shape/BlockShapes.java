@@ -51,8 +51,13 @@ public final class BlockShapes implements Looks {
     private record Facts(byte @NotNull [] kinds, int @NotNull [] colours, float @NotNull [] fills) {
     }
 
-    /** @param hasTop whether it has a face that looks up, or is as simple as grass */
-    private record Entry(@NotNull List<Face> faces, boolean solid, boolean merges, boolean fluid, int colour,
+    /**
+     * @param fluid  whether it is water or lava itself
+     * @param wet    whether water or lava is where it is, so also what stands in water
+     * @param own    how many of the faces are its own, and not those of the water around it
+     * @param hasTop whether it has a face that looks up, or is as simple as grass
+     */
+    private record Entry(@NotNull List<Face> faces, boolean solid, boolean merges, boolean fluid, boolean wet, int own, int colour,
                          boolean hasTop) {
     }
 
@@ -131,7 +136,7 @@ public final class BlockShapes implements Looks {
                 | (name.startsWith("minecraft:water") ? WATER : 0) | (flat ? COVER : 0));
         now.colours[number] = entry.fluid && !lava ? DEEP_WATER : entry.colour;
         now.fills[number] = entry.fluid ? 1 : flat || !entry.hasTop ? 0 : entry.solid || entry.merges ? 1
-                : entry.faces.size() > 4 && !THIN.matcher(name).find() ? .6f : 0;
+                : entry.own > 4 && !THIN.matcher(name).find() ? .6f : 0;
         this.facts = now;
     }
 
@@ -149,7 +154,7 @@ public final class BlockShapes implements Looks {
 
     private @NotNull Entry read(@NotNull String name, @NotNull String plain, @NotNull Map<String, String> properties) {
         if (UNSEEN.matcher(plain).matches()) {
-            return new Entry(List.of(), false, false, false, 0, false);
+            return new Entry(List.of(), false, false, false, false, 0, 0, false);
         }
         if (FLUID.matcher(plain).matches()) {
             return fluid(name, plain.equals("lava"), Integer.parseInt(properties.getOrDefault("level", "0")));
@@ -165,7 +170,16 @@ public final class BlockShapes implements Looks {
             }
         }
         boolean merges = MERGES.matcher(plain).find() && !plain.contains("pane");
-        return entry(faces, merges, false);
+        Entry dry = entry(faces, merges, false);
+        boolean standsInWater = WET.matcher(plain).matches() || "true".equals(properties.get("waterlogged"));
+        return standsInWater && !dry.solid ? inWater(dry) : dry;
+    }
+
+    /** The same block with the water around it, or the water beside it would end there with a wall. From afar it stays as it is. */
+    private @NotNull Entry inWater(@NotNull Entry dry) {
+        List<Face> faces = new ArrayList<>(dry.faces);
+        faces.addAll(fluid("minecraft:water", false, 0).faces);
+        return new Entry(List.copyOf(faces), false, dry.merges, false, true, dry.own, dry.colour, dry.hasTop);
     }
 
     private @NotNull Entry fluid(@NotNull String name, boolean lava, int level) {
@@ -218,7 +232,7 @@ public final class BlockShapes implements Looks {
         }
         int colour = count == 0 ? 0 : (int) (sum[0] / count) << 16 | (int) (sum[1] / count) << 8
                 | (int) (sum[2] / count);
-        return new Entry(List.copyOf(faces), covered == 63, merges, fluid, colour, hasTop);
+        return new Entry(List.copyOf(faces), covered == 63, merges, fluid, fluid, faces.size(), colour, hasTop);
     }
 
     @Override
@@ -309,12 +323,12 @@ public final class BlockShapes implements Looks {
         }
         for (; this.writtenEntries < this.entries.size(); this.writtenEntries++) {
             Entry entry = this.entries.get(this.writtenEntries);
-            int[] facts = {entry.faces.size(), entry.solid ? 1 : 0, entry.merges ? 1 : 0, entry.fluid ? 1 : 0};
+            int[] facts = {entry.faces.size(), entry.solid ? 1 : 0, entry.merges ? 1 : 0, entry.wet ? 1 : 0};
             for (int i = 0; i < facts.length; i++) {
                 this.entryRows.add(i, facts[i]);
             }
             for (Face face : entry.faces) {
-                boolean clear = this.table.picture(face.texture()).clear() || entry.fluid && face.tint() == Tints.WATER;
+                boolean clear = this.table.picture(face.texture()).clear() || entry.wet && face.tint() == Tints.WATER;
                 this.entryRows.add(facts.length, face.quad() - this.lastQuad);
                 this.entryRows.add(facts.length + 1,
                         face.side() | (face.flush() ? FLUSH : 0) | (face.cube() ? COVERS : 0) | (clear ? CLEAR : 0));

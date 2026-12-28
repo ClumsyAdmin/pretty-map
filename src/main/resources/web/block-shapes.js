@@ -1,4 +1,5 @@
 // What the mesh has to know about every kind of block, worked out once from shapes.json.gz.
+import { UP } from './mesh-parts.js';
 import { HIDDEN } from './piece.js';
 
 /*
@@ -78,6 +79,14 @@ export class ShapeTables {
 			for (let k = 0; k < quads.length; k++) one[k] = quads[k][i];
 			this.#lookAt(one, i);
 		}
+		/** The level tops of water. */
+		this.isSurface = new Uint8Array(count);
+		faces.forEach((_, kind) => {
+			if (!this.isFluid[kind]) return;
+			for (let i = this.firstFace[kind]; i < this.firstFace[kind + 1]; i++) {
+				if (this.facePlaces[i] & CLEAR && this.facing[this.faceQuads[i]] === UP) this.isSurface[this.faceQuads[i]] = 1;
+			}
+		});
 	}
 
 	#lookAt(quad, i) {
