@@ -3,6 +3,7 @@ package com.minecraftcitiesnetwork.prettymap;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.minecraftcitiesnetwork.prettymap.api.Heights;
 import com.minecraftcitiesnetwork.prettymap.build.LiveChunks;
 import com.minecraftcitiesnetwork.prettymap.build.MapArea;
 import com.minecraftcitiesnetwork.prettymap.build.MapWorker;
@@ -211,6 +212,17 @@ public final class PrettyMap implements AutoCloseable {
     private @Nullable LiveFeed feedFor(@NotNull String worldId) {
         return this.worlds.values().stream().filter(shown -> worldId.isEmpty() || shown.world.id().equals(worldId))
                 .map(Shown::feed).findFirst().orElse(null);
+    }
+
+    /** How high a place is, or null where nothing is drawn. From any thread, and without a look at the disk. */
+    public @Nullable Heights heightsAt(@NotNull String worldId, int x, int z) {
+        for (Shown shown : this.worlds.values()) {
+            if (shown.world.id().equals(worldId)) {
+                Opened files = shown.files.get();
+                return files == null ? null : files.ground.heightsAt(x, z);
+            }
+        }
+        return null;
     }
 
     private void tell(@NotNull MapWorker.Change change) {

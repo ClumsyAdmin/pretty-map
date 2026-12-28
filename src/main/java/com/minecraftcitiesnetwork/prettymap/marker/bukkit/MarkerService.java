@@ -1,7 +1,9 @@
 package com.minecraftcitiesnetwork.prettymap.marker.bukkit;
 
+import com.minecraftcitiesnetwork.prettymap.api.Heights;
 import com.minecraftcitiesnetwork.prettymap.api.PrettyMapApi;
 import com.minecraftcitiesnetwork.prettymap.api.MarkerLayer;
+import com.minecraftcitiesnetwork.prettymap.build.MapWorld;
 import com.minecraftcitiesnetwork.prettymap.marker.Icons;
 import com.minecraftcitiesnetwork.prettymap.marker.MarkerBook;
 import com.minecraftcitiesnetwork.prettymap.marker.MarkerFile;
@@ -14,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -22,6 +25,7 @@ import java.util.logging.Level;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.key.Keyed;
 import org.bukkit.World;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -36,7 +40,16 @@ public final class MarkerService implements PrettyMapApi, MapServer.Extras, List
 
     private static final Pattern ID = Pattern.compile("[a-z0-9_.-]{1,64}");
 
+    /** Where the heights come from. */
+    @FunctionalInterface
+    public interface Ground {
+
+        /** Null where nothing is drawn, or while there is no map. */
+        @Nullable Heights at(@NotNull String worldId, int x, int z);
+    }
+
     private final Plugin plugin;
+    private final Ground ground;
     private final MarkerBook book = new MarkerBook();
     private final MarkerNews news;
     private final Icons icons;
@@ -46,8 +59,9 @@ public final class MarkerService implements PrettyMapApi, MapServer.Extras, List
             Thread.ofPlatform().name("PrettyMap markers").daemon().factory());
     private volatile boolean isClosed;
 
-    public MarkerService(@NotNull Plugin plugin) {
+    public MarkerService(@NotNull Plugin plugin, @NotNull Ground ground) {
         this.plugin = plugin;
+        this.ground = ground;
         this.news = new MarkerNews(this.book, plugin.getLogger());
         this.icons = new Icons(plugin.getDataFolder().toPath());
         this.file = new MarkerFile(plugin.getDataFolder().toPath(), this.book);
@@ -129,6 +143,12 @@ public final class MarkerService implements PrettyMapApi, MapServer.Extras, List
     @Override
     public @NotNull String addIcon(@NotNull Plugin owner, @NotNull String name, byte @NotNull [] png) {
         return this.icons.add(nameOf(owner), name, png);
+    }
+
+    @Override
+    public @NotNull Optional<Heights> heights(@NotNull Keyed world, int x, int z) {
+        Key key = world.key();
+        return Optional.ofNullable(this.ground.at(MapWorld.idOf(key.namespace(), key.value()), x, z));
     }
 
     @EventHandler

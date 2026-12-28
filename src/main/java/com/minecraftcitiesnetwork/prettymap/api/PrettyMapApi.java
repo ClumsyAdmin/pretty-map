@@ -1,10 +1,12 @@
 package com.minecraftcitiesnetwork.prettymap.api;
 
+import java.util.Optional;
+import net.kyori.adventure.key.Keyed;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Puts markers on the map.
+ * Puts markers on the map, and tells how high its land is.
  *
  * <pre>{@code
  * PrettyMapApi map = getServer().getServicesManager().load(PrettyMapApi.class);
@@ -37,4 +39,20 @@ public interface PrettyMapApi {
      * @throws IllegalArgumentException when it is not such a file, or the name has other characters
      */
     @NotNull String addIcon(@NotNull Plugin owner, @NotNull String name, byte @NotNull [] png);
+
+    /**
+     * Tells how high the ground and the roof are at a place. It only looks into the memory: it loads no chunk, reads
+     * nothing from the disk and never waits, so it may be asked thousands of times in one tick, from any thread.
+     *
+     * <p>The answer is what the map shows from afar, so it is not exact. There is one number for each 8 x 8 blocks,
+     * rounded down to steps of 2 blocks. Single masts and small gaps do not count. The ground is that of the 72 x 72 blocks
+     * around the place, near their lowest, so on a slope it is lower than where one would stand. Water counts as roof and as
+     * ground. A change of the world is in there about a second later. To put somebody on their feet, ask the world itself.
+     *
+     * @param world a {@link org.bukkit.World} or its key
+     * @param x     the block
+     * @param z     the block
+     * @return empty when the world is not on the map, or nothing is drawn at this place, or not yet
+     */
+    @NotNull Optional<Heights> heights(@NotNull Keyed world, int x, int z);
 }
