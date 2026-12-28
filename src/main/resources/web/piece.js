@@ -55,22 +55,39 @@ export function readSkin(bytes, from) {
 	return skin;
 }
 
+/** So many places beyond the last colour are filled. */
+const BEYOND = 8;
+
 /**
- * Lets the colours run on to where there is nothing, along each row and then from row to row. The graphics chip makes
- * smaller copies of a picture, and at the edge of the map those would be mixed with nothing: a dotted line. Which places
- * show at all is up to the faces.
+ * Lets the colours run on a little to where there is nothing. The graphics chip makes smaller copies of a picture, and at
+ * the edge of the map those would be mixed with nothing: a dotted line. Not farther, as land without a picture of its own
+ * yet shows its plain colours there.
  */
 export function fillGaps(colours) {
 	if (!colours?.includes(0)) return colours;
-	const wide = Math.sqrt(colours.length), isEmpty = row => !colours[row * wide];
+	const wide = Math.sqrt(colours.length), last = colours.length - 1;
 	for (let row = 0; row < wide; row++) {
-		const line = colours.subarray(row * wide, (row + 1) * wide);
-		let last = line.find(Boolean) ?? 0;
-		for (let i = 0; last && i < wide; i++) last = line[i] ||= last;
+		runOn(colours, row * wide, 1, wide);
+		runOn(colours, last - row * wide, -1, wide);
 	}
-	for (let row = 1; row < wide; row++) if (isEmpty(row)) colours.copyWithin(row * wide, (row - 1) * wide, row * wide);
-	for (let row = wide - 2; row >= 0; row--) if (isEmpty(row)) colours.copyWithin(row * wide, (row + 1) * wide, (row + 2) * wide);
+	for (let column = 0; column < wide; column++) {
+		runOn(colours, column, wide, wide);
+		runOn(colours, last - column, -wide, wide);
+	}
 	return colours;
+}
+
+function runOn(colours, from, step, count) {
+	let colour = 0, left = 0;
+	for (let i = from; count > 0; i += step, count--) {
+		if (colours[i]) {
+			colour = colours[i];
+			left = BEYOND;
+		} else if (left > 0) {
+			colours[i] = colour;
+			left--;
+		}
+	}
 }
 
 /** Returns the four pictures of a file as one. `startIn` says where in a piece its picture begins. */
