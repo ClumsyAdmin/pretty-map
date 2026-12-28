@@ -1,7 +1,7 @@
 // The city from some way off: cells of 2 or 4 blocks. On top they wear a picture with one colour for each block (or for
 // 2 x 2 blocks), and everywhere else each has one colour. Equal faces side by side become one.
 import { free } from './free.js';
-import { HIDDEN, readCells, readSkin, SIZE, WIDE } from './piece.js';
+import { fillGaps, HIDDEN, readCells, readSkin, SIZE, WIDE } from './piece.js';
 import { FaceList, isEvenAlong, isEvenUp, isOnEdge, join, LONGEST, ShadeBox, SIDE_X, SIDE_Y, SIDE_Z, Skyline, UP } from './mesh-parts.js';
 
 const X = 0, Y = 1, Z = 2;
@@ -31,7 +31,7 @@ export function meshCells(bytes, isWorn) {
 	addBanks(lists, visible, lowest);
 	free(piece.cells, piece.filled, shade.full);
 	const { faces, parts } = join(lists);
-	return { solid: faces, clear: new Uint32Array(0), parts, lo: lowest, h: height, skin };
+	return { solid: faces, clear: new Uint32Array(0), parts, lo: lowest, h: height, skin: fillGaps(skin) };
 }
 
 /** Returns the runs of cells that are not hidden, without the margin, which is only looked at. */
