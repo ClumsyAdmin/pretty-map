@@ -186,6 +186,8 @@ async function take({ shapes, props, files, version, tops }, id) {
 
 let last = 0, scriptMs = 0, hasLookedAhead = false, mayLoadShapes = false;
 
+const detailNow = () => ({ ...sharpness.detail, isFine: pieces.isFine(camera) });
+
 function frame(now) {
 	if (app) wake();
 	app?.before(now);
@@ -212,11 +214,11 @@ function draw(dt, now) {
 	pieces.frame++;
 	camera.aim(canvas.width, canvas.height);
 	pieces.startPicture();
-	const chosen = chooser.choose(sharpness.detail);
+	const chosen = chooser.choose(detailNow());
 	const items = fader.blend(chosen, dt, pieces.frame);
 	pieces.refresh(items);
 	pieces.ask();
-	pieces.wear(chosen, dt);
+	pieces.wear(chosen, dt, camera);
 	if (mayLoadShapes && chooser.isNearBlocks && !city.shapes) loadShapes();
 	hasLookedAhead = false;
 	if (pieces.frame % LOOK_AHEAD_EVERY === 0) lookAhead();
@@ -237,7 +239,7 @@ function draw(dt, now) {
 function lookAhead() {
 	if (!pieces.isComplete) return;
 	pieces.startAhead();
-	const around = chooser.lookAhead(sharpness.detail);
+	const around = chooser.lookAhead(detailNow());
 	pieces.ask();
 	pieces.wearAhead(around.filter(({ piece }) => camera.isBeside(piece)));
 	hasLookedAhead = true;

@@ -6,7 +6,7 @@ import { meshBlocks } from './mesh-blocks.js';
 import { meshCells } from './mesh-cells.js';
 import { meshGround } from './mesh-ground.js';
 import { tableOf } from './quad-table.js';
-import { widen } from './runs.js';
+import { readRuns, widen } from './runs.js';
 import { readPicture } from './piece.js';
 // Others use this. Named here as well, so that browsers ask for it together with the others
 import './mesh-parts.js';
@@ -22,7 +22,8 @@ expectShapes();
  * Takes { expectShapes }: other shapes will come, and real blocks have to wait for them.
  * Takes { shapes }: reads the shapes for all workers, and answers with the tables for them and the graphics chip.
  * Takes { tables }: those tables, worked out by another worker.
- * Takes { picture, url, base }: the name of a file with what the map wears from afar, and where it is, as below.
+ * Takes { picture, url, base, isInCells }: the name of a file with what the map wears from afar, where it is, as below, and
+ * whether it has cells as well, before each picture.
  * And takes { ids, kind, url, base, isWorn }: the names of the four pieces of a file, null for those nobody needs, where the file
  * is, and where it was when it was loaded before, if it was. `packed` is the file itself when the page has it already.
  */
@@ -80,10 +81,11 @@ function learn(tables) {
 	shapes = known;
 }
 
-async function loadPicture({ picture, url, base }) {
+async function loadPicture({ picture, url, base, isInCells }) {
 	try {
-		const { bytes } = await (base ? loadChange(url, base) : load(url)), skin = readPicture(bytes);
-		postMessage({ picture, skin }, [skin.buffer]);
+		const { bytes, size } = await (base ? loadChange(url, base, isInCells ? widen : undefined) : load(url));
+		const skin = readPicture(bytes, isInCells ? piece => readRuns(piece).end : () => 0);
+		postMessage({ picture, skin, size }, [skin.buffer]);
 		if (!base) free(bytes);
 	} catch (error) {
 		console.warn(error);

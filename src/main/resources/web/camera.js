@@ -113,6 +113,9 @@ export class Camera {
 		const angled = Math.min(1, degrees / FLAT_BELOW), away = Math.max(this.d * 12, 900);
 		this.reach = away + (this.d - away) * angled * angled * (3 - 2 * angled);
 		this.zoom = this.reach / this.d / Math.tan(LENS);
+		/** How many degrees it leans, and how many blocks lie in a pixel in the middle of the picture. */
+		this.lean = degrees;
+		this.blocksPerPixel = 2 * this.d * Math.tan(LENS) / height;
 		const near = Math.max(.4, this.d * .02, (this.reach - this.d) * .9 - 320);
 		const far = Math.max(HORIZON, this.d * 6) + this.reach;
 

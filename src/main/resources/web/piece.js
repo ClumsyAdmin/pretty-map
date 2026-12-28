@@ -52,13 +52,13 @@ export function readSkin(bytes, from) {
 	return skin;
 }
 
-/** Returns the four pictures of a file as one. */
-export function readPicture(file) {
+/** Returns the four pictures of a file as one. `startIn` says where in a piece its picture begins. */
+export function readPicture(file, startIn) {
 	const lengths = new DataView(file.buffer, file.byteOffset), wide = 2 * SKIN, all = new Uint16Array(wide * wide);
 	for (let i = 0, from = 16; i < 4; i++) {
-		const length = lengths.getInt32(i * 4, true), part = readSkin(file.subarray(from, from += length), 0);
-		const at = ((i >> 1) * wide + (i & 1)) * SKIN;
-		if (length) for (let z = 0; z < SKIN; z++) all.set(part.subarray(z * SKIN, (z + 1) * SKIN), at + z * wide);
+		const piece = file.subarray(from, from += lengths.getInt32(i * 4, true)), at = ((i >> 1) * wide + (i & 1)) * SKIN;
+		const part = piece.length && readSkin(piece, startIn(piece));
+		if (part) for (let z = 0; z < SKIN; z++) all.set(part.subarray(z * SKIN, (z + 1) * SKIN), at + z * wide);
 	}
 	return all;
 }

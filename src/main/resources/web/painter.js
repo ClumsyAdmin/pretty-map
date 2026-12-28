@@ -157,6 +157,7 @@ export class Painter {
 			gl.uniform1f(at.amount, amount);
 			gl.uniform1f(at.cell, 2 ** piece.level);
 			if (piece.skin) this.#dress(piece.skin, at);
+			else if (piece.fine?.texture) this.#dress(piece.fine.texture, at);
 			else if (piece.picture) this.#dress(piece.picture.texture, at, .5, piece.x & 1, piece.z & 1);
 			this.#drawSides(piece, 6, 6, at, camera);
 		}

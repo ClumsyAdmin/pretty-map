@@ -1,8 +1,12 @@
 // Decides which pieces make up the picture: fine ones nearby, coarser ones the farther away.
-import { BLOCKS, COARSEST, finerThan, nameOf, ROUGH, TALLEST, widthOf } from './levels.js';
+import { BLOCKS, COARSEST, finerThan, LAST_CELLS, nameOf, ROUGH, TALLEST, widthOf } from './levels.js';
 
 /** Real blocks reach a little farther than the next step would. */
 const BLOCKS_REACH = 1.6;
+/** The land from far away wears pictures that are as sharp as those of finer pieces, so its simple shapes may come nearer. */
+const FAR_REACH = .7;
+/** And so may cells of 4 blocks while they wear the colour of every block. */
+const FINE_REACH = .85;
 /** What was drawn finely a moment ago stays so until it is this much farther away, so that nothing flips back and forth. */
 const STAY = 1.2;
 /** Roofs lie about this high: height above them counts as distance. */
@@ -35,7 +39,8 @@ export class Chooser {
 
 	/**
 	 * Returns what to draw as { piece, distance, isRest }. Finer pieces lie over coarser ones that stand in for the rest.
-	 * @param detail how far real blocks reach, in pieces, and how many times its width everything coarser does
+	 * @param detail how far real blocks reach, in pieces, and how many times its width everything coarser does, and
+	 *     whether cells of 4 blocks wear the colour of every block
 	 */
 	choose(detail) {
 		return this.#start(detail, false);
@@ -127,8 +132,8 @@ export class Chooser {
 	}
 
 	#isClose(level, x, z, distance) {
-		const { blocks, cells } = this.#detail;
-		const limit = level === 1 ? 64 * blocks * BLOCKS_REACH : widthOf(level) * cells;
+		const { blocks, cells, isFine } = this.#detail;
+		const limit = level === 1 ? 64 * blocks * BLOCKS_REACH : widthOf(level) * cells * (level >= ROUGH ? FAR_REACH : isFine && level === LAST_CELLS ? FINE_REACH : 1);
 		const name = nameOf(level, x, z);
 		if (distance >= limit * (this.#wasIn(this.#splitIn, name) ? STAY : 1)) return false;
 		if (!this.#isAhead) this.#splitIn.set(name, this.#pieces.frame);

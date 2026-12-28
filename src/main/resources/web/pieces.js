@@ -83,7 +83,10 @@ export class Pieces {
 			} else if (data.done) {
 				this.#finishFile(worker, data);
 			} else {
-				if (data.picture) worker.files--;
+				if (data.picture) {
+					worker.files--;
+					this.#measured.bytes += data.size ?? 0;
+				}
 				this.#finished.push(data);
 				wake();
 			}
@@ -250,8 +253,13 @@ export class Pieces {
 	}
 
 	/** Gives the land from far away its pictures. `chosen` is what should be in the picture. */
-	wear(chosen, dt) {
-		this.#pictures.wear(chosen, dt, this.frame);
+	wear(chosen, dt, camera) {
+		this.#pictures.wear(chosen, dt, this.frame, camera);
+	}
+
+	/** Whether pieces of level 2 wear the colour of every block. */
+	isFine(camera) {
+		return this.#pictures.isFine(camera);
 	}
 
 	wearAhead(chosen) {
@@ -355,10 +363,8 @@ export class Pieces {
 			const [fileLevel, fileX, fileZ] = file, level = fileLevel || BLOCKS;
 			// props.js asks for those when it draws
 			if (fileLevel === PROPS) continue;
-			if (fileLevel >= PICTURES) {
-				this.#pictures.renew(...file);
-				continue;
-			}
+			this.#pictures.renew(...file);
+			if (fileLevel >= PICTURES) continue;
 			this.#noteRoofs(level, fileX, fileZ);
 			for (const piece of this.#inFile(level, fileX, fileZ)) {
 				if (piece && !this.has(level, piece.x, piece.z)) {

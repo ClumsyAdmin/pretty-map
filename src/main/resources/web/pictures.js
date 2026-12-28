@@ -1,5 +1,6 @@
 // What the map wears on top from afar: pictures with a colour for every 2 x 2 blocks, and coarser ones for coarser pieces.
-// Pieces of level 2 and 3 share the finest of them.
+// Pieces of level 2 and 3 share the finest of them. From above, level 2 wears what is in the files of level 1 where that
+// can be seen: the colour of every single block.
 import { discard, uploadSkin } from './graphics.js';
 import { LAST_CELLS, nameOf, PICTURES } from './levels.js';
 import { touch } from './redraw.js';
@@ -11,6 +12,10 @@ const BYTES = 175_000;
 /** So many are kept on the graphics chip. Beyond that, those go that were not in the picture for some frames. */
 const KEPT = matchMedia('(pointer: coarse)').matches ? 120 : 360, FORGET_AFTER = 60;
 const FADE_MS = 220;
+/** From above, up to so many degrees, all there is to see are tops. */
+const ABOVE = 30;
+/** With fewer blocks than this for each pixel, one colour for 2 x 2 blocks looks coarse. */
+const CLOSE = 1.6;
 /** One that did not come is asked for again after so many milliseconds. */
 const TRY_AGAIN = 5000;
 
@@ -23,6 +28,8 @@ export class Pictures {
 	#world = 0;
 	/** Whoever asks to save data gets those that finer pieces need, and else plain colours. */
 	#isSaving = !!navigator.connection?.saveData;
+	/** Phones pay for what they load, and their pixels are too small to tell. */
+	#isPhone = matchMedia('(pointer: coarse)').matches;
 	/** Pictures that are on their way. */
 	coming = 0;
 
@@ -35,7 +42,10 @@ export class Pictures {
 
 	/** Returns the picture of a piece, and sends for it when it is not here yet. Null when there is none. */
 	of({ level, x, z }, frame) {
-		const [fileLevel, fileX, fileZ] = level > LAST_CELLS ? [PICTURES + level - LAST_CELLS - 1, x, z] : [PICTURES, x >> 1, z >> 1];
+		return level > LAST_CELLS ? this.#get(PICTURES + level - LAST_CELLS - 1, x, z, frame) : this.#get(PICTURES, x >> 1, z >> 1, frame);
+	}
+
+	#get(fileLevel, fileX, fileZ, frame) {
 		const name = nameOf(fileLevel, fileX, fileZ);
 		let picture = this.#all.get(name);
 		if (!picture) {
@@ -55,12 +65,13 @@ export class Pictures {
 		picture.isOld = false;
 		picture.state = 'coming';
 		this.coming++;
-		this.#send({ picture: `${this.#world} ${picture.name}`, url, base: this.#city.firstAddress(url) });
+		this.#send({ picture: `${this.#world} ${picture.name}`, url, base: this.#city.firstAddress(url),
+			isInCells: picture.place[0] <= LAST_CELLS });
 	}
 
 	/** Gives the land from far away its pictures, the nearest first. `chosen` is what is in the picture. */
-	wear(chosen, dt, frame) {
-		for (const { piece } of chosen) if (piece.level === LAST_CELLS && piece.picture) piece.picture = this.of(piece, frame);
+	wear(chosen, dt, frame, camera) {
+		this.#wearFine(chosen, frame, camera);
 		if (this.#isSaving) return;
 		for (const { piece } of nearest(chosen)) {
 			if (!piece.picture && this.coming >= AT_ONCE) break;
@@ -68,6 +79,21 @@ export class Pictures {
 			if (!piece.picture?.texture || piece.picture.shown === 1) continue;
 			piece.picture.shown = Math.min(1, piece.picture.shown + dt / FADE_MS);
 			touch();
+		}
+	}
+
+	/** Whether pieces of level 2 wear the colour of every block. */
+	isFine({ lean, blocksPerPixel }) {
+		return lean < ABOVE && blocksPerPixel < CLOSE && !this.#isSaving && !this.#isPhone;
+	}
+
+	#wearFine(chosen, frame, camera) {
+		const isWanted = this.isFine(camera);
+		for (const { piece } of chosen) {
+			if (piece.level !== LAST_CELLS) continue;
+			if (piece.picture) piece.picture = this.of(piece, frame);
+			// One that is here stays, so that nothing changes while the view begins to lean
+			if (piece.fine?.texture || isWanted && this.coming < AT_ONCE) piece.fine = this.#get(LAST_CELLS - 1, piece.x, piece.z, frame);
 		}
 	}
 
