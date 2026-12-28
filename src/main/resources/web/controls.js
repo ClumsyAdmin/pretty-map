@@ -229,15 +229,22 @@ export class Controls {
 
 	/** Changes the distance, while the place under a point of the window stays under it. */
 	#goAway(distance, at) {
-		const camera = this.#camera, before = at && !this.keepsMiddle && this.ground(...at);
-		const isNear = before && Math.hypot(before[0] - camera.x, before[1] - camera.z) < camera.d * HORIZON;
-		camera.d = distance;
-		const after = isNear && this.ground(...at);
-		if (after) {
-			camera.x += before[0] - after[0];
-			camera.z += before[1] - after[1];
-		}
+		const camera = this.#camera;
+		if (!at || this.keepsMiddle) camera.d = distance;
+		else this.#carry(at, at, () => camera.d = distance);
 		touch();
+	}
+
+	/** Changes the camera so that the place under one point of the window is under another afterwards. Says whether that worked. */
+	#carry(from, to, change) {
+		const camera = this.#camera, before = this.ground(...from);
+		const isNear = before && Math.hypot(before[0] - camera.x, before[1] - camera.z) < camera.d * HORIZON;
+		change();
+		const after = isNear && this.ground(...to);
+		if (!after) return false;
+		camera.x += before[0] - after[0];
+		camera.z += before[1] - after[1];
+		return true;
 	}
 
 	#slide(dx, dy) {
@@ -298,9 +305,15 @@ export class Controls {
 		if (!done) return;
 		if (done.tilt !== undefined) return this.#swing(0, done.tilt);
 		const { from, to, zoom, turn } = done;
-		if (!this.keepsMiddle) this.#slide(to[0] - from[0], to[1] - from[1]);
-		this.zoom(zoom, ...to);
-		if (turn) this.#swing(-turn / DEGREES_PER_PIXEL, 0);
+		const camera = this.#camera, change = () => {
+			camera.d = between(camera.d * zoom, NEAREST, camera.farthest);
+			camera.r -= turn;
+		};
+		this.stopZoom();
+		if (turn) this.#stopLeaning();
+		if (this.keepsMiddle) change();
+		else if (!this.#carry(from, to, change)) this.#slide(to[0] - from[0], to[1] - from[1]);
+		touch();
 	}
 
 	#release(event) {
