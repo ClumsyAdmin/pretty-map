@@ -23,12 +23,18 @@ export function tell(button, numbers) {
 	});
 }
 
+/** The server decides how x and z are written. With a height they are always x, y and z. */
+function written(numbers) {
+	if (numbers.length === 3) return numbers.join(' ');
+	return view.about.copyCoordinatesAs.replaceAll('{x}', numbers[0]).replaceAll('{z}', numbers[1]);
+}
+
 /**
  * Copies numbers, and says so on the button that was clicked. Done when that has been there for long enough. Returns whether
  * the button has been about the same thing all the time.
  */
 export async function copyFrom(button, numbers) {
-	const isCopied = await navigator.clipboard.writeText(numbers.join(' ')).then(() => true, () => false);
+	const isCopied = await navigator.clipboard.writeText(written(numbers)).then(() => true, () => false);
 	const me = {};
 	last.set(button, me);
 	button.classList.toggle('copied', isCopied);

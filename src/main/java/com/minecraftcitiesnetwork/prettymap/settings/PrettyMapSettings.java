@@ -23,6 +23,7 @@ public record PrettyMapSettings(
         @Setting("certificate-key") @Nullable String certificateKey,
         @Setting("icon-names") @Nullable String iconNames,
         @Setting("icon-names-side") @Nullable String iconNamesSide,
+        @Setting("copy-coordinates-as") @Nullable String copyCoordinatesAs,
         @Setting("core-percent") int corePercent,
         @Setting("resource-packs") @Required @NotNull List<String> resourcePacks,
         @Setting("aliases") @Required @NotNull List<String> aliases
@@ -30,6 +31,7 @@ public record PrettyMapSettings(
 
     private static final int DEFAULT_PORT = 8110;
     private static final List<String> SIDES = List.of("above", "below", "left", "right");
+    private static final String X_AND_Z = "{x} {z}";
     private static final int DEFAULT_PERCENT = 50;
     /** With more than this the one thread that reads and writes for all builders would hold them up. */
     private static final int MOST_PERCENT = 800;
@@ -41,6 +43,9 @@ public record PrettyMapSettings(
         link = fullAddress(link == null ? "" : link.replaceAll("\\s", ""));
         iconNames = word(iconNames).equals("always") ? "always" : "hover";
         iconNamesSide = SIDES.contains(word(iconNamesSide)) ? word(iconNamesSide) : SIDES.getFirst();
+        // Without both numbers it would not tell a place
+        copyCoordinatesAs = copyCoordinatesAs != null && copyCoordinatesAs.contains("{x}") && copyCoordinatesAs.contains("{z}")
+                ? copyCoordinatesAs : X_AND_Z;
         worlds = List.copyOf(worlds);
         resourcePacks = List.copyOf(resourcePacks);
         aliases = aliases.stream().map(PrettyMapSettings::commandName)

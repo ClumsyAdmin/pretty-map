@@ -229,6 +229,7 @@ public final class PrettyMap implements AutoCloseable {
         json.addProperty("title", now.title());
         json.addProperty("iconNames", now.iconNames());
         json.addProperty("iconNamesSide", now.iconNamesSide());
+        json.addProperty("copyCoordinatesAs", now.copyCoordinatesAs());
         addVersions(json);
         JsonArray list = new JsonArray();
         this.worlds.forEach((place, shown) -> {
