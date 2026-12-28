@@ -8,7 +8,7 @@ import { HIDDEN } from './piece.js';
  * edges, [15] the picture, [16] the tint, [17] the side its shade is taken from, [18] bits: 1 an overlay, 2 glass,
  * 4 without any gap.
  */
-const BITS = 18, GLASS = 2, NO_GAPS = 4;
+const PICTURE = 15, BITS = 18, GLASS = 2, NO_GAPS = 4;
 const CLOSE = .002;
 /** Faces that point in no direction of the compass. */
 export const SLANTED = 6;
@@ -21,6 +21,12 @@ export const FLUSH = 8;
 export const COVERS = 16;
 /** Water and coloured glass, drawn after everything else. */
 export const CLEAR = 32;
+/** It is a face of water or lava. */
+export const FLUID = 64;
+/** The side of water or lava for where there is more of the same above. The other sides are for where there is not. */
+export const BELOW_MORE = 128;
+/** The kinds of fluid. */
+const WATER = 1, LAVA = 2;
 
 /** Whether newer tables only add to older ones, so that whatever was made with those stays right. */
 export function goesOn(old, now) {
@@ -48,14 +54,24 @@ export class ShapeTables {
 
 		this.isOpaque = new Uint8Array(65536);
 		this.isFluid = new Uint8Array(65536);
+		/** 0 for what is dry, or else which fluid is there, and how high it stands without more above, in 16ths. */
+		this.fluidOf = new Uint8Array(65536);
+		this.fluidHeight = new Uint8Array(65536);
 		this.joinsItself = new Uint8Array(65536);
 		this.throwsShade = new Uint8Array(65536);
+		/** Nothing below it is seen from afar. Leaves have gaps, but windows are closed there. */
+		this.isRoof = new Uint8Array(65536);
 		this.isOpaque[HIDDEN] = 1;
 		faces.forEach((count, kind) => {
 			this.isOpaque[kind] = solid[kind];
 			if (fluid[kind]) {
-				const own = this.facePlaces.subarray(this.firstFace[kind], this.firstFace[kind + 1]);
-				this.isFluid[kind] = own.some(place => place & CLEAR) ? 1 : 0;
+				for (let i = this.firstFace[kind]; i < this.firstFace[kind + 1]; i++) {
+					const place = this.facePlaces[i];
+					if (!(place & FLUID) || (place & SIDE) !== UP) continue;
+					this.fluidOf[kind] = place & CLEAR ? WATER : LAVA;
+					this.isFluid[kind] = place & CLEAR ? 1 : 0;
+					this.fluidHeight[kind] = Math.round(quads[1][this.faceQuads[i]] * 16);
+				}
 			}
 			this.joinsItself[kind] = joins[kind];
 			this.throwsShade[kind] = solid[kind] || joins[kind] ? 1 : 0;
@@ -63,6 +79,11 @@ export class ShapeTables {
 
 		const count = quads[0].length;
 		this.bits = Uint8Array.from(quads[BITS]);
+		this.pictures = Uint16Array.from(quads[PICTURE]);
+		faces.forEach((_, kind) => {
+			const own = this.faceQuads.subarray(this.firstFace[kind], this.firstFace[kind + 1]);
+			this.isRoof[kind] = solid[kind] || own.some(quad => this.bits[quad] & GLASS) ? 1 : 0;
+		});
 		/** Along which axis both edges run, and which way. */
 		this.alongAxis = new Uint8Array(count);
 		this.alongWay = new Int8Array(count);
@@ -84,7 +105,7 @@ export class ShapeTables {
 		faces.forEach((_, kind) => {
 			if (!this.isFluid[kind]) return;
 			for (let i = this.firstFace[kind]; i < this.firstFace[kind + 1]; i++) {
-				if (this.facePlaces[i] & CLEAR && this.facing[this.faceQuads[i]] === UP) this.isSurface[this.faceQuads[i]] = 1;
+				if (this.facePlaces[i] & FLUID && this.facing[this.faceQuads[i]] === UP) this.isSurface[this.faceQuads[i]] = 1;
 			}
 		});
 	}
@@ -133,7 +154,7 @@ export class BlockShapes {
 			const other = this.faceQuads[i], its = other * 4;
 			if (!(this.facePlaces[i] & FLUSH) || (this.facePlaces[i] & SIDE) !== (side ^ 1)) continue;
 			const bits = this.bits[other];
-			if (!(bits & NO_GAPS) && !(bits & GLASS && this.bits[quad] & GLASS)) continue;
+			if (!(bits & NO_GAPS) && !(bits & GLASS && this.pictures[quad] === this.pictures[other])) continue;
 			// Never so when one of them is slanted
 			if (all[its] <= all[mine] + CLOSE && all[its + 1] >= all[mine + 1] - CLOSE
 				&& all[its + 2] <= all[mine + 2] + CLOSE && all[its + 3] >= all[mine + 3] - CLOSE) return true;

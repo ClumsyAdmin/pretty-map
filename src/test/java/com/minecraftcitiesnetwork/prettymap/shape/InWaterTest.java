@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -16,7 +17,8 @@ import org.junit.jupiter.api.io.TempDir;
 /** What stands in water has to say so, or the water beside it ends there with a wall. */
 class InWaterTest {
 
-    private static final int FACES_OF_WATER = 6;
+    private static final int FACES_OF_WATER = 10;
+    private static final int BELOW_MORE = 128;
 
     @TempDir
     Path folder;
@@ -44,6 +46,10 @@ class InWaterTest {
             Assertions.assertEquals(1, fluid.get(soaked).getAsInt());
             Assertions.assertEquals(0, fluid.get(dry).getAsInt());
             Assertions.assertEquals(faces.get(dry).getAsInt() + FACES_OF_WATER, faces.get(soaked).getAsInt());
+            JsonArray places = json.getAsJsonArray("facePlaces");
+            int last = IntStream.rangeClosed(0, soaked).map(kind -> faces.get(kind).getAsInt()).sum();
+            Assertions.assertEquals(4, IntStream.range(last - FACES_OF_WATER, last)
+                    .filter(face -> (places.get(face).getAsInt() & BELOW_MORE) != 0).count(), "sides without a slit below more water");
             Assertions.assertEquals(shapes.colour(dry), shapes.colour(soaked), "from afar it looks as before");
             Assertions.assertEquals(shapes.fill(dry), shapes.fill(soaked));
         }

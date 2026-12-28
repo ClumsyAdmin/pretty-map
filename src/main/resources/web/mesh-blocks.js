@@ -1,7 +1,7 @@
 // The city from close by: every face of every block that can be seen, with its light. Equal faces side by side become one.
 import { AIR, HIDDEN, readCells, ROOM, SIZE, WIDE } from './piece.js';
 import { free } from './free.js';
-import { CLEAR, COVERS, FLUSH, SIDE, SLANTED } from './block-shapes.js';
+import { BELOW_MORE, CLEAR, COVERS, FLUID, FLUSH, SIDE, SLANTED } from './block-shapes.js';
 import { DOWN, FaceList, isEvenAlong, isEvenUp, join, LONGEST, ShadeBox, SIDE_X, SIDE_Y, SIDE_Z, Skyline, UP } from './mesh-parts.js';
 
 // What a face looks like, in one number: corners (8 bits), light (3), depth of water (3), clear, and then whether it is seen
@@ -25,7 +25,7 @@ export function meshBlocks(bytes, shapes) {
 		if (look >> IS_CLEAR & 1) return look >> UNDER_WATER & 1 ? underWater : shapes.isSurface[quad] ? surface : clear;
 		return solid[(look >> OUTSIDE ? shapes.isSmall[quad] : 2) * FACINGS + shapes.facing[quad]];
 	};
-	const found = findFaces(piece, shapes, skyline, shade), { places, groups } = sortByQuad(found, shapes);
+	const found = findFaces(piece, shapes, skyline, new Skyline(piece, shapes.isRoof), shade), { places, groups } = sortByQuad(found, shapes);
 	free(found.quads, found.places, shade.full);
 	const marks = new Uint16Array(cells.length);
 	for (const { quad, from, to } of groups) {
@@ -42,8 +42,8 @@ export function meshBlocks(bytes, shapes) {
 }
 
 /** Returns the faces that can be seen: the quad of each, and in another list the number of the cell and the look. */
-function findFaces({ cells, height, filled }, shapes, skyline, shade) {
-	const { firstFace, faceQuads, facePlaces, isOpaque, isFluid, joinsItself } = shapes;
+function findFaces({ cells, height, filled }, shapes, skyline, roofs, shade) {
+	const { firstFace, faceQuads, facePlaces, isOpaque, isFluid, fluidOf, fluidHeight, joinsItself } = shapes;
 	const { alongAxis, alongWay, upAxis, upWay } = shapes, shadeStep = shade.steps;
 	const step = [-height, height, -1, 1, -WIDE * height, WIDE * height];
 	const quads = new FaceList(1 << 14), places = new FaceList(1 << 15);
@@ -54,6 +54,8 @@ function findFaces({ cells, height, filled }, shapes, skyline, shade) {
 		// Whoever looks at water sees what lies under it. Without a floor the sky would shine through
 		if (!block || isFluid[block]) return 1;
 		if (block >= ROOM || isOpaque[block]) return 0;
+		// Between other plants or under leaves no side of it is free, and yet the ground there is seen
+		if (roofs.top(x, z) <= y) return 1;
 		for (let side = 0; side < 6; side++) {
 			const nextX = x + SIDE_X[side], nextZ = z + SIDE_Z[side];
 			if (nextX >= 0 && nextZ >= 0 && nextX < WIDE && nextZ < WIDE && !at(nextX, y + SIDE_Y[side], nextZ)) return 1;
@@ -68,11 +70,27 @@ function findFaces({ cells, height, filled }, shapes, skyline, shade) {
 		return Math.min(DEEPEST, deep / BLOCKS_PER_DEPTH | 0);
 	};
 
+	/** Water and lava reach the top of their block where there is more of the same above. */
+	const isBelowMore = (cell, fluid) => cell % height < height - 1 && fluidOf[cells[cell + 1]] === fluid;
+	/** Whether a side of water or lava shows, next to a cell with the same. Under a ceiling nobody sees the step. */
+	const isStep = (cell, isFull, beside, fluid) => {
+		if (isBelowMore(beside, fluid)) return false;
+		if (beside % height < height - 1 && isOpaque[cells[beside + 1]]) return false;
+		return isFull || fluidHeight[cells[cell]] > fluidHeight[cells[beside]];
+	};
+	/** The highest water of every column, or -1. Where there is nothing at all, as past the edge of the map, nothing is higher. */
+	const waterTops = new Int16Array(WIDE * WIDE).fill(height);
+	for (let i = 0; i < filled.length; i += 3) {
+		const column = filled[i] / height | 0;
+		if (waterTops[column] === height) waterTops[column] = -1;
+		if (isFluid[filled[i + 2]]) waterTops[column] = filled[i + 1] - 1 - column * height;
+	}
+
 	/** Whether nothing is seen of a block that has only its own kind around it, as deep in the sea or in a wall of glass. */
 	const hidesItself = block => {
 		for (let i = firstFace[block]; i < firstFace[block + 1]; i++) {
 			const side = facePlaces[i] & SIDE, isFlush = facePlaces[i] & FLUSH;
-			if (isFluid[block] && facePlaces[i] & CLEAR && (isFlush || side === UP)) continue;
+			if (facePlaces[i] & FLUID) continue;
 			if (!isFlush || !isOpaque[block] && !joinsItself[block] && !shapes.hides(faceQuads[i], side, block)) return false;
 		}
 		return true;
@@ -84,20 +102,27 @@ function findFaces({ cells, height, filled }, shapes, skyline, shade) {
 		if (block >= ROOM) continue;
 		const column = filled[run] / height | 0, x = column % WIDE, z = column / WIDE | 0;
 		if (x < 1 || x > SIZE || z < 1 || z > SIZE) continue;
-		const lastFace = firstFace[block + 1], isWet = isFluid[block], bottom = column * height;
+		const lastFace = firstFace[block + 1], isWet = isFluid[block], fluid = fluidOf[block], bottom = column * height;
 		if (!hidden.has(block)) hidden.set(block, hidesItself(block));
 		const canSkip = hidden.get(block), first = filled[run], last = filled[run + 1] - 1;
 		for (let cell = first; cell <= last; cell++) {
 			if (canSkip && cell > first && cell < last && cells[cell - height] === block && cells[cell + height] === block
-				&& cells[cell - row] === block && cells[cell + row] === block) continue;
+				&& cells[cell - row] === block && cells[cell + row] === block
+				&& (!fluid || isBelowMore(cell - height, fluid) && isBelowMore(cell + height, fluid)
+					&& isBelowMore(cell - row, fluid) && isBelowMore(cell + row, fluid))) continue;
 			const y = cell - bottom, depth = isWet ? waterDepth(cell) : 0;
+			const isFull = fluid > 0 && isBelowMore(cell, fluid);
 			let ownOutside = -1;
 			for (let i = firstFace[block]; i < lastFace; i++) {
 				const lies = facePlaces[i], side = lies & SIDE, isFlush = lies & FLUSH;
 				const next = side === DOWN && y === 0 ? HIDDEN : side === UP && y === height - 1 ? AIR : cells[cell + step[side]];
 				const quad = faceQuads[i];
-				const isWater = isWet && lies & CLEAR;
-				if (isWater && isFluid[next] && (isFlush || side === UP)) continue;
+				const isFluidFace = lies & FLUID, isWater = isWet && isFluidFace;
+				if (isFluidFace) {
+					const isWall = side !== UP && side !== DOWN;
+					if (isWall && !(lies & BELOW_MORE) === isFull) continue;
+					if (fluidOf[next] === fluid && !(isWall && isStep(cell, isFull, cell + step[side], fluid))) continue;
+				}
 				if (isFlush && next !== AIR && (isOpaque[next] || joinsItself[block] && next === block
 					|| next < ROOM && shapes.hides(quad, side, next))) continue;
 
@@ -107,8 +132,8 @@ function findFaces({ cells, height, filled }, shapes, skyline, shade) {
 				const lightZ = isFlush ? z + SIDE_Z[side] : z;
 				let outside = 1;
 				if (lies & CLEAR) {
-					// Water ends with a wall at ice and glass, which belongs behind them
-					outside = isFlush && (isWater ? next !== AIR : isFluid[next]) ? 1 : 0;
+					// Water ends with a wall at ice and glass, which belongs behind them, and at air in the sea and the edge of the map
+					outside = (isWater ? isFlush && (next !== AIR || y < waterTops[column + SIDE_X[side] + SIDE_Z[side] * WIDE]) : isWet || y <= waterTops[column] || isFlush && isFluid[next]) ? 1 : 0;
 				} else if (!isFlush) {
 					if (ownOutside < 0) ownOutside = isOutside(x, y, z);
 					outside = ownOutside;
