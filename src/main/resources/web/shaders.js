@@ -62,9 +62,13 @@ float distanceOf() {
 	return length(vec3(gl_FragCoord.xy * lookAt.xy + lookAt.zw, 1)) / gl_FragCoord.w;
 }
 
-vec3 fog(vec3 colour) {
+vec3 fog(vec3 colour, float most) {
 	float far = clamp((distanceOf() - fogFrom) / fogFrom, 0., 1.);
-	return mix(colour * daylight, skyColour, far * .85);
+	return mix(colour * daylight, skyColour, far * most);
+}
+
+vec3 fog(vec3 colour) {
+	return fog(colour, .85);
 }
 `;
 
@@ -98,10 +102,14 @@ vec3 lightOf(int side, float corner, float sky) {
 }
 `;
 
-/** Rough cells of water stand a little higher than the fine water beside them. In the shade, that step would be a dark line. */
+/** Rough cells of water stand a little higher than the fine water beside them. In the shade, that step would be a dark line.
+From near by deep water shows no shade of what floats above it, so from afar it has none either. */
 const WATERY = `
 float watery(vec3 own) {
-	return 1. - smoothstep(.04, .1, distance(own, vec3(.145, .408, .447)));
+	// From deep to shallow
+	vec3 deep = vec3(.145, .408, .447), way = vec3(.275, .549, .647) - deep;
+	vec3 nearest = deep + way * clamp(dot(own - deep, way) / dot(way, way), 0., 1.);
+	return 1. - smoothstep(.04, .1, distance(own, nearest));
 }
 `;
 
@@ -218,11 +226,15 @@ void main() {
 	vec4 worn = texture(skin, inPiece / 64.);
 	if (g >= amount || g < goneAt(inPiece)) discard;
 	vec3 own = vec3(kind >> 10 & 31u, kind >> 5 & 31u, kind & 31u) / 31.;
-	if ((kind >> 21 & 1u) == 1u) own = worn.rgb / max(worn.a, .01);
+	if ((kind >> 21 & 1u) == 1u) {
+		// A cell can reach over the edge of the map, where the picture has nothing
+		if (worn.a < .05) discard;
+		own = worn.rgb / worn.a;
+	}
 	int side = int(kind >> 15 & 7u);
 	float sky = float(kind >> 18 & 7u) / 6.;
 	vec3 light = lightOf(side, open, sky);
-	if (side != 3) light = mix(light, lightOf(3, 1., 1.), watery(own));
+	light = mix(light, lightOf(3, 1., 1.), watery(own));
 	result = vec4(fog(own * light), 1);
 }`,
 };
@@ -231,7 +243,7 @@ void main() {
 export const COLUMNS = {
 	vertex: START + FACE + GONE + `
 uniform float cell;
-flat out uint kind;   // from the lowest bit: colour 16, side 3
+flat out uint kind;   // from the lowest bit: colour 16, side 3, higher neighbours of a top 3
 flat out float goneHere;
 
 void main() {
@@ -250,19 +262,21 @@ void main() {
 
 	goneHere = goneAt(vec2(face.x & 63u, face.x >> 6 & 63u));
 	gl_Position = goneHere == 1. ? vec4(0, 0, 2, 1) : matrix * vec4(bend(top + corner + at), 1);
-	kind = face.y & 65535u | uint(side) << 16;
+	kind = face.y & 65535u | uint(side) << 16 | (face.y >> 25 & 7u) << 19;
 }`,
-	fragment: FRAGMENT_START + FADE + WATERY + `
+	fragment: FRAGMENT_START + FADE + LIGHT + WATERY + `
 flat in uint kind;
 flat in float goneHere;
 
 void main() {
 	float g = grain();
 	if (g >= amount || g < goneHere) discard;
-	uint side = kind >> 16;
+	uint side = kind >> 16 & 7u;
 	vec3 own = vec3(kind >> 11 & 31u, kind >> 5 & 63u, kind & 31u) / vec3(31, 63, 31);
-	float light = side == 3u ? 1. : side == 0u ? .6 : side == 1u ? .72 : side == 5u ? .82 : .66;
-	result = vec4(fog(own * mix(light, 1., watery(own))), 1);
+	float higher = float(kind >> 19);
+	vec3 light = side == 3u ? lightFrom(1., 1. - higher / 16., 1. - higher / 12.)
+		: vec3(side == 0u ? .6 : side == 1u ? .72 : side == 5u ? .82 : .66);
+	result = vec4(fog(own * mix(light, lightOf(3, 1., 1.), watery(own))), 1);
 }`,
 };
 
@@ -289,7 +303,8 @@ void main() {
 	vec2 away = abs(place.xz - middle);
 	bool isInside = half_.x > 0. ? all(lessThan(away, half_ - 20.)) : length(away) < land;
 	if (isInside != isBehind) discard;
-	result = vec4(fog(vec3(.145, .396, .439)), 1);
+	// All the way, or its far end would be a line across the sky
+	result = vec4(fog(vec3(.145, .396, .439), 1.), 1);
 }`,
 };
 
@@ -335,7 +350,7 @@ void main() {
 	}
 	vec3 sky = mix(space, AIR, .42 * exp(min(edge, 0.) * curve * 40.) * step(0., along));
 	// The same haze as in fog(), or one would see where the sea of the map ends
-	vec3 water = mix(WATER * daylight, skyColour, clamp((length(place) - fogFrom) / fogFrom, 0., 1.) * .85);
+	vec3 water = mix(WATER * daylight, skyColour, clamp((length(place) - fogFrom) / fogFrom, 0., 1.));
 	result = vec4(mix(sky, water, covered), 1);
 	vec4 at = matrix * vec4(place + ray * below, 1);
 	gl_FragDepth = covered > 0. ? clamp(at.z / at.w * .5 + .5, 0., 1.) : 1.;

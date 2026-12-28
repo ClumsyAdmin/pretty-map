@@ -115,6 +115,21 @@ class SettingsLoaderTest {
     }
 
     @Test
+    void coordinatesAreCopiedAsTheOwnerWantsButNeverWithoutBoth() throws IOException {
+        SettingsLoader loader = new SettingsLoader(this.folder, Logger.getLogger("test"));
+        Assertions.assertEquals("{x} ~ {z}", loader.load().copyCoordinatesAs());
+        Path file = this.folder.resolve("settings.yml");
+        String line = "copy-coordinates-as: '{x} ~ {z}'", own = Files.readString(file);
+        Files.writeString(file, own.replace(line, "copy-coordinates-as: '{x} {z}'"));
+        Assertions.assertEquals("{x} {z}", loader.load().copyCoordinatesAs());
+        Files.writeString(file, own.replace(line, "copy-coordinates-as: '{x} ~ {y}'"));
+        Assertions.assertEquals("{x} ~ {z}", loader.load().copyCoordinatesAs());
+        // As in a file from before there was a choice
+        Files.writeString(file, own.replace(line, ""));
+        Assertions.assertEquals("{x} ~ {z}", loader.load().copyCoordinatesAs());
+    }
+
+    @Test
     void theOwnersFileIsNeverChanged() throws IOException {
         SettingsLoader loader = new SettingsLoader(this.folder, Logger.getLogger("test"));
         loader.load();

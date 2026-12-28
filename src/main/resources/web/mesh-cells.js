@@ -52,8 +52,9 @@ function findFaces(side, { height }, visible, skyline, shade, hasSkin) {
 			const before = bottom + y;
 			let look;
 			if (shade.full[before] && y + SIDE_Y[side] < height) {
-				// Where two versions meet, the edge goes down a little, so that no gap shows
-				if (!onEdge || skyline.top(x, z) - y >= 2) continue;
+				// Where two versions meet, the edge goes down a little, so that no gap shows, also below bridges
+				const above = before - front + 1;
+				if (!onEdge || shade.full[above] && shade.full[above + 1]) continue;
 				look = (colour | OPEN_CORNERS << 16 | FULL_LIGHT << 24) >>> 0;
 			} else {
 				const light = skyline.light(x + SIDE_X[side], y + SIDE_Y[side], z + SIDE_Z[side], 1);
