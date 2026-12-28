@@ -3,6 +3,7 @@ import { BOTTOM, GROUND } from './heights.js';
 import { isShown, listLayers } from './layers.js';
 import { book } from './marker-book.js';
 import { Card } from './marker-card.js';
+import { landOf } from './marker-ground.js';
 import { MarkerPainter } from './marker-painter.js';
 import { cutShape } from './marker-shapes.js';
 import { pick } from './marker-pick.js';
@@ -39,8 +40,8 @@ let coming = null;
 
 const middle = () => view.about.middle;
 /** Where nothing is drawn, as around the round piece of a world, the sea goes on. */
-const groundOf = heights => (x, z) => {
-	const height = heights.at(x, z, GROUND);
+const orSea = heightAt => (x, z) => {
+	const height = heightAt(x, z);
 	return height > BOTTOM ? height : view.about.sea;
 };
 /** By the ids of layers: for whom their shapes are being made. Whoever comes later takes the place. */
@@ -78,7 +79,8 @@ function make(layer) {
 	view.whenHeights(cut.flatMap(([, { blocks }]) => blocks), heights => {
 		if (making.get(layer.id) !== me) return;
 		making.delete(layer.id);
-		for (const [marker, { build }] of cut) marker.shape = build(groundOf(heights));
+		const landAt = orSea(landOf(heights));
+		for (const [marker, { build }] of cut) marker.shape = build(landAt);
 		painter.take(layer);
 		touch();
 		if (!coming?.shape) return;
@@ -130,7 +132,7 @@ export function showFound(layer, id) {
 export function showSpot(x, z) {
 	const { id } = view.about;
 	view.whenHeights([[x, z]], heights => {
-		if (id === view.about.id) goTo(SPOT, { id: SPOT, colour: 0x0063C0, point: [x + .5, groundOf(heights)(x, z) + 1, z + .5] });
+		if (id === view.about.id) goTo(SPOT, { id: SPOT, colour: 0x0063C0, point: [x + .5, orSea((...at) => heights.at(...at, GROUND))(x, z) + 1, z + .5] });
 	});
 }
 
