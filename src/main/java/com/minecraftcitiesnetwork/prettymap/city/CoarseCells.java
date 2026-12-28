@@ -77,11 +77,9 @@ final class CoarseCells {
     private float[] fill = new float[0];
     /** How much each block counts in the colour of its cell. */
     private float[] weight = new float[0];
-    /** The same where it is the top of water, and otherwise 0. */
-    private float[] water = new float[0];
     /** What the biome paints this column with. */
     private BiomeColours paints = Looks.WHITE;
-    /** The colour of each kind of block with these paints, below the turn in which it was worked out. */
+    /** The colour of each kind of block that they paint, below the turn in which it was worked out. */
     private long[] painted = new long[1024];
     private long turn;
     /** The colour of the last top, with what can be seen of its sides. */
@@ -173,7 +171,7 @@ final class CoarseCells {
                 continue;
             }
             paintWith(same != null ? same : biomes.ofColumn(x + this.box.x(), z + this.box.z()));
-            int top = column(blocks, column, start, end, layers);
+            int top = column(blocks, column, quarter, start, end, layers);
             skin.put(x + this.box.x() - PatchBuilder.MARGIN, z + this.box.z() - PatchBuilder.MARGIN,
                     top < 0 ? 0 : 1 + fifteen(this.red[top], this.green[top], this.blue[top]),
                     top < 0 ? 0 : bottom + top + 1);
@@ -257,7 +255,6 @@ final class CoarseCells {
                 this.sums[at + 2] += this.blue[y] * this.blue[y] * this.weight[y];
                 this.sums[at + 3] += this.weight[y];
                 this.sums[at + 4] += share;
-                this.sums[at + 6] += this.water[y];
             }
         }
     }
@@ -355,11 +352,12 @@ final class CoarseCells {
     /**
      * Fills in the colours of one column, and returns the highest place with something to see, or -1.
      *
-     * @param from  where the column starts
-     * @param start below this layer everything is hidden
-     * @param end   from this layer on there is only air
+     * @param from    where the column starts
+     * @param quarter of the tile it stands in, which hears of the top of water
+     * @param start   below this layer everything is hidden
+     * @param end     from this layer on there is only air
      */
-    private int column(char @NotNull [] blocks, int from, int start, int end, int layers) {
+    private int column(char @NotNull [] blocks, int from, int quarter, int start, int end, int layers) {
         int top = -1;
         int floor = -1;
         int state = start < end ? visible(blocks[from + start]) : 0;
@@ -434,7 +432,9 @@ final class CoarseCells {
             this.blue[y] = b;
             this.fill[y] = share;
             this.weight[y] = shareAbove == 0 ? ON_TOP * share : wet && wetAbove ? UNDER_WATER : share;
-            this.water[y] = wet && !wetAbove ? this.weight[y] : 0;
+            if (wet && !wetAbove && share > 0) {
+                this.sums[((y >> 1) * QUARTERS + quarter) * SUMS + 6] += this.weight[y];
+            }
             if (share > 0) {
                 top = y;
             }
@@ -457,6 +457,11 @@ final class CoarseCells {
 
     /** The colour of a block in this column. */
     private int colourOf(int state) {
+        int own = this.looks.colour(state);
+        return own >>> 24 == 0 ? own : paint(state, own);
+    }
+
+    private int paint(int state, int own) {
         if (state >= this.painted.length) {
             this.painted = Arrays.copyOf(this.painted, state * 2);
         }
@@ -464,23 +469,13 @@ final class CoarseCells {
         if (known >> 24 == this.turn) {
             return (int) known & 0xffffff;
         }
-        int colour = paint(state);
-        this.painted[state] = this.turn << 24 | colour;
-        return colour;
-    }
-
-    private int paint(int state) {
-        int own = this.looks.colour(state);
-        int paint = this.looks.paint(state);
-        if (paint == 0) {
-            return own;
-        }
         int painted = this.looks.painted(state);
-        int with = this.paints.of(paint);
+        int with = this.paints.of(own >>> 24);
         int mixed = 0;
         for (int shift = 0; shift < 24; shift += 8) {
             mixed |= Math.min(255, (own >> shift & 255) + (painted >> shift & 255) * (with >> shift & 255) / 255) << shift;
         }
+        this.painted[state] = this.turn << 24 | mixed;
         return mixed;
     }
 
@@ -561,7 +556,6 @@ final class CoarseCells {
             this.blue = new float[layers];
             this.fill = new float[layers];
             this.weight = new float[layers];
-            this.water = new float[layers];
             this.sums = new float[layers / 2 * QUARTERS * SUMS];
         }
         if (this.cells2.length < length2) {

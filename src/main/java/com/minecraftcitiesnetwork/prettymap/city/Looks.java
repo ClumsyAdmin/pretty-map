@@ -24,13 +24,11 @@ public interface Looks {
 
     boolean isWater(int state);
 
-    /** Red, green and blue from 0 to 255, without what a biome paints. */
+    /**
+     * Red, green and blue from 0 to 255, without what a biome paints. Above them lies which of the {@link BiomeColours} a
+     * block is painted with, or 0, as hardly any is and asking for that too would take time.
+     */
     int colour(int state);
-
-    /** Which of the {@link BiomeColours} a block is painted with. 0: none. */
-    default int paint(int state) {
-        return 0;
-    }
 
     /** The colour of what is painted, before it is. Comes on top of {@link #colour}. */
     default int painted(int state) {

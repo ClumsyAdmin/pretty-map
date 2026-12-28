@@ -240,11 +240,10 @@ public final class RandomWorld implements PatchBuilder.Chunks {
 
         @Override
         public int colour(int state) {
-            return COLOURS[state];
+            return paint(state) << 24 | COLOURS[state];
         }
 
-        @Override
-        public int paint(int state) {
+        private static int paint(int state) {
             return switch (KINDS.get(state)) {
                 case "minecraft:fern" -> BiomeColours.GRASS;
                 case "minecraft:oak_leaves" -> BiomeColours.LEAVES;

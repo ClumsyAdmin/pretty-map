@@ -38,7 +38,7 @@ public final class BlockShapes implements Looks {
     private final Map<String, Integer> numbers = new ConcurrentHashMap<>();
     private final List<Entry> entries = new ArrayList<>();
     // Read from other threads without a lock, so they are swapped whole when they grow
-    private volatile Facts facts = new Facts(new byte[0], new int[0], new byte[0], new int[0], new float[0], new float[0], new float[0]);
+    private volatile Facts facts = new Facts(new byte[0], new int[0], new int[0], new float[0], new float[0], new float[0]);
 
     private final NumberRows shadeRows = new NumberRows(Tints.SHADES.length);
     private final NumberRows quadRows = new NumberRows(ShapeTable.NUMBERS);
@@ -48,8 +48,7 @@ public final class BlockShapes implements Looks {
     private int lastQuad;
     private int textLength;
 
-    private record Facts(byte @NotNull [] kinds, int @NotNull [] colours, byte @NotNull [] paints, int @NotNull [] painted,
-                         float @NotNull [] fills,
+    private record Facts(byte @NotNull [] kinds, int @NotNull [] colours, int @NotNull [] painted, float @NotNull [] fills,
                          float @NotNull [] covers, float @NotNull [] denses) {
     }
 
@@ -144,13 +143,13 @@ public final class BlockShapes implements Looks {
         if (number >= old.kinds.length) {
             int size = Math.max(1024, number * 2);
             now = new Facts(Arrays.copyOf(old.kinds, size), Arrays.copyOf(old.colours, size),
-                    Arrays.copyOf(old.paints, size), Arrays.copyOf(old.painted, size), Arrays.copyOf(old.fills, size), Arrays.copyOf(old.covers, size), Arrays.copyOf(old.denses, size));
+                    Arrays.copyOf(old.painted, size), Arrays.copyOf(old.fills, size),
+                    Arrays.copyOf(old.covers, size), Arrays.copyOf(old.denses, size));
         }
         boolean lava = name.equals("minecraft:lava");
         now.kinds[number] = (byte) ((entry.solid ? SOLID : 0) | (name.contains("glass") ? GLASS : 0)
                 | (name.startsWith("minecraft:water") ? WATER : 0));
-        now.colours[number] = entry.colour;
-        now.paints[number] = (byte) entry.paint;
+        now.colours[number] = entry.paint << 24 | entry.colour;
         now.painted[number] = entry.fluid && !lava ? DEEP_WATER : entry.painted;
         now.fills[number] = entry.fluid ? 1 : flat || !entry.hasTop ? 0 : entry.solid || entry.merges ? 1
                 : entry.own > 4 && !THIN.matcher(name).find() ? .6f : 0;
@@ -306,11 +305,6 @@ public final class BlockShapes implements Looks {
     }
 
     @Override
-    public int paint(int state) {
-        return this.facts.paints[state];
-    }
-
-    @Override
     public int painted(int state) {
         return this.facts.painted[state];
     }
@@ -341,7 +335,6 @@ public final class BlockShapes implements Looks {
         for (int i = 0; i < count; i++) {
             sum = sum * 31 + this.facts.kinds[i];
             sum = sum * 31 + this.facts.colours[i];
-            sum = sum * 31 + this.facts.paints[i];
             sum = sum * 31 + this.facts.painted[i];
             sum = sum * 31 + Float.floatToIntBits(this.facts.fills[i]);
             sum = sum * 31 + Float.floatToIntBits(this.facts.covers[i]);
