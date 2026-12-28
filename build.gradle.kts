@@ -113,6 +113,23 @@ tasks {
         providers.environmentVariable("PRETTYMAP_PROFILE").orNull?.let { jvmArgs("-XX:StartFlightRecording=filename=$it,settings=profile") }
     }
 
+    /** The scripts of the page that work without a browser. Needs Node 22.18 or newer; without any it is left out, but never on GitHub. */
+    val pageTest = register<Exec>("pageTest") {
+        val hasNode = providers.environmentVariable("PATH").map { path -> path.split(File.pathSeparator).any { File(it, "node").canExecute() || File(it, "node.exe").canExecute() } }
+        val isOnGitHub = providers.environmentVariable("CI").isPresent
+        onlyIf("Node is there") { isOnGitHub || hasNode.get() }
+        val scripts = files("src/main/resources/web", "src/test/page").asFileTree.matching { include("**/*.js") }
+        val done = layout.buildDirectory.file("page-test/done")
+        inputs.files(scripts).withPathSensitivity(PathSensitivity.RELATIVE)
+        outputs.file(done)
+        commandLine("node", "--test", "src/test/page/*.test.js")
+        doLast { done.get().asFile.writeText("") }
+    }
+
+    check {
+        dependsOn(pageTest)
+    }
+
     /** Puts the modules into the test server, and leaves their settings alone. */
     val installModules = register<Sync>("installModules") {
         from(modules)

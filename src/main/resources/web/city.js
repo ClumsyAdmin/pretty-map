@@ -218,6 +218,12 @@ export class City {
 		return known ? json('map.json') : this.about;
 	}
 
+	/** Whether the server draws blocks or props in another way than when this page last heard of it. */
+	async hasOtherLooks() {
+		const { shapes, props } = await json('map.json');
+		return shapes !== this.about.shapes || props !== this.about.props;
+	}
+
 	/** What changed on the server since this page last heard of it. */
 	async missed() {
 		const [about, list] = await Promise.all([json('map.json'), loadList(this.about)]);

@@ -3,6 +3,8 @@
 Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `com.minecraftcitiesnetwork.prettymap`.
 
 - `./gradlew build` builds, tests and checks the style. The jar is `build/libs/prettymap-<version>.jar`.
+- `src/test/page` tests scripts of the page in Node, without a browser: `./gradlew pageTest`, which is part of `build`. Write one there for whatever
+  works things out. What draws needs a real browser.
 - `anvil` reads region files, `city` finds out what can be seen, `shape` reads models and textures, `store` writes the
   files, `build` is the thread that keeps them up to date, `web` serves it all. The
   page is in `src/main/resources/web`.
@@ -40,7 +42,7 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
   change nothing (`docs/api.md`). It must not tell more than pages hear. A module answers there with `LiveFeed.answer`, which any thread may
   call, so it only promises the answer. `VisitorLimit` believes `X-Forwarded-For` only from the same computer or a private network.
 - `GroundMap.heightsAt` is what plugins and websites hear of heights. Close to land that is not drawn it works out the ground itself, as
-  `tops.gz` has 0 there.
+  the files in `tops/` have 0 there.
 - `docs/map-format.md` describes every file of the map. Change it together with `PieceWriter`, `Dense`, `web/piece.js` and
   `web/runs.js`.
 - The page starts in `web/view.js`, which puts the parts together. List every new part in `index.html`, or it loads late.

@@ -1,0 +1,62 @@
+// What the page keeps on the graphics chip, and what it lets go of.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+const FACES = 1_000_000, LEVEL = 1;
+
+const worker = { postMessage() { } };
+Object.assign(globalThis, { workers: [worker], earlyPieces: {}, matchMedia: () => ({ matches: false }), requestAnimationFrame: () => 0,
+	document: { hidden: false, addEventListener() { } } });
+const { Pieces } = await import('../../main/resources/web/pieces.js');
+
+/** A graphics chip that takes everything. */
+const gl = new Proxy({}, { get: (_, name) => name === 'getParameter' ? () => 4096 : () => ({}) });
+const city = { about: {}, heights: { highestIn: () => 0, lowestIn: () => 0 }, has: () => true, hasFile: () => false,
+	address: (level, x, z) => `${level}/${x}_${z}?v=1`, firstAddress: () => undefined };
+
+/** Puts so many pieces on the chip, of 8 MB each, the first of them seen first. */
+function filled(count) {
+	const pieces = new Pieces(gl, city, () => { });
+	for (let i = 0; i < count; i++) {
+		pieces.frame = i;
+		const piece = pieces.get(LEVEL, i, 0, 0, false);
+		worker.onmessage({ data: { id: `0 ${piece.id}`, solid: new Uint32Array(2 * FACES), clear: new Uint32Array(0), lo: 0, h: 1, ms: 1, parts: [] } });
+		while (piece.state !== 'here') pieces.unpack();
+	}
+	return pieces;
+}
+
+/** What is kept after so many more frames in which nothing new was seen. */
+function after(pieces, frames) {
+	for (let i = 0; i < frames; i++) {
+		pieces.frame++;
+		pieces.tidy();
+	}
+	return pieces.measured.onChip;
+}
+
+test('little is kept for good', () => {
+	const pieces = filled(20), before = pieces.measured.onChip;
+	assert.ok(before >= 160e6 && before < 256e6, before);
+	assert.equal(after(pieces, 300), before);
+});
+
+test('after a long way the limit is reached again soon, and what was seen last stays', () => {
+	const pieces = filled(100);
+	assert.ok(pieces.measured.onChip > 700e6);
+	const left = after(pieces, 32);
+	assert.ok(left <= 256e6, `${left / 1e6} MB`);
+	assert.ok(left > 240e6, 'no more than it has to');
+	assert.ok(pieces.find(LEVEL, 99, 0));
+	assert.equal(pieces.find(LEVEL, 0, 0), undefined);
+});
+
+test('what is in the picture stays, however much it is', () => {
+	const pieces = filled(100);
+	for (let i = 0; i < 200; i++) {
+		pieces.frame++;
+		for (let x = 0; x < 100; x++) pieces.get(LEVEL, x, 0, 0, false);
+		pieces.tidy();
+	}
+	assert.equal(pieces.count, 100);
+});

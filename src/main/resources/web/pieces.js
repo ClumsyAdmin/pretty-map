@@ -15,8 +15,8 @@ const BYTES_PER_FACE = 8;
 const BYTES_PER_SKIN = 43_700;
 /** Faces kept on the graphics chip, in bytes. Beyond that, those go that were not in the picture for the longest time. */
 const KEPT = matchMedia('(pointer: coarse)').matches ? 64e6 : 256e6;
-/** But not those that were seen this many frames ago, and only a few at a time. */
-const FORGET_AFTER = 60, FORGET_AT_ONCE = 8;
+/** But not those that were seen this many frames ago. Looked at only once in a few frames. */
+const FORGET_AFTER = 60, FORGET_EVERY = 8;
 /** Things that stand on roofs. */
 const ABOVE_ROOFS = 16;
 /** Dips in the ground. */
@@ -314,9 +314,10 @@ export class Pieces {
 	/** Lets go of what was not seen for a while. */
 	tidy() {
 		this.#pictures.tidy(this.frame, () => [...this.#pieces.values()].filter(({ level }) => level === LAST_CELLS).map(piece => piece.picture));
-		if (this.#bytes <= KEPT || this.frame % FORGET_AT_ONCE) return;
+		if (this.#bytes <= KEPT || this.frame % FORGET_EVERY) return;
 		const old = [...this.#pieces.values()].filter(piece => piece.state === 'here' && piece.used < this.frame - FORGET_AFTER);
-		for (const piece of old.sort((a, b) => a.used - b.used).slice(0, FORGET_AT_ONCE)) {
+		for (const piece of old.sort((a, b) => a.used - b.used)) {
+			if (this.#bytes <= KEPT) break;
 			this.#drop(piece);
 			this.#pieces.delete(piece.id);
 		}
