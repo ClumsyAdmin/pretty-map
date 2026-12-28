@@ -15,7 +15,7 @@ uniform float around;               // so many blocks lead once around a planet,
 uniform float finest;               // the first level there is
 out vec4 result;
 
-const vec3 NIGHT = vec3(.19, .24, .40), SKY = vec3(.12, .15, .25), LAMP = vec3(1.05, .82, .5);
+const vec3 NIGHT = vec3(.27, .33, .50), SKY = vec3(.16, .20, .32), LAMP = vec3(1.1, .88, .55);
 
 /** The light of the land beside a place, less one for each block that is higher or lower, as in the game. */
 float lightAt(ivec2 cell, int level, float height, float slack) {
@@ -55,7 +55,7 @@ void main() {
 	float light = isOpenSea(depth, place) ? 0. : lightOf(level, onMap + world, height);
 	if (fract(rough) > 0. && level < ${LEVELS - 1} && !isOpenSea(depth, place)) light = mix(light, lightOf(level + 1, onMap + world, height), fract(rough));
 	float fog = clamp((length(ray) * far - fogFrom) / fogFrom, 0., 1.);
-	result = vec4(min(vec3(1), mix(NIGHT, SKY, fog) + LAMP * pow(light / 15., 1.5) * (1. - .85 * fog)), 1);
+	result = vec4(min(vec3(1), mix(NIGHT, SKY, fog) + LAMP * pow(light / 15., 1.1) * (1. - .85 * fog)), 1);
 }`,
 };
 
