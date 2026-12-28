@@ -41,18 +41,34 @@ final class PlayerWatch implements Runnable {
         List<Spot> spots = new ArrayList<>();
         for (Player player : this.world.getPlayers()) {
             if (isShown(player)) {
-                Location at = player.getLocation();
-                spots.add(Spot.of(player.getUniqueId(), player.getName(),
-                        this.hasFaces.getAsBoolean() ? this.faces.of(player) : null, at.getX(), at.getY(), at.getZ(), at.getYaw(),
-                        doing(player)));
+                spots.add(spot(player));
             }
         }
         this.news.tell(spots);
     }
 
-    private @NotNull Doing doing(@NotNull Player player) {
-        return this.choices.isPlaceOnly(player) ? Doing.ON_FOOT
-                : Doing.of(player.isInsideVehicle(), player.isGliding(), player.isFlying());
+    private @NotNull Spot spot(@NotNull Player player) {
+        Location at = player.getLocation();
+        String face = this.hasFaces.getAsBoolean() ? this.faces.of(player) : null;
+        if (this.choices.isPinOnly(player)) {
+            return Spot.pin(player.getUniqueId(), player.getName(), face, at.getX(), top(at), at.getZ());
+        }
+        return Spot.of(player.getUniqueId(), player.getName(), face, at.getX(), at.getY(), at.getZ(), at.getYaw(),
+                Doing.of(player.isInsideVehicle(), player.isGliding(), player.isFlying()));
+    }
+
+    /** The height of the ground or roof there, and under a ceiling that of the floor below. */
+    private int top(@NotNull Location at) {
+        int x = at.getBlockX();
+        int z = at.getBlockZ();
+        if (!this.world.hasCeiling()) {
+            return this.world.getHighestBlockYAt(x, z) + 1;
+        }
+        int y = Math.min(at.getBlockY(), this.world.getMaxHeight());
+        while (y > this.world.getMinHeight() && this.world.getBlockAt(x, y - 1, z).isPassable()) {
+            y--;
+        }
+        return y;
     }
 
     private boolean isShown(@NotNull Player player) {

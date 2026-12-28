@@ -1,5 +1,5 @@
 // Shows who is where: little people near the camera, with their names, and faces on pins farther away or where something
-// stands before them. Pins and names move on their own, without the city being drawn anew.
+// stands before them or they want no more. Pins and names move on their own, without the city being drawn anew.
 //
 // No two of them lie on top of each other. A pin goes aside, with a line to where the player is, and a name is left out.
 // Who is followed comes first, then who is nearest. The name of anybody shows under the mouse. Switched off in the list of
@@ -127,7 +127,7 @@ class Sign {
 			taken.push(...this.box);
 		}
 		const foot = isPin ? bottom - PIN_HEIGHT : bottom, name = [middle - this.width / 2, foot - NAME, middle + this.width / 2, foot];
-		const isNamed = isChosen || isFigure && figure.isClose && isFree(taken, ...name);
+		const isNamed = isChosen || (isFigure || figure.isPinOnly) && figure.isClose && isFree(taken, ...name);
 		if (isNamed) taken.push(...name);
 		this.#show(isNamed, isPin, step);
 	}

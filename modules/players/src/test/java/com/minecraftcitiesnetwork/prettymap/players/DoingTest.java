@@ -27,6 +27,7 @@ class DoingTest {
     @Test
     void theNumbersAreThoseThatThePageKnows() {
         // poses.js has them in this order
-        Assertions.assertEquals(List.of(Doing.ON_FOOT, Doing.FLYING, Doing.GLIDING, Doing.RIDING), List.of(Doing.values()));
+        Assertions.assertEquals(List.of(Doing.ON_FOOT, Doing.FLYING, Doing.GLIDING, Doing.RIDING, Doing.UNTOLD),
+                List.of(Doing.values()));
     }
 }

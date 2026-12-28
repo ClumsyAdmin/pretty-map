@@ -4,7 +4,7 @@ Players on the map and everything about other plugins are modules: small jars th
 
 | Jar | Needs | What it adds |
 | --- | --- | --- |
-| `prettymap-players` | | Players as little people with their own skins, or as faces on pins from afar, the list of players, and `/prettymap show`, `show place` and `hide`, with which players choose how much the map shows of them |
+| `prettymap-players` | | Players as little people with their own skins, or as faces on pins from afar, the list of players, and `/prettymap show`, `show pin` and `hide`, with which players choose how much the map shows of them |
 | `prettymap-realty` | Realty, WorldGuard | Plots for sale and plots for rent, both off at first. They say the price, never whose the plot is. With `other-plots: true` in its `config.yml` all other plots are there as well, also off at first, so that the search finds every plot. With `listing` in its `config.yml` each links to its page on your website |
 | `prettymap-directions` | Directions, WorldGuard | Stations and bus stops, with the lines that stop there. Draw the lines themselves in `markers.yml` |
 | `prettymap-chunkyborder` | Chunky, ChunkyBorder | The border of each world. Its name, colour, width and whether it is shown at first come from `map-options` in ChunkyBorder's `config.yml`. The map ends at the border, unless `show-beyond` in the module's `config.yml` is `true`. Give each world in `settings.yml` the middle and radius of its border, or there is empty sky around the land |

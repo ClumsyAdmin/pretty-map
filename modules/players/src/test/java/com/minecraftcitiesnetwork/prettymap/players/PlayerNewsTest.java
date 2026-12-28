@@ -92,4 +92,10 @@ class PlayerNewsTest {
         this.news.tell(List.of(Spot.of(A, "Ann", "", 1, 64, -3.25, -90, Doing.GLIDING)));
         Assertions.assertEquals(List.of("part [\"players\",{\"moved\":[0,10,640,-32,270,2]}]"), this.page.heard());
     }
+
+    @Test
+    void ofWhoWantsOnlyAPinNothingElseIsTold() {
+        this.news.tell(List.of(Spot.pin(A, "Ann", "", 1, 71, -3.25)));
+        Assertions.assertEquals(List.of(ALL + "[\"" + A + "\",\"Ann\",10,710,-32,0,4,\"\"]]}]"), this.page.heard());
+    }
 }

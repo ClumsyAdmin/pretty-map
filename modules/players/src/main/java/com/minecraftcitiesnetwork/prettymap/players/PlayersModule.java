@@ -66,12 +66,12 @@ public final class PlayersModule extends SimplePluginModule<PrettyMapPlugin> {
         }));
         root.then(command("show", player -> {
             new MapChoices(plugin()).showAll(player);
-            player.sendMessage(Component.text("You are on the web map, also when you fly, glide or ride. To show only where"
-                    + " you are, use /prettymap show place."));
-        }).then(command("place", player -> {
-            new MapChoices(plugin()).showPlace(player);
-            player.sendMessage(Component.text("You are on the web map. It shows where you are, but not whether you fly, glide"
-                    + " or ride."));
+            player.sendMessage(Component.text("You are on the web map, also when you fly, glide or ride. To be only a pin,"
+                    + " use /prettymap show pin."));
+        }).then(command("pin", player -> {
+            new MapChoices(plugin()).showPin(player);
+            player.sendMessage(Component.text("You are only a pin on the web map. It does not show your height, which way you"
+                    + " look or what you do."));
         })));
     }
 

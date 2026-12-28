@@ -95,6 +95,11 @@ export class Figure {
 		return poseOf(doing, speed, to.map((value, i) => value - from[i]));
 	}
 
+	/** Whether they want to be no more than a pin, however near the camera is. */
+	get isPinOnly() {
+		return this.player.doing === DOING.UNTOLD;
+	}
+
 	/** Where the middle of the head is, from the feet, in dots of the skin. */
 	get head() {
 		return headOf(this.pose, this.turn);
@@ -109,7 +114,7 @@ export class Figure {
 	see(high, lean) {
 		const natural = high * HEIGHT, larger = Math.max(1, LEAST / natural);
 		const most = lean < FROM_ABOVE ? 1 : TOO_LARGE;
-		this.isNear = high > 0 && larger <= most * (this.isNear ? STAY : 1);
+		this.isNear = high > 0 && !this.isPinOnly && larger <= most * (this.isNear ? STAY : 1);
 		this.height = HEIGHT * larger;
 		this.tall = natural * larger;
 		this.edge = EDGE * (this.isFollowed ? 1 : Math.min(1, (larger - 1) / (WHOLE_EDGE - 1)));

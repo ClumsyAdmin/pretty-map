@@ -40,7 +40,7 @@ For this your server gets the skins of players on the map from `textures.minecra
 | `/prettymap reload` | Reads the title, the link, the drawing speed, the address, port and certificate, `markers.yml`, the icons, also that of the app, and the settings of modules again; worlds, packs and aliases need a restart | `prettymap.admin` |
 | `/prettymap hide` | Takes you off the map, also after a restart. Needs the module players | `prettymap.hide` |
 | `/prettymap show` | Shows you on the map, also when you fly, glide or ride. This is how everybody begins. Needs the module players | `prettymap.hide` |
-| `/prettymap show place` | Shows only where you are and which way you look, not whether you fly, glide or ride. Needs the module players | `prettymap.hide` |
+| `/prettymap show pin` | Shows you only as a pin with your face and name, not your height, which way you look or whether you fly, glide or ride. Needs the module players | `prettymap.hide` |
 
 `/map` does the same as `/prettymap`. `aliases` in `settings.yml` changes that name or adds more.
 

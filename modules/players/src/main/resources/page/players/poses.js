@@ -6,8 +6,8 @@ export const MIDDLE = 14;
 const HEAD = 28, TOP = 32;
 /** Somebody who lies in the air has this much above their middle, wings and all. */
 const LYING = 12;
-/** What players do, by the numbers of `Doing` on the server. */
-export const DOING = { FOOT: 0, FLYING: 1, GLIDING: 2, RIDING: 3 };
+/** What players do, by the numbers of `Doing` on the server. Who is UNTOLD wants to be only a pin. */
+export const DOING = { FOOT: 0, FLYING: 1, GLIDING: 2, RIDING: 3, UNTOLD: 4 };
 /** One pose turns into another within about this long, in milliseconds. */
 const SOFT = 160;
 /** Less than this nobody sees. */

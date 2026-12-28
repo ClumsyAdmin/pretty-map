@@ -10,33 +10,33 @@ import org.jetbrains.annotations.NotNull;
 final class MapChoices {
 
     private final NamespacedKey hidden;
-    private final NamespacedKey placeOnly;
+    private final NamespacedKey pinOnly;
 
     MapChoices(@NotNull Plugin plugin) {
         this.hidden = new NamespacedKey(plugin, "hidden");
-        this.placeOnly = new NamespacedKey(plugin, "place-only");
+        this.pinOnly = new NamespacedKey(plugin, "pin-only");
     }
 
     public boolean isHidden(@NotNull Player player) {
         return player.getPersistentDataContainer().has(this.hidden);
     }
 
-    /** Whether the map must not tell that they fly, glide or ride. */
-    public boolean isPlaceOnly(@NotNull Player player) {
-        return player.getPersistentDataContainer().has(this.placeOnly);
+    /** Whether the map may show no more of them than a pin. */
+    public boolean isPinOnly(@NotNull Player player) {
+        return player.getPersistentDataContainer().has(this.pinOnly);
     }
 
     public void hide(@NotNull Player player) {
         player.getPersistentDataContainer().set(this.hidden, PersistentDataType.BOOLEAN, true);
     }
 
-    public void showPlace(@NotNull Player player) {
+    public void showPin(@NotNull Player player) {
         player.getPersistentDataContainer().remove(this.hidden);
-        player.getPersistentDataContainer().set(this.placeOnly, PersistentDataType.BOOLEAN, true);
+        player.getPersistentDataContainer().set(this.pinOnly, PersistentDataType.BOOLEAN, true);
     }
 
     public void showAll(@NotNull Player player) {
         player.getPersistentDataContainer().remove(this.hidden);
-        player.getPersistentDataContainer().remove(this.placeOnly);
+        player.getPersistentDataContainer().remove(this.pinOnly);
     }
 }

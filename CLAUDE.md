@@ -85,7 +85,7 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - PrettyMap itself knows nothing of players: all of that is in the module `players`, also its part of the page
   (`modules/players/src/main/resources/page/players`). There `roster.js` holds who is on the map, `names.js` decides who is a little person and who a pin, and draws pins and names,
   `list.js` the list, and `follow.js` moves the camera with a player, and `player-card.js` shows who it is and where. Changes that need no new picture must not call `touch()`.
-- `Doing` is what the server tells of how a player gets about, as one number; `poses.js` has the same numbers and how each looks.
+- `Doing` is what the server tells of how a player gets about, as one number; `poses.js` has the same numbers and how each looks. Of who chose `show pin` pages get `UNTOLD`, no direction, and the height of the ground: what a page hears, anybody can read.
   `MapChoices` keeps how much a player lets the map show. Whatever else is told of players has to respect `isPlaceOnly`.
 - `figures.js` is how each little person stands and walks, and `figure-painter.js`, which loads once somebody is near, draws them. It
   also asks the graphics chip who is hidden; the answer comes with a later picture. `Skin` turns every skin into one kind.
