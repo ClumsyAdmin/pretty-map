@@ -218,7 +218,7 @@ void main() {
 	open = float(face.x >> uint(24 + 2 * (gl_VertexID & 3)) & 3u) / 3.;
 	kind = face.y & 32767u | uint(side) << 15 | (face.y >> 26 & 7u) << 18 | (face.y >> 15 & 1u) << 21;
 }`,
-	fragment: FRAGMENT_START + FADE + GONE + LIGHT + WATERY + `
+	fragment: FRAGMENT_START + FADE + GONE + LIGHT + `
 uniform sampler2D skin;
 uniform vec3 part;   // which part of the picture belongs to the piece: its size per cell, and where it begins
 in vec2 inPiece;
@@ -237,9 +237,8 @@ void main() {
 	}
 	int side = int(kind >> 15 & 7u);
 	float sky = float(kind >> 18 & 7u) / 6.;
-	vec3 light = lightOf(side, open, sky);
 	bool isLikeTop = (kind >> 18 & 7u) == 7u;
-	light = mix(light, lightOf(3, 1., 1.), isLikeTop ? 1. : watery(own));
+	vec3 light = isLikeTop ? lightOf(3, 1., 1.) : lightOf(side, open, sky);
 	result = vec4(fog(own * light), 1);
 }`,
 };

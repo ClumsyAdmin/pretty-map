@@ -70,8 +70,10 @@ function findFaces(side, { height }, visible, skyline, shade, hasSkin) {
 				// Rough water stands a little higher than fine water, and the side of that step would be a dark line
 				look = (colour | OPEN_CORNERS << 16 | (isWater ? LIKE_TOP : FULL_LIGHT) << 24) >>> 0;
 			} else {
-				const light = skyline.light(x + SIDE_X[side], y + SIDE_Y[side], z + SIDE_Z[side], 1);
-				look = ((y === worn ? WEARS_SKIN + 1 : colour) | shade.corners(before, along, up) << 16 | light << 24) >>> 0;
+				const light = isWater ? LIKE_TOP : skyline.light(x + SIDE_X[side], y + SIDE_Y[side], z + SIDE_Z[side], 1);
+				// From near by deep water shows no shade of what floats above it, so from afar it has none either
+				const shown = isWater ? OPEN_CORNERS << 16 | LIKE_TOP << 24 : shade.corners(before, along, up) << 16 | light << 24;
+				look = ((y === worn ? WEARS_SKIN + 1 : colour) | shown) >>> 0;
 			}
 			at[Y] = y;
 			(slices[at[across]] ??= new FaceList(64)).add(at[v] * wide + at[u], look);
