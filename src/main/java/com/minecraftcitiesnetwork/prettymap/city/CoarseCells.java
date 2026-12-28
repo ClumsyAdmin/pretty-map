@@ -6,8 +6,11 @@ import org.jetbrains.annotations.NotNull;
 /** The same place as seen from afar: in cells of 2 and of 4 blocks, each in its mean colour, and in ground of 8. */
 final class CoarseCells {
 
-    private static final float[] SHALLOW = {70, 140, 165};
+    // Water as shaders.js draws it: its own colour with nothing below it, and that of the deep
+    private static final float[] SHALLOW = {39, 110, 127};
     private static final float[] DEEP = {37, 104, 114};
+    /** What water and ice show of the sky, as the page draws them from near by. */
+    private static final float[] SKY = {169, 205, 234};
     /** Beyond this many cells from open air, rooms cannot be seen from afar. */
     private static final int INTO_ROOMS = 10;
     /** How many blocks away a block can make a difference here: into rooms, one cell more, and up to a multiple of 8. */
@@ -30,6 +33,8 @@ final class CoarseCells {
 
     /** What has nothing above it is seen most, and counts so many times in the colour of its cell. */
     private static final float ON_TOP = 10;
+    /** What lies below the top of water hardly counts, so that it does not change the colour of the top. */
+    private static final float UNDER_WATER = .01f;
 
     /** Only these tiles are ever written down, with one cell around the patch. The others only say where something stands. */
     private static final int FIRST_SEEN = PatchBuilder.MARGIN / 4 - 1;
@@ -180,9 +185,10 @@ final class CoarseCells {
         float r = this.red[top];
         float g = this.green[top];
         float b = this.blue[top];
-        // Water has the colour of its depth already
-        int end = this.looks.isWater(visible(blocks[from + top])) ? top : Math.max(low, top - SIDES);
-        for (int y = top - 1; y >= end && this.fill[y] > 0; y--) {
+        // Water and ice have the colour of what lies below them already
+        int highest = visible(blocks[from + top]);
+        int end = this.looks.isWater(highest) || this.looks.dense(highest) < 1 ? top : Math.max(low, top - SIDES);
+        for (int y = top - 1; y >= end && this.fill[y] > 0 && !this.looks.isWater(visible(blocks[from + y])); y--) {
             weight += SIDE;
             r += SIDE * SHADE * this.red[y];
             g += SIDE * SHADE * this.green[y];
@@ -344,56 +350,70 @@ final class CoarseCells {
         float share = state == 0 ? 0 : this.looks.fill(state);
         boolean wet = state != 0 && this.looks.isWater(state);
         int colour = state == 0 ? 0 : this.looks.colour(state);
+        float dense = this.looks.dense(state);
         for (int y = start; y < end; y++) {
             int above = y + 1 < end ? visible(blocks[from + y + 1]) : 0;
             boolean isSame = above == state;
             float shareAbove = isSame ? share : above == 0 ? 0 : this.looks.fill(above);
             boolean wetAbove = isSame ? wet : above != 0 && this.looks.isWater(above);
             int colourAbove = isSame ? colour : above == 0 ? 0 : this.looks.colour(above);
+            float denseAbove = isSame ? dense : this.looks.dense(above);
             if (state == 0) {
                 this.fill[y] = 0;
                 state = above;
                 share = shareAbove;
                 wet = wetAbove;
                 colour = colourAbove;
+                dense = denseAbove;
                 continue;
             }
             float r = colour >> 16 & 255;
             float g = colour >> 8 & 255;
             float b = colour & 255;
+            if (dense < 1 && y > start && this.fill[y - 1] > 0) {
+                if (visible(blocks[from + y - 1]) == state) {
+                    // The page draws no faces between two of them
+                    r = this.red[y - 1];
+                    g = this.green[y - 1];
+                    b = this.blue[y - 1];
+                } else {
+                    r = Math.min(255, dense * (r + (1 - dense) * SKY[0]) + (1 - dense) * this.red[y - 1]);
+                    g = Math.min(255, dense * (g + (1 - dense) * SKY[1]) + (1 - dense) * this.green[y - 1]);
+                    b = Math.min(255, dense * (b + (1 - dense) * SKY[2]) + (1 - dense) * this.blue[y - 1]);
+                }
+            }
+            if (!wet && share > 0) {
+                floor = y;
+                ground = state;
+            } else if (wet && wetAbove) {
+                // Seen only through the clear water of finer pieces beside it, where the ground would be
+                int under = this.looks.colour(floor < 0 ? lowest : ground);
+                r = under >> 16 & 255;
+                g = under >> 8 & 255;
+                b = under & 255;
+            } else if (wet && y + 1 < layers) {
+                // Water takes the colour of its depth, as the page draws it from near by
+                float depth = Math.min(7, (y - floor) / 3) / 7f;
+                float cover = .706f + .264f * (float) Math.sqrt(depth);
+                float clear = 1 - cover;
+                float dark = Math.min(1, depth * 1.15f);
+                int under = this.looks.colour(floor < 0 ? lowest : ground);
+                r = cover * ((1 - dark) * SHALLOW[0] + dark * DEEP[0] + clear * SKY[0]) + clear * (under >> 16 & 255);
+                g = cover * ((1 - dark) * SHALLOW[1] + dark * DEEP[1] + clear * SKY[1]) + clear * (under >> 8 & 255);
+                b = cover * ((1 - dark) * SHALLOW[2] + dark * DEEP[2] + clear * SKY[2]) + clear * (under & 255);
+            }
             if (share > 0 && above != 0 && shareAbove == 0 && colourAbove != 0) {
-                // A plant colours the ground it stands on
+                // A plant colours what it stands on, and a lily the water
                 float cover = this.looks.cover(above);
                 r = (1 - cover) * r + cover * (colourAbove >> 16 & 255);
                 g = (1 - cover) * g + cover * (colourAbove >> 8 & 255);
                 b = (1 - cover) * b + cover * (colourAbove & 255);
             }
-            if (!wet && share > 0) {
-                floor = y;
-                ground = state;
-            } else if (wet && !wetAbove && y + 1 < layers) {
-                // Water takes the colour of its depth, as the page draws it from near by
-                float depth = Math.min(7, (y - floor) / 3) / 7f;
-                float cover = .7f + .27f * (float) Math.sqrt(depth);
-                float dark = Math.min(1, depth * 1.15f);
-                int under = this.looks.colour(floor < 0 ? lowest : ground);
-                r = cover * ((1 - dark) * SHALLOW[0] + dark * DEEP[0]) + (1 - cover) * (under >> 16 & 255);
-                g = cover * ((1 - dark) * SHALLOW[1] + dark * DEEP[1]) + (1 - cover) * (under >> 8 & 255);
-                b = cover * ((1 - dark) * SHALLOW[2] + dark * DEEP[2]) + (1 - cover) * (under & 255);
-            }
             this.red[y] = r;
             this.green[y] = g;
             this.blue[y] = b;
-            if (wet && !wetAbove) {
-                // The water below it in the same cell would make it darker
-                for (int under = y - 1; under > floor && under >= Math.max(start, y / 4 * 4); under--) {
-                    this.red[under] = r;
-                    this.green[under] = g;
-                    this.blue[under] = b;
-                }
-            }
             this.fill[y] = share;
-            this.weight[y] = shareAbove == 0 ? ON_TOP * share : share;
+            this.weight[y] = shareAbove == 0 ? ON_TOP * share : wet && wetAbove ? UNDER_WATER : share;
             if (share > 0) {
                 top = y;
             }
@@ -401,6 +421,7 @@ final class CoarseCells {
             share = shareAbove;
             wet = wetAbove;
             colour = colourAbove;
+            dense = denseAbove;
         }
         return top;
     }

@@ -128,6 +128,43 @@ class PatchBuilderTest {
     }
 
     @Test
+    void iceShowsFromAfarWhatLiesBelowIt() {
+        checkIce(1);
+    }
+
+    @Test
+    void thickIceIsNotBrighter() {
+        checkIce(5);
+    }
+
+    private static void checkIce(int layers) {
+        long[] data = new long[256];
+        Arrays.fill(data, 0, 16 * layers, 0x1111111111111111L);
+        List<ChunkSection> ground = List.of(new ChunkSection(-4, new String[] {"red"}, null),
+                new ChunkSection(-3, new String[] {"air", "ice"}, data));
+        Patch patch = new PatchBuilder(new TwoKinds()).build(new PatchView(0, 0, WorldKind.LAND), (x, z) -> ground);
+        // Half of it is the ice with a quarter of the sky, and the other half the red below
+        int colour = patch.ground().getFirst().colours()[5];
+        Assertions.assertEquals(220, colour >> 16, 2);
+        Assertions.assertEquals(101, colour >> 8 & 255, 2);
+        Assertions.assertEquals(109, colour & 255, 2);
+    }
+
+    @Test
+    void aLilyColoursTheWaterItLiesOn() {
+        long[] data = new long[256];
+        Arrays.fill(data, 0, 16, 0x1111111111111111L);
+        int[] colours = new int[2];
+        for (int i = 0; i < 2; i++) {
+            List<ChunkSection> pond = List.of(new ChunkSection(-4, new String[] {"water"}, null),
+                    new ChunkSection(-3, new String[] {"air", i == 0 ? "air" : "lily"}, data));
+            colours[i] = new PatchBuilder(new TwoKinds()).build(new PatchView(0, 0, WorldKind.LAND), (x, z) -> pond)
+                    .ground().getFirst().colours()[5];
+        }
+        Assertions.assertTrue((colours[1] >> 16) > (colours[0] >> 16) + 40, "the lily is red");
+    }
+
+    @Test
     void aRopeIsNotTheBottomOfABalloon() {
         long balloon = Floating.of(120, 100, 0xff0000);
         long rope = Floating.of(120, 40, 0xff0000);
@@ -193,17 +230,22 @@ class PatchBuilderTest {
 
         @Override
         public boolean isWater(int state) {
-            return false;
+            return this.names.get(state).equals("water");
+        }
+
+        @Override
+        public float dense(int state) {
+            return this.names.get(state).equals("ice") ? .5f : 1;
         }
 
         @Override
         public int colour(int state) {
-            return state == 0 ? 0 : this.names.get(state).equals("red") ? 0xff0000 : 0x646464;
+            return state == 0 ? 0 : List.of("red", "lily").contains(this.names.get(state)) ? 0xff0000 : 0x646464;
         }
 
         @Override
         public float fill(int state) {
-            return state == 1 ? 1 : state > 1 ? .6f : 0;
+            return state == 1 ? 1 : state > 1 && !this.names.get(state).equals("lily") ? .6f : 0;
         }
     }
 }

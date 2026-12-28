@@ -162,9 +162,11 @@ JSON. Everything is written in columns, which packs to less than half: `solid[7]
   against the next block, 16 when it covers that whole side, 32 when it is clear, 64 when it is
   one of water or lava, and 128 when it is the side of those for where there is more of the same above. The other sides
   are for where there is not.
-- `tints`: the colours of leaves, grass and water. `water`: the number of plain water.
+- `tints`: the colours of leaves, grass and water, at most 8. Colours that few blocks have are in
+  their pictures. `water`: the number of plain water.
 
 `textures.gz` holds the pictures, 16 x 16 with four bytes per pixel, one after the other.
+Parts of larger pictures, such as the sides of signs and chests, share a layer when they are small.
 
 ## list.gz
 

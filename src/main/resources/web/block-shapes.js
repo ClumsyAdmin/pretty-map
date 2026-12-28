@@ -117,7 +117,9 @@ export class ShapeTables {
 		this.upAxis[i] = up.axis;
 		this.upWay[i] = up.way;
 		this.joins[i] = (along.isWhole ? 1 : 0) | (up.isWhole ? 2 : 0);
-		this.isSmall[i] = Math.min(along.length, up.length) <= .19 || along.length * up.length < .06 ? 1 : 0;
+		// Stalks of bamboo are thin too, but they stand on top of each other, and their leaves would float without them
+		const isStalk = [along, up].some(edge => edge.axis === 1 && edge.isWhole) && Math.min(along.length, up.length) > .1;
+		this.isSmall[i] = !isStalk && (Math.min(along.length, up.length) <= .19 || along.length * up.length < .06) ? 1 : 0;
 		this.facing[i] = facing(quad);
 		if (this.facing[i] !== SLANTED && along.way && up.way) {
 			let to = i * 4;

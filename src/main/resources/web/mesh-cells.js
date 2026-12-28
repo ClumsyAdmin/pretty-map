@@ -9,8 +9,15 @@ const X = 0, Y = 1, Z = 2;
 const LIES = [[Z, Y, 1], [Z, Y, -1], [X, Z, 1], [X, Z, 1], [X, Y, -1], [X, Y, 1]];
 const IS_CELL = new Uint8Array(65536).fill(1, 1);
 const OPEN_CORNERS = 255, FULL_LIGHT = 6;
+/** Instead of the light of the sky: the face is lit like a top. shaders.js knows this number too. */
+const LIKE_TOP = 7;
 /** Instead of a colour: the face wears the picture. Colours have 15 bits. */
 const WEARS_SKIN = 1 << 15;
+
+/** The colours of deep and of shallow water as CoarseCells makes them, and how far others may be from those between them. */
+const DEEP = [5.5, 13.7, 14.8], SHALLOW = [15.5, 22.4, 22.9], NEARLY = 2.5;
+/** How many cells a wall below water goes down, and its colours from deep to shallow water: about those of the ground. */
+const BANK = 10, BANK_COLOURS = [[13, 13, 12], [15, 15, 13], [19, 18, 15], [23, 21, 17], [26, 24, 19]].map(([r, g, b]) => r << 10 | g << 5 | b);
 
 export function meshCells(bytes) {
 	const piece = readCells(bytes), { lowest, height } = piece;
@@ -18,6 +25,7 @@ export function meshCells(bytes) {
 	const visible = findVisible(piece), skin = readSkin(bytes, piece.end);
 	const lists = [];
 	for (let side = 0; side < 6; side++) lists.push(joinFaces(side, findFaces(side, piece, visible, skyline, shade, !!skin), piece));
+	addBanks(lists, visible, lowest);
 	free(piece.cells, piece.filled, shade.full);
 	const { faces, parts } = join(lists);
 	return { solid: faces, clear: new Uint32Array(0), parts, lo: lowest, h: height, skin };
@@ -55,7 +63,8 @@ function findFaces(side, { height }, visible, skyline, shade, hasSkin) {
 				// Where two versions meet, the edge goes down a little, so that no gap shows, also below bridges
 				const above = before - front + 1;
 				if (!onEdge || shade.full[above] && shade.full[above + 1]) continue;
-				look = (colour | OPEN_CORNERS << 16 | FULL_LIGHT << 24) >>> 0;
+				// Rough water stands a little higher than fine water, and the side of that step would be a dark line
+				look = (colour | OPEN_CORNERS << 16 | (shallowness(colour - 1) < 0 ? FULL_LIGHT : LIKE_TOP) << 24) >>> 0;
 			} else {
 				const light = skyline.light(x + SIDE_X[side], y + SIDE_Y[side], z + SIDE_Z[side], 1);
 				look = ((y === worn ? WEARS_SKIN + 1 : colour) | shade.corners(before, along, up) << 16 | light << 24) >>> 0;
@@ -65,6 +74,39 @@ function findFaces(side, { height }, visible, skyline, shade, hasSkin) {
 		}
 	}
 	return slices;
+}
+
+/**
+ * Below the top of water everything is hidden. Finer pieces have clear water, and through that the sky would show at the
+ * edge of this one. So a plain wall closes it there.
+ */
+function addBanks(lists, visible, lowest) {
+	/** For each column of water its lowest cell with something to see, and which colour goes below that. Otherwise -1. */
+	const bottoms = new Int16Array(WIDE * WIDE).fill(-1), kinds = BANK_COLOURS.length;
+	for (let i = visible.length - 1; i >= 0; i--) {
+		const { x, z, colour, from } = visible[i], shallow = shallowness(colour - 1);
+		bottoms[z * WIDE + x] = shallow < 0 ? -1 : from * kinds + Math.round(shallow * (kinds - 1));
+	}
+	for (const [side, edge] of [[0, 1], [1, SIZE], [4, 1], [5, SIZE]]) {
+		const bottomAt = i => side < 2 ? bottoms[i * WIDE + edge] : bottoms[edge * WIDE + i];
+		for (let i = 1; i <= SIZE;) {
+			const bottom = bottomAt(i), start = i;
+			while (++i <= SIZE && i - start < LONGEST && bottomAt(i) === bottom);
+			const y = lowest + (bottom / kinds | 0), high = Math.min(BANK, y);
+			if (bottom < 0 || high < 1) continue;
+			const x = side < 2 ? edge - 1 : start - 1, z = side < 2 ? start - 1 : edge - 1;
+			lists[side].add((x | z << 6 | y - high << 12 | side << 21 | OPEN_CORNERS << 24) >>> 0,
+				(BANK_COLOURS[bottom % kinds] | i - start - 1 << 16 | high - 1 << 21 | LIKE_TOP << 26) >>> 0);
+		}
+	}
+}
+
+/** Tells deep water (0) from shallow water (1) by its colour of 15 bits. Below 0 it is no water. */
+function shallowness(colour) {
+	const own = [(colour >> 10) - DEEP[0], (colour >> 5 & 31) - DEEP[1], (colour & 31) - DEEP[2]];
+	const way = SHALLOW.map((to, i) => to - DEEP[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+	const share = Math.min(1, Math.max(0, dot(own, way) / dot(way, way)));
+	return Math.hypot(...own.map((c, i) => c - way[i] * share)) < NEARLY ? share : -1;
 }
 
 /** Covers each slice with as few rectangles as a simple search finds: first as wide as possible, then as high. */

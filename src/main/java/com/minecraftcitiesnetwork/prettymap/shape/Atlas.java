@@ -91,7 +91,7 @@ final class Atlas {
         }
         // Tiny ones are made larger dot by dot. Whatever is no square becomes one, as its places are shares of it anyway
         int size = size(picture, most);
-        return new Picture(size, size, Shrink.to(picture.dots(), picture.wide(), picture.high(), size));
+        return new Picture(size, size, Shrink.to(picture.dots(), picture.wide(), picture.high(), size, size));
     }
 
     int wide() {

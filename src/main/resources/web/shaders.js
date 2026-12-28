@@ -117,7 +117,7 @@ float watery(vec3 own) {
 export const BLOCKS = {
 	vertex: START + FACE + `
 uniform sampler2D quads;
-out vec2 uv;
+centroid out vec2 uv;   // never past the end of its part of a picture
 out float open;
 flat out uint kind;   // from the lowest bit: picture 16, tint 3, side 3, light of the sky 3, depth of water 3, glass 1
 
@@ -148,7 +148,7 @@ uniform sampler2DArray pictures;
 uniform float clear;   // 1 while glass and water are drawn
 uniform float lens;
 uniform vec3 tints[8];
-in vec2 uv;
+centroid in vec2 uv;
 in float open;
 flat in uint kind;
 
@@ -180,8 +180,9 @@ void main() {
 		colour.a = mix(colour.a, .97, sqrt(depth));
 	}
 	if (clear == 1.) {
-		// The clearer glass and water are, the more of the sky they reflect. CoarseCells has the same colours for afar
-		shown += SKY * (1. - colour.a);
+		// The clearer water and ice are, the more of the sky they reflect. CoarseCells has the same colours for afar.
+		// Coloured glass does so less, or it would look faded
+		shown += SKY * (1. - colour.a) * (1. - .75 * glass);
 	}
 	result = vec4(fog(shown), colour.a);
 }`,
@@ -234,7 +235,8 @@ void main() {
 	int side = int(kind >> 15 & 7u);
 	float sky = float(kind >> 18 & 7u) / 6.;
 	vec3 light = lightOf(side, open, sky);
-	light = mix(light, lightOf(3, 1., 1.), watery(own));
+	bool isLikeTop = (kind >> 18 & 7u) == 7u;
+	light = mix(light, lightOf(3, 1., 1.), isLikeTop ? 1. : watery(own));
 	result = vec4(fog(own * light), 1);
 }`,
 };
@@ -304,7 +306,7 @@ void main() {
 	bool isInside = half_.x > 0. ? all(lessThan(away, half_ - 20.)) : length(away) < land;
 	if (isInside != isBehind) discard;
 	// All the way, or its far end would be a line across the sky
-	result = vec4(fog(vec3(.145, .396, .439), 1.), 1);
+	result = vec4(fog(vec3(.172, .441, .475), 1.), 1);
 }`,
 };
 

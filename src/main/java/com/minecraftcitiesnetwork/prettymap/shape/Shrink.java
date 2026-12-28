@@ -10,19 +10,19 @@ final class Shrink {
     private Shrink() {
     }
 
-    static float @NotNull [][] to(float @NotNull [][] rgba, int width, int height, int size) {
-        if (width <= size) {
-            float[][] out = new float[4][size * size];
+    static float @NotNull [][] to(float @NotNull [][] rgba, int width, int height, int toWidth, int toHeight) {
+        if (width <= toWidth) {
+            float[][] out = new float[4][toWidth * toHeight];
             for (int c = 0; c < 4; c++) {
-                for (int i = 0; i < size * size; i++) {
-                    out[c][i] = rgba[c][i / size * height / size * width + i % size * width / size];
+                for (int i = 0; i < toWidth * toHeight; i++) {
+                    out[c][i] = rgba[c][i / toWidth * height / toHeight * width + i % toWidth * width / toWidth];
                 }
             }
             return out;
         }
-        float[][] weights = weights(width, size);
-        float[][] weightsDown = weights(height, size);
-        float[] alpha = across(rgba[3], width, height, weights, weightsDown, size);
+        float[][] weights = weights(width, toWidth);
+        float[][] weightsDown = weights(height, toHeight);
+        float[] alpha = across(rgba[3], width, height, weights, weightsDown);
         float[][] out = new float[4][];
         out[3] = alpha;
         for (int c = 0; c < 3; c++) {
@@ -31,7 +31,7 @@ final class Shrink {
             for (int i = 0; i < seen.length; i++) {
                 seen[i] = rgba[c][i] * rgba[3][i] / 255;
             }
-            out[c] = across(seen, width, height, weights, weightsDown, size);
+            out[c] = across(seen, width, height, weights, weightsDown);
             for (int i = 0; i < alpha.length; i++) {
                 out[c][i] = alpha[i] <= 0 ? 0 : out[c][i] * 255 / alpha[i];
             }
@@ -40,22 +40,23 @@ final class Shrink {
     }
 
     private static float @NotNull [] across(float @NotNull [] dots, int width, int height,
-                                            float @NotNull [][] weights, float @NotNull [][] weightsDown, int size) {
-        float[] rows = new float[size * height];
+                                            float @NotNull [][] weights, float @NotNull [][] weightsDown) {
+        int toWidth = weights.length;
+        float[] rows = new float[toWidth * height];
         for (int y = 0; y < height; y++) {
-            for (int x = 0; x < size; x++) {
+            for (int x = 0; x < toWidth; x++) {
                 float sum = 0;
                 for (int i = 0; i < width; i++) {
                     sum += dots[y * width + i] * weights[x][i];
                 }
-                rows[y * size + x] = sum;
+                rows[y * toWidth + x] = sum;
             }
         }
-        float[] out = new float[size * size];
-        for (int y = 0; y < size; y++) {
-            for (int x = 0; x < size; x++) {
+        float[] out = new float[toWidth * weightsDown.length];
+        for (int y = 0; y < weightsDown.length; y++) {
+            for (int x = 0; x < toWidth; x++) {
                 for (int i = 0; i < height; i++) {
-                    out[y * size + x] += rows[i * size + x] * weightsDown[y][i];
+                    out[y * toWidth + x] += rows[i * toWidth + x] * weightsDown[y][i];
                 }
             }
         }
