@@ -98,6 +98,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - `Props` is what stands in a world without being a block; the module `nexo` gives its furniture to `PrettyMapPlugin.showProps`.
   The files of level 7 say where they stand, `PropShapes` makes the models for `props.gz`, and `web/props.js`, which loads
   only once it is needed, draws all of one kind in one go. `ItemLook` is a line of `props.txt`, so its text must not change.
+- The game draws chests, heads, banners and the like by code, so no file says how they look. `DrawnModels` holds their boxes,
+  and `DrawnBlocks` says which block gets which. `Pictures` packs small parts of large pictures into shared layers.
 - `Packs` can change while the map runs (`PrettyMapPlugin.usePack`). `MapWorker` then reads all shapes again, and draws anew
   only when blocks look different. `PackLayers` picks the files for this version of the game, `Sprites` makes the pictures
   that have no file of their own.

@@ -160,9 +160,10 @@ JSON. Everything is written in columns, which packs to less than half: `solid[7]
 - `faceQuads`: the quad of every face, kind after kind, as the difference to the face before.
 - `facePlaces`: how every face lies: its side (0 west, 1 east, 2 down, 3 up, 4 north, 5 south), plus 8 when it lies
   against the next block, 16 when it covers that whole side, 32 when it is clear.
-- `tints`: the colours of leaves, grass and water. `water`: the number of plain water.
+- `tints`: the colours of leaves, grass and water, at most 8. Colours that few blocks have are in their pictures. `water`: the number of plain water.
 
 `textures.gz` holds the pictures, 16 x 16 with four bytes per pixel, one after the other.
+Parts of larger pictures, such as the sides of signs and chests, share a layer when they are small.
 
 ## list.gz
 
