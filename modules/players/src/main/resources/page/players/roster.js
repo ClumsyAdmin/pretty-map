@@ -10,21 +10,21 @@ const TELEPORT = 80;
 
 class Player {
 	/** `face` is the key of a picture, empty when there is none, and undefined when the map shows no faces. */
-	constructor([id, name, x, y, z, turn, face]) {
+	constructor([id, name, x, y, z, turn, doing, face]) {
 		Object.assign(this, { id, name, face });
-		this.#stand([x, y, z, turn]);
+		this.#stand([x, y, z, turn, doing]);
 	}
 
 	#stand(place) {
 		this.from = this.to = blocks(place);
-		this.turn = place[3];
+		[, , , this.turn, this.doing] = place;
 		this.since = -Infinity;
 	}
 
 	goTo(place, now) {
 		const from = this.at(now), to = blocks(place);
 		if (Math.hypot(...to.map((v, i) => v - from[i])) > TELEPORT) return this.#stand(place);
-		Object.assign(this, { from, to, turn: place[3], since: now });
+		Object.assign(this, { from, to, turn: place[3], doing: place[4], since: now });
 	}
 
 	at(now) {
@@ -51,23 +51,23 @@ export const roster = {
 		return this.players.find(player => player.id === id);
 	},
 
-	/** Takes everybody as [id, name, x, y, z, turn, face]. */
+	/** Takes everybody as [id, name, x, y, z, turn, doing, face]. `doing` is one of DOING in poses.js. */
 	replace(list) {
 		const now = performance.now(), known = new Map(this.players.map(player => [player.id, player]));
 		this.players = list.map(entry => {
 			const player = known.get(entry[0]);
 			if (player?.name !== entry[1]) return new Player(entry);
-			player.goTo(entry.slice(2, 6), now);
-			player.face = entry[6];
+			player.goTo(entry.slice(2, 7), now);
+			player.face = entry[7];
 			return player;
 		});
 		this.listeners.forEach(tell => tell(true));
 	},
 
-	/** Takes those who moved, one after the other: place in the list, x, y, z, turn. */
+	/** Takes those who moved, one after the other: place in the list, x, y, z, turn, doing. */
 	move(numbers) {
 		const now = performance.now();
-		for (let i = 0; i < numbers.length; i += 5) this.players[numbers[i]]?.goTo(numbers.slice(i + 1, i + 5), now);
+		for (let i = 0; i < numbers.length; i += 6) this.players[numbers[i]]?.goTo(numbers.slice(i + 1, i + 6), now);
 		this.listeners.forEach(tell => tell(false));
 	},
 };

@@ -2,15 +2,17 @@
 // somebody is near enough.
 import { makeProgramAside } from '../graphics.js';
 import { LOOKS } from '../worlds.js';
-import { CORNER, HEIGHT, makeModel } from './figure-model.js';
+import { CORNER, HEIGHT, makeModel, WING_CORNERS, WING_JOINT } from './figure-model.js';
+import { MIDDLE } from './poses.js';
 import { Skins } from './skins.js';
 
 /** Textures 0 to 4 belong to the city. */
 const SKIN_UNIT = 5, CITY_UNIT = 6;
 /** A player's shadow is this many dots wide to each side. */
 const SHADOW = 11;
-/** The spot in the middle of the head that has to be seen: how high, how large, and how far before the middle, in dots. */
-const HEAD = 28, SPOT = 1.5, BEFORE = 9;
+/** The spot in the middle of the head that has to be seen: how large, and how far before the middle, in dots.
+ * Who lies in the air may have the whole body before the head. */
+const SPOT = 1.5, BEFORE = 9, BEFORE_LYING = 30;
 const NOBODY = [1, 1, 1], FOLLOWED = [.11, .49, .84];
 const PARTS = [[0, 3, 0], [1, 3, 3], [2, 3, 6], [3, 2, 9], [4, 1, 11]];
 
@@ -27,9 +29,14 @@ void hide() {
 const FIGURE = {
 	vertex: `#version 300 es
 precision highp float;
+const float MIDDLE = ${MIDDLE}.;
+const vec3 WING = vec3(${WING_JOINT.join('., ')}.);
 uniform mat4 matrix;
 uniform vec3 at;       // the feet, relative to the eye
 uniform vec3 pose;     // the sine and cosine of the way they look, and how far the legs are apart
+uniform vec4 limbs;    // how far arms and legs go back, the legs apart, and the head down, in radians
+uniform vec3 lean;     // the sine and cosine of how far all of it leans forward, and how much lower it is
+uniform vec2 wings;    // how open they are, and how far they stand off the back
 uniform float dot_;    // the size of a dot of the skin in blocks
 uniform float more;    // how many dots the edge stands off
 layout(location = 0) in vec3 place;
@@ -40,6 +47,11 @@ layout(location = 4) in float part;
 out vec2 uv;
 out float light;
 
+mat3 around(float angle) {
+	float s = sin(angle), c = cos(angle);
+	return mat3(1, 0, 0, 0, c, s, 0, -s, c);
+}
+
 vec3 turned(vec3 v) {
 	return vec3(v.x * pose.y + v.z * pose.x, v.y, v.z * pose.y - v.x * pose.x);
 }
@@ -47,30 +59,44 @@ vec3 turned(vec3 v) {
 void main() {
 	int i = int(part);
 	float swing = pose.z * (i == 1 ? .8 : i == 2 ? -.8 : i == 3 ? -1. : i == 4 ? 1. : 0.);
-	float joint = i < 3 ? 22. : 12., s = sin(swing), c = cos(swing);
-	mat3 bend = mat3(1, 0, 0, 0, c, s, 0, -s, c);
-	vec3 p = bend * (place + outward * more - vec3(0, joint, 0)) + vec3(0, joint, 0);
+	vec3 joint = vec3(0, i < 3 ? 22. : i < 5 ? 12. : 24., 0);
+	mat3 bend = around(swing + (i == 1 || i == 2 ? limbs.x : i == 3 || i == 4 ? limbs.y : i == 5 ? limbs.w : 0.));
+	// Outwards to the right or to the left: legs of who sits, and wings
+	float side = i == 3 || i == 6 ? -1. : i == 4 || i == 7 ? 1. : 0.;
+	if (i > 5) {
+		float s = sin(side * wings.x), c = cos(wings.x);
+		bend = mat3(c, s, 0, -s, c, 0, 0, 0, 1) * around(wings.y);
+		joint = WING * vec3(side, 1, 1);
+	} else if (side != 0.) {
+		float s = sin(side * limbs.z), c = cos(limbs.z);
+		bend = mat3(c, 0, -s, 0, 1, 0, s, 0, c) * bend;
+	}
+	vec3 p = bend * (place + outward * more - joint) + joint;
 	// Arms hang a little away from the body
-	if (i == 1 || i == 2) p.x += (i == 1 ? -.05 : .05) * (joint - p.y);
+	if (i == 1 || i == 2) p.x += (i == 1 ? -.05 : .05) * (joint.y - p.y);
+	mat3 all = mat3(1, 0, 0, 0, lean.y, lean.x, 0, -lean.x, lean.y);
+	p = all * (p - vec3(0, MIDDLE, 0)) + vec3(0, MIDDLE - lean.z, 0);
 	gl_Position = matrix * vec4(turned(p) * dot_ + at, 1);
-	vec3 n = turned(bend * normal);
+	vec3 n = turned(all * bend * normal);
 	// As shaders.js lights the sides of blocks
 	light = dot(n * n, vec3(n.x < 0. ? .66 : .78, n.y < 0. ? .55 : 1., n.z < 0. ? .72 : .9));
-	uv = inSkin;
+	// The picture of the wings is half as high as a skin
+	uv = i > 5 ? inSkin * vec2(1, 2) : inSkin;
 }`,
 	fragment: `#version 300 es
 precision highp float;
 uniform sampler2D skin;
 uniform vec3 daylight;
-uniform vec4 edge;     // its colour, and whether this is the edge
+uniform vec4 edge;     // its colour, and whether this is the edge: 1, or 2 for that of wings, which are only where their picture is
 in vec2 uv;
 in float light;
 out vec4 result;
+
 ${HIDE}
 void main() {
 	hide();
 	vec4 colour = texture(skin, uv);
-	if (edge.a == 0. && colour.a < .5) discard;
+	if (edge.a != 1. && colour.a < .5) discard;
 	result = vec4(edge.a == 0. ? colour.rgb * light * daylight : edge.rgb, 1);
 }`,
 };
@@ -181,27 +207,43 @@ class FigurePainter {
 			gl.bindVertexArray(layout);
 			gl.uniform3fv(at.at, feet[i]);
 			gl.uniform3f(at.pose, Math.sin(figure.turn), Math.cos(figure.turn), figure.swing);
+			const { pose } = figure, body = count - WING_CORNERS;
+			gl.uniform4f(at.limbs, pose.arms, pose.legs, pose.apart, pose.head);
+			gl.uniform3f(at.lean, Math.sin(pose.lean), Math.cos(pose.lean), pose.lower);
 			gl.uniform1f(at.dot_, figure.height / HEIGHT);
-			if (figure.edge > 0) {
-				// Does not count as something that hides, or it would cover its own player
-				gl.depthMask(false);
-				gl.uniform1f(at.more, figure.edge * HEIGHT / figure.tall);
-				gl.uniform4f(at.edge, ...figure.isFollowed ? FOLLOWED : NOBODY, 1);
-				gl.drawArrays(gl.TRIANGLES, 0, count);
-				gl.depthMask(true);
-			}
-			gl.uniform1f(at.more, 0);
-			gl.uniform4f(at.edge, 0, 0, 0, 0);
-			gl.drawArrays(gl.TRIANGLES, 0, count);
+			this.#drawPart(figure, at, 0, body, 1);
+			const wings = pose.wings > 0 && this.#skins.elytra;
+			if (!wings) return;
+			gl.bindTexture(gl.TEXTURE_2D, wings);
+			gl.uniform2f(at.wings, pose.wings, pose.rise);
+			this.#drawPart(figure, at, body, WING_CORNERS, 2);
 		});
+	}
+
+	/** @param edge which kind of edge the shader makes */
+	#drawPart(figure, at, first, count, edge) {
+		const gl = this.#gl;
+		if (figure.edge > 0) {
+			// Does not count as something that hides, or it would cover its own player
+			gl.depthMask(false);
+			gl.uniform1f(at.more, figure.edge * HEIGHT / figure.tall);
+			gl.uniform4f(at.edge, ...figure.isFollowed ? FOLLOWED : NOBODY, edge);
+			gl.drawArrays(gl.TRIANGLES, first, count);
+			gl.depthMask(true);
+		}
+		gl.uniform1f(at.more, 0);
+		gl.uniform4f(at.edge, 0, 0, 0, 0);
+		gl.drawArrays(gl.TRIANGLES, first, count);
 	}
 
 	#drawShadows(figures, feet, at) {
 		const gl = this.#gl;
 		gl.enable(gl.BLEND);
 		gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-		figures.forEach(({ height }, i) => {
-			const size = SHADOW * height / HEIGHT, [x, y, z] = feet[i];
+		figures.forEach(({ height, pose }, i) => {
+			// The ground is far below who flies
+			if (pose.air >= 1) return;
+			const size = SHADOW * height / HEIGHT * (1 - pose.air), [x, y, z] = feet[i];
 			gl.uniform3f(at.at, x, y + .02, z);
 			gl.uniform3f(at.right, size, 0, 0);
 			gl.uniform3f(at.up, 0, 0, size);
@@ -213,15 +255,18 @@ class FigurePainter {
 	/** Asks the graphics chip whether the middle of each head can be seen. The answer comes later, see `answer`. */
 	#look(figures, feet, at, m) {
 		const gl = this.#gl;
-		const [right, up, ahead] = [0, 1, 3].map(row => {
+		const [right, up] = [0, 1].map(row => {
 			const axis = [m[row], m[4 + row], m[8 + row]], length = Math.hypot(...axis);
 			return axis.map(value => value / length);
 		});
 		gl.colorMask(false, false, false, false);
 		figures.forEach((figure, i) => {
 			if (figure.question) return;
-			const dot = figure.height / HEIGHT;
-			gl.uniform3fv(at.at, feet[i].map((value, axis) => value - ahead[axis] * BEFORE * dot + (axis === 1 ? HEAD * dot : 0)));
+			const dot = figure.height / HEIGHT, { head, pose } = figure;
+			const before = (BEFORE + (BEFORE_LYING - BEFORE) * Math.abs(Math.sin(pose.lean))) * dot;
+			// Towards the eye, which is at 0
+			const middle = feet[i].map((value, axis) => value + head[axis] * dot), share = 1 - before / Math.hypot(...middle);
+			gl.uniform3fv(at.at, middle.map(value => value * share));
 			gl.uniform3fv(at.right, right.map(value => value * SPOT * dot));
 			gl.uniform3fv(at.up, up.map(value => value * SPOT * dot));
 			figure.question = gl.createQuery();

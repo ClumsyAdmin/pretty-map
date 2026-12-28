@@ -14,8 +14,8 @@ import { follow } from './follow.js';
 import { choose } from './player-card.js';
 import { roster } from './roster.js';
 
-/** A pin or a name floats this high above the feet of somebody who is a block high for each block of this. */
-const ABOVE = 2.1 / 1.875;
+/** A pin or a name floats this far above the highest part of somebody, as a share of how tall they are. */
+const ABOVE = .12;
 /** The size of a pin with its tip, and the height of a name, as in players.css. */
 const PIN = 28, PIN_HEIGHT = 34, TIP = 6, NAME = 18;
 /** Where a pin may go, in pixels from its place, the nearest first. */
@@ -97,7 +97,7 @@ class Sign {
 		figure.listen(now);
 		this.depth = depth;
 		this.feet = place(0);
-		this.head = place(figure.isNear ? figure.height * ABOVE : 1.875 * ABOVE);
+		this.head = place(figure.isNear ? figure.height * (figure.top + ABOVE) : 1.875 * (1 + ABOVE));
 	}
 
 	/** Takes the room it needs, or shows nothing. @param step how much of a fade this frame is */
@@ -107,7 +107,7 @@ class Sign {
 		const { figure } = this, [x, y] = this.head, isChosen = figure.isFollowed || this === pointed;
 		const isFigure = figure.isNear && hasFigures, isPin = !isFigure || figure.isHidden;
 		if (isFigure) {
-			const [left, bottom] = this.feet, half = figure.tall / 4;
+			const [left, bottom] = this.feet, half = figure.tall / 4 * (1 + Math.abs(Math.sin(figure.pose.lean)));
 			this.box = [Math.min(left, x) - half, Math.min(y, bottom - half), Math.max(left, x) + half, Math.max(bottom, y + half)];
 		}
 		// Nobody sees that go

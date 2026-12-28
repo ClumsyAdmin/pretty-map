@@ -3,12 +3,15 @@ package com.minecraftcitiesnetwork.prettymap.shape;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /** Which resource packs the map goes by. Others may come while it runs. */
 public final class Packs {
@@ -20,6 +23,8 @@ public final class Packs {
     // Guarded by this
     private List<Path> added = List.of();
     private boolean isOther = true;
+    /** Files of textures that were asked for, empty for those that no pack has. */
+    private final Map<String, Optional<byte[]>> textures = new HashMap<>();
 
     /**
      * @param own      those that are always there, the winning one first
@@ -38,6 +43,7 @@ public final class Packs {
     public synchronized void add(@NotNull List<Path> packs) {
         this.added = List.copyOf(packs);
         this.isOther = true;
+        this.textures.clear();
     }
 
     /** Whether nobody has opened them yet as they are now. */
@@ -45,12 +51,28 @@ public final class Packs {
         return this.isOther;
     }
 
+    /** The PNG file of a texture as it is in the pack that wins, or null when none has it. From any thread. */
+    public synchronized byte @Nullable [] texture(@NotNull String id) throws IOException {
+        Optional<byte[]> found = this.textures.get(id);
+        if (found == null) {
+            try (Assets assets = open(new ArrayList<>(this.added))) {
+                found = Optional.ofNullable(assets.textureFile(id));
+            }
+            this.textures.put(id, found);
+        }
+        return found.orElse(null);
+    }
+
     public @NotNull Assets open() throws IOException {
-        List<Path> all;
+        List<Path> now;
         synchronized (this) {
             this.isOther = false;
-            all = new ArrayList<>(this.added);
+            now = new ArrayList<>(this.added);
         }
+        return open(now);
+    }
+
+    private @NotNull Assets open(@NotNull List<Path> all) throws IOException {
         all.addAll(this.own);
         try {
             return new Assets(all, this.logger);

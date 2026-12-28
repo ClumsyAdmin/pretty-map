@@ -33,7 +33,7 @@ final class PlayerMap implements AutoCloseable {
     /** This world is on the map, and its pages listen to the feed. Main thread only. */
     void open(@NotNull World world, @NotNull LiveFeed feed) {
         this.watches.add(this.plugin.getServer().getScheduler().runTaskTimer(this.plugin, new PlayerWatch(world, feed,
-                new HiddenPlayers(this.plugin), new PlayerFaces(this.store), this.hasFaces), SECOND, SECOND));
+                new MapChoices(this.plugin), new PlayerFaces(this.store), this.hasFaces), SECOND, SECOND));
     }
 
     /** The PNG file of a face, or null when there is none with this key. From any thread. */

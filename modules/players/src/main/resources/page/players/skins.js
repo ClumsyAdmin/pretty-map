@@ -5,7 +5,7 @@ import { roster } from './roster.js';
 
 /** With more than this, those that nobody on the map wears go. */
 const KEPT = 100;
-const TRY_AGAIN = 5000;
+const TRY_AGAIN = 5000, DAY = 86400000;
 /** Skins with slim arms are clear here. Skin.java sees to that. */
 const SLIM = (20 * SIZE + 54) * 4 + 3;
 
@@ -15,11 +15,33 @@ export class Skins {
 	#plain;
 	/** By the keys of faces. Those on their way look plain. */
 	#skins = new Map();
+	#elytra;
 
 	constructor(gl, unit) {
 		this.#gl = gl;
 		this.#unit = unit;
 		this.#plain = this.#upload(plainSkin());
+	}
+
+	/** The picture of wings, as the game or the server's resource pack has it. Null until it is here. */
+	get elytra() {
+		if (this.#elytra === undefined) {
+			this.#elytra = null;
+			this.#loadElytra();
+		}
+		return this.#elytra;
+	}
+
+	async #loadElytra() {
+		try {
+			const picture = new Image();
+			picture.src = `data/parts/players/elytra-${Math.floor(Date.now() / DAY)}.png`;
+			await picture.decode();
+			this.#elytra = this.#texture(picture, picture.width, picture.height);
+			stir();
+		} catch {
+			setTimeout(() => this.#loadElytra(), TRY_AGAIN);
+		}
 	}
 
 	/** Returns { texture, isSlim }. */
@@ -51,14 +73,18 @@ export class Skins {
 	}
 
 	#upload(skin) {
+		return { texture: this.#texture(skin, SIZE, SIZE), isSlim: skin.data[SLIM] === 0 };
+	}
+
+	#texture(picture, width, height) {
 		const gl = this.#gl, texture = gl.createTexture();
 		gl.activeTexture(gl.TEXTURE0 + this.#unit);
 		gl.bindTexture(gl.TEXTURE_2D, texture);
-		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, SIZE, SIZE);
-		gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SIZE, SIZE, gl.RGBA, gl.UNSIGNED_BYTE, skin.data);
+		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+		gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, picture);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-		return { texture, isSlim: skin.data[SLIM] === 0 };
+		return texture;
 	}
 
 	#letGo() {

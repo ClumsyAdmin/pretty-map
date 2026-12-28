@@ -24,7 +24,7 @@ The map shows the coordinates under the mouse, and on a phone those in the middl
 
 ## Players
 
-With the module players, players are on the map of the world they are in. Near the camera they are little people with their own skin, who walk through the streets and disappear behind houses and trees. Farther away, from straight above, and where something stands before them, each is a face on a pin. Close up everybody has their name, and otherwise it shows under the mouse. Where many stand in one spot, not all pins have room: come closer, or use the list. Spectators, invisible players, players hidden by a vanish plugin and those who used `/prettymap hide` are not. Without the module nobody is on it.
+With the module players, players are on the map of the world they are in. Near the camera they are little people with their own skin, who walk through the streets and disappear behind houses and trees. Who flies leans forward, who glides lies in the air with wings, and who rides sits; what they ride is not drawn. Farther away, from straight above, and where something stands before them, each is a face on a pin. Close up everybody has their name, and otherwise it shows under the mouse. Where many stand in one spot, not all pins have room: come closer, or use the list. Spectators, invisible players, players hidden by a vanish plugin and those who used `/prettymap hide` are not. Without the module nobody is on it.
 
 People can switch the players off for themselves under Layers. A player they follow stays on the map.
 
@@ -39,7 +39,8 @@ For this your server gets the skins of players on the map from `textures.minecra
 | `/prettymap redraw` | Draws everything again; the old map stays on show | `prettymap.admin` |
 | `/prettymap reload` | Reads the title, the link, the drawing speed, the address, port and certificate, `markers.yml`, the icons, also that of the app, and the settings of modules again; worlds, packs and aliases need a restart | `prettymap.admin` |
 | `/prettymap hide` | Takes you off the map, also after a restart. Needs the module players | `prettymap.hide` |
-| `/prettymap show` | Brings you back. Needs the module players | `prettymap.hide` |
+| `/prettymap show` | Shows you on the map, also when you fly, glide or ride. This is how everybody begins. Needs the module players | `prettymap.hide` |
+| `/prettymap show place` | Shows only where you are and which way you look, not whether you fly, glide or ride. Needs the module players | `prettymap.hide` |
 
 `/map` does the same as `/prettymap`. `aliases` in `settings.yml` changes that name or adds more.
 

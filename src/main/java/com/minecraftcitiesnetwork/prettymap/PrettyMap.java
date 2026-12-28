@@ -142,6 +142,11 @@ public final class PrettyMap implements AutoCloseable {
         this.thread.start();
     }
 
+    /** The PNG file of a texture of the game or of the pack that wins, or null when there is none. From any thread. */
+    public byte @Nullable [] texture(@NotNull String id) throws IOException {
+        return this.packs.texture(id);
+    }
+
     /** From now on the page has these parts of modules. Pages that are open load anew. */
     public void showParts(@NotNull Collection<PagePart> parts) throws IOException {
         String version = this.server.show(parts);

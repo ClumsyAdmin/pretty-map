@@ -1,5 +1,6 @@
 // Players near enough are little people who stand and walk in the city. Here is how each of them looks at the moment;
-// figure-painter.js draws them, and names.js says when.
+// figure-painter.js draws them, poses.js says how they hold themselves, and names.js when.
+import { DOING, headOf, poseOf, topOf, towards } from './poses.js';
 
 /** How high a player is in blocks, and how far the bottom of the world lies below 0. */
 const HEIGHT = 1.875, BOTTOM = 64;
@@ -11,7 +12,7 @@ const TOO_LARGE = 5, STAY = 1.1;
 const FROM_ABOVE = 30;
 /** The white edge around those who are drawn larger, in pixels, and at which size it is all there. */
 const EDGE = 1.8, WHOLE_EDGE = 1.4;
-/** Faster than this, in blocks a second, nobody walks: they fly or ride. */
+/** Faster than this, in blocks a second, nobody walks. */
 const FASTEST = 9, STANDING = .2;
 /** At this speed the legs are as far apart as they go, in radians. */
 const WALKING = 4, WIDEST = .8;
@@ -32,6 +33,8 @@ export class Figure {
 	turn;
 	/** How far the legs are apart, in radians. */
 	swing = 0;
+	/** How they hold themselves, see poses.js. */
+	pose;
 	/** How high they are drawn, in blocks and in pixels, and how wide their edge is. */
 	height = HEIGHT;
 	tall = 0;
@@ -43,6 +46,8 @@ export class Figure {
 	isFollowed = false;
 	/** What the graphics chip was asked, see figure-painter.js. */
 	question = null;
+	/** The pose they are about to have. */
+	#goal;
 	#walked = 0;
 	#reach = 0;
 	#steppedAt = null;
@@ -52,6 +57,7 @@ export class Figure {
 	constructor(player) {
 		this.player = player;
 		this.turn = this.#wanted;
+		this.pose = this.#goal = poseOf(player.doing, 0, [0, 0, 0]);
 	}
 
 	/** The game counts degrees from south to west. */
@@ -66,9 +72,12 @@ export class Figure {
 		if (this.#steppedAt === null || passed > 1000) {
 			this.turn = this.#wanted;
 			this.#reach = this.swing = 0;
+			this.pose = this.#goal = this.#findPose(0);
 		} else if (passed > 0) {
 			const share = 1 - Math.exp(-passed / SOFT), way = Math.hypot(x - last[0], z - last[2]);
-			const speed = way / passed * 1000, isWalking = speed > STANDING && speed < FASTEST;
+			const speed = way / passed * 1000, isWalking = this.player.doing === DOING.FOOT && speed > STANDING && speed < FASTEST;
+			this.#goal = this.#findPose(speed);
+			if (this.pose !== this.#goal) this.pose = towards(this.pose, this.#goal, passed);
 			this.#reach += ((isWalking ? Math.min(1, speed / WALKING) * WIDEST : 0) - this.#reach) * share;
 			if (this.#reach < .01 && !isWalking) this.#reach = 0;
 			if (isWalking) this.#walked += way * STRIDE;
@@ -79,6 +88,21 @@ export class Figure {
 			return;
 		}
 		this.#steppedAt = now;
+	}
+
+	#findPose(speed) {
+		const { doing, from, to } = this.player;
+		return poseOf(doing, speed, to.map((value, i) => value - from[i]));
+	}
+
+	/** Where the middle of the head is, from the feet, in dots of the skin. */
+	get head() {
+		return headOf(this.pose, this.turn);
+	}
+
+	/** How high their highest part is drawn, as a share of `height`. */
+	get top() {
+		return topOf(this.pose) / 32;
 	}
 
 	/** @param high how many pixels a block is high there, seen from the side, or 0 behind the eye, @param lean of the camera */
@@ -110,7 +134,7 @@ export class Figure {
 
 	/** Whether they will look different in the next picture. */
 	get isMoving() {
-		return this.player.isGliding(this.#steppedAt) || this.#reach > 0 || Math.abs(Math.sin((this.turn - this.#wanted) / 2)) > .004;
+		return this.player.isGliding(this.#steppedAt) || this.#reach > 0 || this.pose !== this.#goal || Math.abs(Math.sin((this.turn - this.#wanted) / 2)) > .004;
 	}
 
 	/** Whether the next picture will look different, or tell more. */
@@ -129,7 +153,7 @@ export class Figure {
 
 	/** Another picture is needed when this changed. */
 	get look() {
-		return [...this.at, this.turn, this.swing, this.player.face, this.isFollowed].join();
+		return [...this.at, this.turn, this.swing, ...Object.values(this.pose), this.player.face, this.isFollowed].join();
 	}
 
 	leave() {

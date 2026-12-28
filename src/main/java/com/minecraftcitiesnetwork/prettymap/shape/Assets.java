@@ -126,6 +126,17 @@ public final class Assets implements AutoCloseable {
         return null;
     }
 
+    /** The PNG file of a texture as it is, or null when there is none. */
+    byte @Nullable [] textureFile(@NotNull String id) throws IOException {
+        for (Path root : this.roots) {
+            Path file = root.resolve(path("textures", id, ".png"));
+            if (Files.exists(file)) {
+                return Files.readAllBytes(file);
+            }
+        }
+        return null;
+    }
+
     /** A texture in its own size. */
     @Nullable Picture picture(@NotNull String id) {
         Picture file = file("textures", id);
