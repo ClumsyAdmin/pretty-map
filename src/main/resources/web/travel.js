@@ -8,6 +8,8 @@ const PACE = 95;
 const SKIP = 6;
 /** Closer than this part of the distance is less than a pixel. */
 const THERE = .0003, NEAR_ENOUGH = .001;
+/** No zoom is faster than this, as a share of the distance in each millisecond: beyond it the eye sees a jump. */
+const FASTEST = .004;
 
 /** Moves the camera a little further with each frame. */
 export class Flight {
@@ -42,9 +44,13 @@ export class Flight {
 
 /** How far away the camera is after this frame. Each doubling takes as long as any other. */
 export function nextDistance(spring, camera, wanted, dt) {
-	const distance = Math.min(wanted, camera.farthest);
-	return distance * Math.exp(-spring.move(Math.log(distance / camera.d), dt, NEAR_ENOUGH));
+	const distance = Math.min(wanted, camera.farthest), rest = Math.log(distance / camera.d), most = leadOf(spring.pace);
+	const near = Math.min(most, Math.max(-most, rest));
+	return distance * Math.exp(near - rest - spring.move(near, dt, NEAR_ENOUGH));
 }
+
+/** With this much ahead of it, as a logarithm, a spring of that pace goes as fast as a zoom may. */
+export const leadOf = pace => 2 * pace * FASTEST;
 
 const flight = new Flight(PACE);
 let goal = null, lastDistance;

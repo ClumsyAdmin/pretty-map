@@ -2,7 +2,7 @@
 import { NEAREST } from './camera.js';
 import { touch } from './redraw.js';
 import { shareOf, Spring } from './spring.js';
-import { nextDistance } from './travel.js';
+import { leadOf, nextDistance } from './travel.js';
 import { TwoFingers } from './two-fingers.js';
 
 const STEEPEST = 86;
@@ -13,8 +13,8 @@ const KEY_SPEED = .0012, KEY_TURN = .08;
 const KEY_START = 50, KEY_STOP = 80;
 /** The keys that do the same as the buttons, and what is left of each step while one is held and comes many times a second. */
 const ZOOM_KEYS = { '+': .5, '=': .5, '-': 2 }, HELD = .15;
-/** How fast buttons, keys and the wheel zoom and lean, see spring.js. */
-const PACE = 45;
+/** How fast buttons and keys zoom and lean, and how fast the wheel zooms, see spring.js. */
+const PACE = 100, WHEEL_PACE = 80;
 /** Below so many pixels at a time it is a touchpad, which moves smoothly by itself and only needs its steps rounded off. */
 const NOTCH = 40, TOUCHPAD_PACE = 20;
 /** What is further away than so many times the camera's distance does not stay under the pointer: there a pixel is a long way. */
@@ -107,7 +107,7 @@ export class Controls {
 			const factor = Math.exp(between(event.deltaY, -60, 60) * (event.ctrlKey ? .01 : .0035));
 			const isNotch = Math.abs(event.deltaY) >= NOTCH;
 			if (event.ctrlKey && !isNotch) this.zoom(factor, event.clientX, event.clientY);
-			else this.#zoomBy(factor, [event.clientX, event.clientY], isNotch ? PACE : TOUCHPAD_PACE);
+			else this.#zoomBy(factor, [event.clientX, event.clientY], isNotch ? WHEEL_PACE : TOUCHPAD_PACE);
 		}, { passive: false });
 		addEventListener('keydown', event => {
 			if (event.metaKey || event.ctrlKey || /INPUT|TEXTAREA/.test(event.target.tagName)) return;
@@ -174,8 +174,10 @@ export class Controls {
 		const camera = this.#camera, goal = this.#zoom?.distance ?? camera.d;
 		// Who turns the wheel back does not have to wait for the rest of the way
 		const isTooLate = at && (goal - camera.d) * (factor - 1) < 0 && (goal * factor - camera.d) * (factor - 1) < 0;
-		const distance = between((isTooLate ? camera.d : goal) * factor, NEAREST, camera.farthest);
-		this.#zoom = { distance, at };
+		let distance = (isTooLate ? camera.d : goal) * factor;
+		// A flick on a touchpad asks for far more than anybody wants. It ends soon after the fingers do
+		if (at) distance = between(distance, camera.d * Math.exp(-leadOf(pace)), camera.d * Math.exp(leadOf(pace)));
+		this.#zoom = { distance: between(distance, NEAREST, camera.farthest), at };
 		this.#zooming.pace = pace;
 		touch();
 	}
