@@ -471,7 +471,7 @@ class MapUpdateTest {
         }
     }
 
-    /** Twice, each time with something else: what this can find is rare, and with half as many rounds a wrong ledger went unnoticed. */
+    /** Twice, each time with something else. */
     @ParameterizedTest
     @ValueSource(ints = {1, 2})
     void aStopInTheMiddleLosesNothing(int part) throws IOException {
@@ -530,6 +530,29 @@ class MapUpdateTest {
     }
 
     /** Things are built, and the border moves, while patches are built that were read before and are written later. */
+    /** After drawing one of them the ledger knows the new blocks, so only what waits tells that the other one is behind. */
+    @Test
+    void aStopBetweenTwoPatchesThatShowTheSameChangeLosesNothing() throws IOException {
+        saveWorld();
+        WorldDrawing map = open("map", new Memory());
+        drawAll(map);
+        map.save(0);
+        for (int round = 0; round < 4; round++) {
+            this.world.fill(-10, 100, 100, 9, 120 + round, 111, 7);
+            map.notice(0);
+            Assertions.assertTrue(map.draw(map.next(LATER), this.builder, () -> { }, false));
+            Assertions.assertNotNull(map.next(LATER), "the other one");
+            map.save(0);
+            saveWorld();
+            this.world.built();
+            map = open("map", new Memory());
+            drawNow(map);
+            map.show(this.clock += 100_000, change -> { });
+            compareFiles(map, round);
+            map.save(0);
+        }
+    }
+
     /** Reading a chunk for its neighbour tells the ledger how it is now, so nothing else would find it again. */
     @Test
     void whatIsBuiltBesideAChangeJustBeforeItIsDrawnIsNotLost() throws IOException {
@@ -537,10 +560,10 @@ class MapUpdateTest {
         WorldDrawing map = open("map", new Memory());
         drawAll(map);
         for (int round = 0; round < 4; round++) {
-            this.world.fill(100, 100, 100, 111, 120 + round, 111, 7);
+            this.world.fill(118, 100, 100, 127, 120 + round, 111, 7);
             map.notice(0);
-            // In the next chunk, and nobody has said so yet
-            this.world.fill(112, 100, 100, 120, 130 + round, 111, 7);
+            // So far away that it is read for the light, but not drawn. And nobody has said so yet
+            this.world.fill(146, 100, 100, 157, 130 + round, 111, 7);
             Assertions.assertTrue(map.draw(map.next(LATER), this.builder, () -> { }, false));
             drawNow(map);
             map.show(this.clock += 100_000, change -> { });
