@@ -239,6 +239,7 @@ function draw(dt, now, isKept) {
 	if (pieces.frame % LOOK_AHEAD_EVERY === 0) lookAhead();
 	film.begin(sharpness.detail.points);
 	const near = painter.draw(items, camera);
+	window.view.relief?.draw(camera, film, painter);
 	window.view.overlay?.draw(camera, dt);
 	if (isKept) film.keep();
 	window.view.moving?.draw(camera, now, null);
@@ -290,6 +291,8 @@ function bench(count = 30) {
 // For the page around the view, for parts.js, and for tests
 window.view = {
 	get about() { return city.about; },
+	/** Paints over the city, under everything else: relief.js, while one of its layers is on. */
+	relief: null,
 	/** Draws over each picture: markers.js, once there are markers. */
 	overlay: null,
 	/**

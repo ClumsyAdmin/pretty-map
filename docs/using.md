@@ -22,6 +22,16 @@ People can search for players, for the names of markers in all layers of the ope
 
 The map shows the coordinates under the mouse, and on a phone those in the middle of the map. A click there copies them, as `2814 ~ 4152`, which can be pasted into commands such as `/tp`. With `copy-coordinates-as: '{x} {z}'` in `settings.yml` it is the numbers alone. A right-click on the map offers the coordinates of that place, and a click on a player or a marker shows theirs.
 
+## Heights and the sea
+
+Three layers at the end of the list show how high things are. They are off until somebody switches them on.
+
+- **Height colours** go from violet for low land over green to yellow for what is high. The sea keeps its own colour.
+- **Contour lines** run at every 5 blocks of height, also around buildings, and at every 10, 20 or more the farther away you are.
+- **Sea level** has a slider that raises the sea by up to 100 blocks and shows what would be under water: the deeper, the darker. It says which land lies lower than that, also behind a dam, and not how water would flow there.
+
+Close up heights are exact to the block. From far away the map is drawn in cells of several blocks, which count as high as their top. The Nether and the End have no sea to raise.
+
 ## Players
 
 With the module players, players are on the map of the world they are in. Near the camera they are little people with their own skin, who walk through the streets and disappear behind houses and trees. Who flies leans forward, who glides lies in the air with wings, and who rides sits; what they ride is not drawn. Farther away, from straight above, and where something stands before them, each is a face on a pin. Close up everybody has their name, and otherwise it shows under the mouse. Where many stand in one spot, not all pins have room: come closer, or use the list. Spectators, invisible players, players hidden by a vanish plugin and those who used `/prettymap hide` are not. Without the module nobody is on it.

@@ -135,6 +135,7 @@ for (const worker of workers) worker.addEventListener('error', ({ message }) => 
 <link rel="modulepreload" href="pieces.js">
 <link rel="modulepreload" href="quad-table.js">
 <link rel="modulepreload" href="redraw.js">
+<link rel="modulepreload" href="relief.js">
 <link rel="modulepreload" href="sea.js">
 <link rel="modulepreload" href="search.js">
 <link rel="modulepreload" href="shaders.js">
@@ -189,6 +190,7 @@ for (const [url, text] of Object.entries(files)) early[url] ??= new Response(Uin
 <script type="module" data-cfasync="false" src="where.js"></script>
 <!-- scripts of modules -->
 <script type="module" data-cfasync="false" src="search.js"></script>
+<script type="module" data-cfasync="false" src="relief.js"></script>
 </template>
 <script type="module" data-cfasync="false" src="start.js"></script>
 </html>

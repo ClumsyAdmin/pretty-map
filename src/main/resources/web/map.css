@@ -380,6 +380,37 @@ button,
 	background: var(--action) var(--tick);
 }
 
+/* The slider of a layer, at the free end of the row above it */
+#level {
+	flex: none;
+	align-self: flex-end;
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	width: calc(100% - 124px);
+	height: var(--row);
+	margin-top: calc(-1 * var(--row));
+	padding-right: 12px;
+}
+
+#level input {
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	margin: 0;
+	accent-color: var(--action);
+	color-scheme: light dark;
+	cursor: pointer;
+}
+
+#level output {
+	width: 4ch;
+	color: var(--quiet);
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+}
+
 #card {
 	outline: none;
 	line-height: 20px;
