@@ -14,12 +14,13 @@ export function meshBlocks(bytes, shapes) {
 	const piece = readCells(bytes), { cells, height } = piece;
 	const skyline = new Skyline(piece, shapes.throwsShade);
 	const shade = new ShadeBox(piece, shapes.isOpaque);
-	const clear = new FaceList();
+	// What is clear lets through only what was painted before it, so the water comes first: it may lie below ice
+	const water = new FaceList(), clear = new FaceList();
 	// First what lies outside, then its small parts, then the rooms, each by the way it faces: the page skips what
 	// cannot be seen
 	const solid = Array.from({ length: 3 * FACINGS }, () => new FaceList(256));
 	const listFor = (quad, look) => {
-		if (look >> IS_CLEAR & 1) return clear;
+		if (look >> IS_CLEAR & 1) return shapes.isSurface[quad] ? water : clear;
 		return solid[(look >> OUTSIDE ? shapes.isSmall[quad] : 2) * FACINGS + shapes.facing[quad]];
 	};
 	const found = findFaces(piece, shapes, skyline, shade), { places, groups } = sortByQuad(found, shapes);
@@ -35,26 +36,7 @@ export function meshBlocks(bytes, shapes) {
 	}
 	free(marks, places, cells, piece.filled);
 	const { faces, parts } = join(solid);
-	return { solid: faces, clear: fromBelow(clear, shapes), parts, lo: piece.lowest, h: height };
-}
-
-/**
- * What is clear lets through only what was painted before it. The eye is above, so the lowest comes first: the water below
- * ice before the ice. At the same height tops come last.
- */
-function fromBelow(clear, { facing }) {
-	const faces = clear.used(), sorted = new Uint32Array(faces.length), ends = new Uint32Array(1025);
-	const stepOf = i => (faces[i] >>> 12 & 511) * 2 + (facing[faces[i + 1] & 65535] === UP ? 1 : 0);
-	for (let i = 0; i < faces.length; i += 2) ends[stepOf(i) + 1] += 2;
-	for (let i = 1; i < ends.length; i++) ends[i] += ends[i - 1];
-	for (let i = 0; i < faces.length; i += 2) {
-		const step = stepOf(i), to = ends[step];
-		sorted[to] = faces[i];
-		sorted[to + 1] = faces[i + 1];
-		ends[step] = to + 2;
-	}
-	free(clear.numbers);
-	return sorted;
+	return { solid: faces, clear: join([water, clear]).faces, parts, lo: piece.lowest, h: height };
 }
 
 /** Returns the faces that can be seen: the quad of each, and in another list the number of the cell and the look. */
