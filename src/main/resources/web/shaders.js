@@ -329,7 +329,7 @@ uniform vec3 patches; // how solid those at the poles are, and between which ang
 uniform vec3 north;
 uniform vec3 south;
 
-const vec3 WATER = vec3(.145, .396, .439), AIR = vec3(.42, .66, .88), NIGHT = vec3(.02, .05, .12);
+const vec3 WATER = vec3(.172, .441, .475), AIR = vec3(.42, .66, .88), NIGHT = vec3(.02, .05, .12);
 
 void main() {
 	vec3 ray = normalize(turn * vec3(gl_FragCoord.xy * lookAt.xy + lookAt.zw, -1));
