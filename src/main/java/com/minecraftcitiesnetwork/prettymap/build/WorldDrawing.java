@@ -10,6 +10,7 @@ import com.minecraftcitiesnetwork.prettymap.city.PatchView;
 import com.minecraftcitiesnetwork.prettymap.city.Piece;
 import com.minecraftcitiesnetwork.prettymap.city.Prop;
 import com.minecraftcitiesnetwork.prettymap.city.PropWriter;
+import com.minecraftcitiesnetwork.prettymap.city.WorldKind;
 import com.minecraftcitiesnetwork.prettymap.store.FarPictures;
 import com.minecraftcitiesnetwork.prettymap.store.GroundMap;
 import com.minecraftcitiesnetwork.prettymap.store.Journal;
@@ -70,6 +71,8 @@ final class WorldDrawing {
     private final SharedChunks shared = new SharedChunks();
     private final Path folder;
     private final PieceStore store;
+    /** Only under an open sky does it get dark. */
+    private final @Nullable LightDrawing light;
     private final GroundMap ground;
     private final FarPictures pictures = new FarPictures();
     private final ChunkLedger ledger;
@@ -130,6 +133,18 @@ final class WorldDrawing {
         this.isStopped = isStopped;
         this.logger = logger;
         this.patches = patches();
+        this.light = world.kind() != WorldKind.LAND ? null : new LightDrawing(world.regions(), folder, this.patches, new LightDrawing.Shown() {
+
+            @Override
+            public int cut(int patchX, int patchZ) {
+                return WorldDrawing.this.ledger.cut(new ChunkLedger.Place(patchX, patchZ));
+            }
+
+            @Override
+            public boolean holds(int blockX, int blockZ) {
+                return WorldDrawing.this.cut.land() == null || WorldDrawing.this.cut.land().holds(blockX, blockZ);
+            }
+        }, logger);
         if (!this.ledger.load()) {
             this.store.clear();
         }
@@ -206,6 +221,9 @@ final class WorldDrawing {
             }
         }
         if (isOther) {
+            if (this.light != null) {
+                this.light.lookAgain();
+            }
             // At once, so that no patch counts as drawn that has another edge by now
             this.isUnsaved = true;
             save(System.currentTimeMillis());
@@ -291,6 +309,9 @@ final class WorldDrawing {
     void showLooks(@NotNull Looks looks) {
         this.areLooksUnsent = this.propWriter != null;
         this.propWriter = new PropWriter(looks);
+        if (this.light != null) {
+            this.light.showLooks(looks);
+        }
     }
 
     /** Whether blocks of the patch are on the map now, or on their way there. */
@@ -811,6 +832,11 @@ final class WorldDrawing {
         this.unsent.addAll(drawn.files());
         this.unsentTops.addAll(drawn.tops());
         this.unsent.addAll(this.pictures.draw(this.store));
+    }
+
+    /** Looks for lamps for a moment. Returns whether there was still something to look at. */
+    boolean light(long now) {
+        return this.light != null && this.light.goOn(now);
     }
 
     /** Makes one of the files smaller that were written in a hurry. Returns whether there was one. */
