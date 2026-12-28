@@ -2,6 +2,7 @@
 // times as rough as the one before. docs/map-format.md describes the files.
 import { load } from './file.js';
 import { touch } from './redraw.js';
+import { Rooms } from './rooms.js';
 
 /** Cells along each side of a file, files along each side of what is kept of a level, and how many blocks a cell of the first has. */
 const WIDE = 256, KEPT = 8, BLOCKS = 2;
@@ -21,6 +22,8 @@ export class Lamps {
 	#texture;
 	/** The version of each file there is, by its name. */
 	#versions = new Map();
+	/** The light under cover, which nobody sees from afar. */
+	rooms;
 	/** What lies in each place of the texture: { name, version }. */
 	#places = Array.from({ length: LEVELS * KEPT * KEPT }, () => ({ name: null, version: null }));
 	#wanted = [];
@@ -39,6 +42,7 @@ export class Lamps {
 		this.#bind();
 		gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R16UI, KEPT_CELLS, KEPT_CELLS, LEVELS);
 		for (const kind of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, kind, gl.NEAREST);
+		this.rooms = new Rooms(gl, this.#folder, name => this.#versions.get(name) ?? null);
 		this.#look();
 	}
 
@@ -132,6 +136,7 @@ export class Lamps {
 		this.#isClosed = true;
 		clearTimeout(this.#timer);
 		this.#gl.deleteTexture(this.#texture);
+		this.rooms.close();
 	}
 }
 

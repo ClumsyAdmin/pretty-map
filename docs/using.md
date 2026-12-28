@@ -62,7 +62,7 @@ Heights are not exact: the map knows one for each 8 x 8 blocks, in steps of 2 bl
 
 Four layers at the end of the list paint over the map. They are off until somebody switches them on.
 
-- **Night** makes the world dark, with the light of its lamps on streets and walls. New lamps show once the server has saved the land around them, which takes some minutes. Lamps under roofs and bridges are mostly missing. Only worlds under an open sky have it.
+- **Night** makes the world dark, with the light of its lamps on streets and walls. Up close it also lights what lies under roofs and bridges, and windows glow where a lamp shines behind them. New lamps show once the server has saved the land around them, which takes some minutes. Only worlds under an open sky have it.
 - **Height colours** go from violet for low land over green to yellow for what is high. The sea keeps its own colour.
 - **Contour lines** run at every 5 blocks of height, also around buildings, and at every 10, 20 or more the farther away you are.
 - **Sea level** has a slider that raises the sea by up to 100 blocks and shows what would be under water: the deeper, the darker. It says which land lies lower than that, also behind a dam, and not how water would flow there.

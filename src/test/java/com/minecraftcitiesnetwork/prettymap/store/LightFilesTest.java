@@ -49,6 +49,26 @@ class LightFilesTest {
     }
 
     @Test
+    void lightUnderCoverComesBackAsItWas() throws IOException {
+        byte[][] chunks = new byte[LightFiles.CHUNKS][];
+        chunks[5] = new byte[12 * 512];
+        chunks[1023] = new byte[12 * 512];
+        chunks[5][0] = 7;
+        chunks[5][12 * 512 - 1] = 15;
+        chunks[1023][700] = 1;
+        LightFiles files = new LightFiles(this.map);
+        files.putBoxes(-3, 7, chunks);
+        files.saveList();
+        Assertions.assertEquals(Set.of("3/-3_7.gz"), list().keySet());
+        Assertions.assertArrayEquals(chunks, new LightFiles(this.map).boxes(-3, 7));
+        // Dark again
+        files.putBoxes(-3, 7, new byte[LightFiles.CHUNKS][]);
+        files.saveList();
+        Assertions.assertEquals(Set.of(), list().keySet());
+        Assertions.assertArrayEquals(new byte[LightFiles.CHUNKS][], files.boxes(-3, 7));
+    }
+
+    @Test
     void fromFartherAwayTheSamePlaceShines() throws IOException {
         char[] cells = new char[CELLS];
         cells[4 * 256 + 9] = 70 << 4 | 15;

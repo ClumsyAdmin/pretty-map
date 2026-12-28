@@ -53,6 +53,7 @@ final class LightDrawing {
         private final int[] savedAt;
         private int[] note;
         private char[] cells;
+        private byte[][] boxes;
         private boolean hasFailed;
 
         private Work(@NotNull ChunkPlace region, long touched, int @NotNull [] savedAt) {
@@ -152,6 +153,7 @@ final class LightDrawing {
             note = new int[RegionFolder.CHUNKS + 1];
             note[0] = cut;
             work.cells = new char[LightFiles.WIDE * LightFiles.WIDE];
+            work.boxes = new byte[LightFiles.CHUNKS][];
         }
         work.note = note;
         for (int i = 0; i < RegionFolder.CHUNKS; i++) {
@@ -171,6 +173,7 @@ final class LightDrawing {
     private void read(@NotNull Work work) throws IOException {
         if (work.cells == null && !work.chunks.isEmpty()) {
             work.cells = this.files.cells(work.region.x(), work.region.z());
+            work.boxes = this.files.boxes(work.region.x(), work.region.z());
         }
         for (int i = 0; i < AT_ONCE && !work.chunks.isEmpty(); i++) {
             int chunk = work.chunks.poll();
@@ -187,6 +190,7 @@ final class LightDrawing {
         }
         if (work.cells != null) {
             this.files.put(work.region.x(), work.region.z(), work.cells);
+            this.files.putBoxes(work.region.x(), work.region.z(), work.boxes);
             this.files.saveList();
             // Last, so that nothing counts as read that is not on disk yet
             this.files.saveNote(work.region.x(), work.region.z(), work.note);
@@ -203,9 +207,12 @@ final class LightDrawing {
         int cut = this.shown.cut(Math.floorDiv(x, PATCH), Math.floorDiv(z, PATCH));
         List<LitSection> sections = cut == LandCut.NOTHING ? null : this.regions.litChunk(x, z);
         char[] cells = new char[LampLight.CELLS * LampLight.CELLS];
+        work.boxes[chunk] = null;
         if (sections != null) {
-            cells = this.light.cells(sections, (column, row) -> cut == LandCut.WHOLE
+            LampLight.Lit lit = this.light.find(sections, (column, row) -> cut == LandCut.WHOLE
                     || this.shown.holds(x * CHUNK + column, z * CHUNK + row));
+            cells = lit.cells();
+            work.boxes[chunk] = lit.boxes();
         }
         int corner = (chunk / REGION * LightFiles.WIDE + chunk % REGION) * LampLight.CELLS;
         for (int row = 0; row < LampLight.CELLS; row++) {

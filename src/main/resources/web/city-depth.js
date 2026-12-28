@@ -76,9 +76,9 @@ float heightOf(float depth, vec2 place) {
 const spots = [];
 
 /** Copies how far away everything in the picture is. Water and glass hide nothing on the film. Here they count, as the land does. */
-export function copyDepth(gl, camera, film, city) {
+export function copyDepth(gl, camera, film, city, needsBehind) {
 	const { width, height } = gl.canvas, spot = spots[film.points] ??= findSpot(gl, film.points, DEPTH_UNIT);
-	return { spot, texture: film.copyDepth(() => city.drawClearDepth(moved(camera, spot, width, height))) };
+	return { spot, behind: needsBehind ? film.copyDepthBehind() : null, texture: film.copyDepth(() => city.drawClearDepth(moved(camera, spot, width, height))) };
 }
 
 /** Tells a program that begins with `PLACE` what it needs for that. `at` is where its settings are. */

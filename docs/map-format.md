@@ -220,6 +220,12 @@ half of a byte first: how bright the lamps make the land there, from 0 to 15 as 
 that is not 0: by how much the height of that light, in steps of two blocks from the bottom of the world, differs from that of the
 lit cell before, modulo 256. The first counts from 0.
 
+What lies under roofs, on bridges below others and in rooms is in `light/3/<x>_<z>.gz?v=<version>`, with x and z as on level 0. It holds
+boxes of 2 x 2 blocks and 4 of height, but only those that daylight reaches as well, as nobody sees the rest from outside. 8 x 8 x 8 boxes
+are a brick, so a chunk has 12 of them on top of each other. First come 1536 bytes with a bit for each brick, the lowest bit of a byte first: those of
+the first chunk from bottom to top, and then the next chunk to the east. For each bit that is set come 256 bytes: four bits of light for each box,
+from west to east, then north to south, then upwards. The box with the highest block of a place stays dark, or its light would shine onto the roof.
+
 Light comes from what the server saved with each chunk, so a new lamp shows some minutes after it was placed. `light/saved/` is what
 the plugin remembers to find chunks that were saved again. No page gets it.
 

@@ -54,7 +54,7 @@ const night = new Late(async gl => (await import('./night-painter.js')).makeNigh
 
 const relief = {
 	draw(camera, film, city) {
-		const now = wanted(), { gl, about } = view, depths = copyDepth(gl, camera, film, city);
+		const now = wanted(), { gl, about } = view, depths = copyDepth(gl, camera, film, city, now.isNight && camera.blocksPerPixel < (night.painter?.roomsUntil ?? 0));
 		if (now.isNight) night.painter?.draw(camera, about, depths);
 		if (now.isHeights) heights.painter?.draw(camera, about, depths, now);
 	},

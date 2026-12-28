@@ -113,17 +113,19 @@ final class ChunkNbt {
         Blocks blocks = null;
         Biomes biomes = Biomes.PLAINS;
         byte[] light = null;
+        byte[] sky = null;
         for (int type = this.in.get(); type != 0; type = this.in.get()) {
             switch (string()) {
                 case "Y" -> y = ((Number) value(type)).intValue();
                 case "block_states" -> blocks = blocks(type);
                 case "biomes" -> biomes = biomes(type);
                 case "BlockLight" -> light = light(type, hasLight);
+                case "SkyLight" -> sky = light(type, hasLight);
                 default -> skip(type);
             }
         }
         return blocks == null || blocks.kinds.length == 0 ? null
-                : new LitSection(new ChunkSection(y, blocks.kinds, blocks.data, biomes), light);
+                : new LitSection(new ChunkSection(y, blocks.kinds, blocks.data, biomes), light, sky);
     }
 
     private byte @Nullable [] light(int type, boolean isWanted) {

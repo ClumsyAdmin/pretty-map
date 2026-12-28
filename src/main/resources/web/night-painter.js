@@ -2,7 +2,12 @@
 import { copyDepth, paintOver, PLACE, setPlace, WHOLE } from './city-depth.js';
 import { wayAround } from './globe.js';
 import { makeProgramAside } from './graphics.js';
+import { ROOMS } from './rooms.js';
 import { cellOf, KEPT_CELLS, Lamps, LEVELS } from './lamps.js';
+
+/** Farther away than so many blocks in a pixel nobody sees into rooms. */
+const ROOMS_UNTIL = 1;
+const BEHIND_UNIT = 10;
 
 const SHADERS = {
 	vertex: WHOLE,
@@ -13,6 +18,9 @@ uniform ivec2 corners[${LEVELS}];   // the first cells that are kept of each lev
 uniform vec2 world;                 // where the middle of the world is
 uniform float around;               // so many blocks lead once around a planet, or 0
 uniform float finest;               // the first level there is
+uniform highp sampler2D behind;      // the depths without glass
+uniform bool hasRooms, isGlow;
+${ROOMS}
 out vec4 result;
 
 const vec3 NIGHT = vec3(.27, .33, .50), SKY = vec3(.16, .20, .32), LAMP = vec3(1.1, .88, .55);
@@ -43,17 +51,34 @@ void main() {
 	// The chip works these out from pixels beside each other, so before anything ends early
 	vec3 here = vec3(onMap.x, height, onMap.y), side = cross(dFdx(here), dFdy(here));
 	if (isSky) {
+		if (isGlow) discard;
 		result = vec4(SKY, 1);
 		return;
 	}
 	if (around > 0.) onMap.x -= round(onMap.x / around) * around;
-	// What falls on a wall is the light of the land before it
 	float steep = length(side);
-	if (steep > 0.) onMap += side.xz / steep * (dot(side, ray) > 0. ? -1.5 : 1.5);
+	vec3 way = steep > 0. ? side / steep * (dot(side, ray) > 0. ? -1. : 1.) : vec3(0, 1, 0);   // out of the wall
+	vec2 whole = onMap + world;
+	float under = 0., inside = 0.;
+	if (hasRooms) {
+		float wall = smoothstep(.5, .8, length(way.xz));
+		bool isGlass = depth < texelFetch(behind, ivec2(gl_FragCoord.xy), 0).x;
+		if (isGlow && !isGlass) discard;
+		under = roomLight(vec3(whole.x, height, whole.y) + way * vec3(1.2, 2, 1.2));
+		// The light in the room behind a window
+		if (wall > 0. && isGlass) inside = wall * max(roomLight(vec3(whole.x, height, whole.y) - way * 2.),
+			roomLight(vec3(whole.x, height, whole.y) - way * 4.));
+	}
+	if (isGlow) {
+		result = vec4(vec3(1., .72, .34) * pow(inside / 15., 1.3) * .5, 1);
+		return;
+	}
+	onMap += way.xz * 1.5;
 	float rough = clamp(log2(pixel * far / 1.5) / 2., finest, ${(LEVELS - 1).toFixed(1)});
 	int level = int(rough);
 	float light = isOpenSea(depth, place) ? 0. : lightOf(level, onMap + world, height);
 	if (fract(rough) > 0. && level < ${LEVELS - 1} && !isOpenSea(depth, place)) light = mix(light, lightOf(level + 1, onMap + world, height), fract(rough));
+	light = max(light, max(under, inside));
 	float fog = clamp((length(ray) * far - fogFrom) / fogFrom, 0., 1.);
 	result = vec4(min(vec3(1), mix(NIGHT, SKY, fog) + LAMP * pow(light / 15., 1.1) * (1. - .85 * fog)), 1);
 }`,
@@ -70,6 +95,7 @@ class NightPainter {
 	/** The lamps of one world. */
 	#lamps = null;
 	#folder;
+	roomsUntil = ROOMS_UNTIL;
 
 	constructor(gl, program) {
 		this.#gl = gl;
@@ -89,8 +115,22 @@ class NightPainter {
 		gl.uniform2f(at.world, middleX, middleZ);
 		gl.uniform1f(at.around, around);
 		gl.uniform1f(at.finest, this.#lamps.finest);
+		const { rooms } = this.#lamps, hasRooms = camera.blocksPerPixel < ROOMS_UNTIL && Boolean(depths.behind);
+		gl.uniform1i(at.hasRooms, hasRooms);
+		gl.uniform1i(at.isGlow, false);
+		// Samplers of two kinds may never share a unit, also when nobody asks them
+		rooms.show(at, x, camera.z, hasRooms);
+		gl.uniform1i(at.behind, BEHIND_UNIT);
+		if (hasRooms) {
+			gl.activeTexture(gl.TEXTURE0 + BEHIND_UNIT);
+			gl.bindTexture(gl.TEXTURE_2D, depths.behind);
+		}
 		// Colours below times these
 		paintOver(gl, gl.ZERO, gl.SRC_COLOR);
+		if (!hasRooms) return;
+		// A lit window is brighter than its glass by day
+		gl.uniform1i(at.isGlow, true);
+		paintOver(gl, gl.ONE, gl.ONE);
 	}
 
 	/** Gives the memory back until the next picture. */

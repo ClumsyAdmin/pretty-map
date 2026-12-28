@@ -36,6 +36,8 @@ export class Film {
 	#points = 0;
 	/** A copy of the picture, so that something can move in front of it: { frame, colours, depth }. */
 	#kept = null;
+	/** How far away everything is behind glass and water: { frame, depth }. */
+	#behind = null;
 	#isKept = false;
 	#showing;
 
@@ -70,6 +72,16 @@ export class Film {
 		more();
 		gl.bindFramebuffer(gl.FRAMEBUFFER, this.#frame);
 		return this.#kept.depth;
+	}
+
+	/** Copies only how far away everything is on the film, where glass and water do not count. Returns the texture. */
+	copyDepthBehind() {
+		const gl = this.#gl, area = [0, 0, this.#width, this.#height];
+		this.#behind ??= this.#makeCopy();
+		gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.#behind.frame);
+		gl.blitFramebuffer(...area, ...area, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, this.#frame);
+		return this.#behind.depth;
 	}
 
 	/** Copies what is on the film so far. That takes memory, so it is only done while something moves. */
@@ -177,6 +189,11 @@ export class Film {
 		for (const buffer of this.#buffers) this.#gl.deleteRenderbuffer(buffer);
 		this.#frame = null;
 		this.#buffers = [];
+		if (this.#behind) {
+			this.#gl.deleteFramebuffer(this.#behind.frame);
+			this.#gl.deleteTexture(this.#behind.depth);
+			this.#behind = null;
+		}
 		if (!this.#kept) return;
 		this.#gl.deleteFramebuffer(this.#kept.frame);
 		this.#gl.deleteTexture(this.#kept.colours);
