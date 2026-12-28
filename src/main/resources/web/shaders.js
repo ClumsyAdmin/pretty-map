@@ -98,6 +98,13 @@ vec3 lightOf(int side, float corner, float sky) {
 }
 `;
 
+/** Rough cells of water stand a little higher than the fine water beside them. In the shade, that step would be a dark line. */
+const WATERY = `
+float watery(vec3 own) {
+	return 1. - smoothstep(.04, .1, distance(own, vec3(.145, .408, .447)));
+}
+`;
+
 /** Real blocks with their pictures. */
 export const BLOCKS = {
 	vertex: START + FACE + `
@@ -200,7 +207,7 @@ void main() {
 	open = float(face.x >> uint(24 + 2 * (gl_VertexID & 3)) & 3u) / 3.;
 	kind = face.y & 32767u | uint(side) << 15 | (face.y >> 26 & 7u) << 18 | (face.y >> 15 & 1u) << 21;
 }`,
-	fragment: FRAGMENT_START + FADE + GONE + LIGHT + `
+	fragment: FRAGMENT_START + FADE + GONE + LIGHT + WATERY + `
 uniform sampler2D skin;
 in vec2 inPiece;
 in float open;
@@ -212,7 +219,11 @@ void main() {
 	if (g >= amount || g < goneAt(inPiece)) discard;
 	vec3 own = vec3(kind >> 10 & 31u, kind >> 5 & 31u, kind & 31u) / 31.;
 	if ((kind >> 21 & 1u) == 1u) own = worn.rgb / max(worn.a, .01);
-	result = vec4(fog(own * lightOf(int(kind >> 15 & 7u), open, float(kind >> 18 & 7u) / 6.)), 1);
+	int side = int(kind >> 15 & 7u);
+	float sky = float(kind >> 18 & 7u) / 6.;
+	vec3 light = lightOf(side, open, sky);
+	if (side != 3) light = mix(light, lightOf(3, 1., 1.), watery(own));
+	result = vec4(fog(own * light), 1);
 }`,
 };
 
@@ -241,7 +252,7 @@ void main() {
 	gl_Position = goneHere == 1. ? vec4(0, 0, 2, 1) : matrix * vec4(bend(top + corner + at), 1);
 	kind = face.y & 65535u | uint(side) << 16;
 }`,
-	fragment: FRAGMENT_START + FADE + `
+	fragment: FRAGMENT_START + FADE + WATERY + `
 flat in uint kind;
 flat in float goneHere;
 
@@ -250,7 +261,8 @@ void main() {
 	if (g >= amount || g < goneHere) discard;
 	uint side = kind >> 16;
 	vec3 own = vec3(kind >> 11 & 31u, kind >> 5 & 63u, kind & 31u) / vec3(31, 63, 31);
-	result = vec4(fog(own * (side == 3u ? 1. : side == 0u ? .6 : side == 1u ? .72 : side == 5u ? .82 : .66)), 1);
+	float light = side == 3u ? 1. : side == 0u ? .6 : side == 1u ? .72 : side == 5u ? .82 : .66;
+	result = vec4(fog(own * mix(light, 1., watery(own))), 1);
 }`,
 };
 
