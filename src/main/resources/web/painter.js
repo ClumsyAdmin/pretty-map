@@ -3,7 +3,7 @@ import { BIOMES_UNIT, drawFaces, FACES_UNIT, loadTextures, makeCorners, SKIN_UNI
 import { BLOCKS, LAST_CELLS, PROPS, widthOf } from './levels.js';
 import { BIOMES_WIDE } from './piece.js';
 import { touch } from './redraw.js';
-import { BLOCKS as BLOCK_SHADERS, CELLS, COLUMNS, SEA } from './shaders.js';
+import { BLOCKS as BLOCK_SHADERS, CELLS, COLUMNS, MIXED_BLOCKS, SEA } from './shaders.js';
 import { Waters } from './waters.js';
 import { LOOKS } from './worlds.js';
 
@@ -11,11 +11,15 @@ import { LOOKS } from './worlds.js';
 const ROOMS_UNTIL = 150, SMALL_UNTIL = 220;
 
 const TRY_AGAIN = 5000;
+/** The open sea, until the page knows the map's own. */
+const WATER = [.17, .32, .58];
+/** Where the colours of grass, leaves and water lie among the tints. */
+const FIRST_PAINT = 3, LAST_PAINT = 12;
 /** So many blocks wide is the place of one biome. */
 const BIOME = 4;
 
 /** Long before the first picture: these take the graphics chip a while. */
-export const startPainter = gl => startPrograms(gl, BLOCK_SHADERS, CELLS, COLUMNS, SEA);
+export const startPainter = gl => startPrograms(gl, BLOCK_SHADERS, CELLS, COLUMNS, SEA, MIXED_BLOCKS);
 
 export class Painter {
 	#gl;
@@ -24,13 +28,16 @@ export class Painter {
 	#cells;
 	#columns;
 	#sea;
+	/** For pieces of blocks with several biomes. */
+	#mixed;
 	#corners;
 	#textures = [];
 	#tints;
 	#waters = new Waters();
-	/** How the usual biome paints blocks. A piece says nothing when that is its only one. */
+	/** What blocks are painted with in the usual biome. A piece says nothing when that is its only one. */
 	#usual;
-	/** What the shaders know of that at the moment. */
+	/** Which of the two programs for blocks is in use, and the biome that the one for a single biome knows. */
+	#inUse;
 	#shown;
 	/** Draws furniture and the like, once there is any in the picture. */
 	#props;
@@ -44,7 +51,7 @@ export class Painter {
 	constructor(gl, city, programs) {
 		this.#gl = gl;
 		this.#city = city;
-		[this.#blocks, this.#cells, this.#columns, this.#sea] = programs();
+		[this.#blocks, this.#cells, this.#columns, this.#sea, this.#mixed] = programs();
 		this.#corners = makeCorners(gl);
 	}
 
@@ -53,7 +60,7 @@ export class Painter {
 		for (const texture of this.#textures) this.#gl.deleteTexture(texture);
 		this.#textures = loadTextures(this.#gl, table, pictures);
 		this.#tints = tints.flat();
-		this.#usual = this.#tints.slice(3, 12);
+		this.#usual = this.#tints.slice(FIRST_PAINT, LAST_PAINT);
 	}
 
 	draw(items, camera) {
@@ -122,19 +129,13 @@ export class Painter {
 
 	#drawBlocks(items, camera) {
 		if (!this.#tints) return; // the shapes are still on their way
-		const gl = this.#gl, at = this.#use(this.#blocks, camera);
-		gl.uniform1i(at.quads, 0);
-		gl.uniform1i(at.pictures, 1);
-		gl.uniform1i(at.biomes, BIOMES_UNIT);
-		this.#startBiomes(at, camera);
-		gl.uniform3fv(at['tints[0]'], this.#tints);
-		gl.uniform1f(at.lens, camera.d / camera.reach);
-		gl.uniform1f(at.clear, 0);
+		const gl = this.#gl;
+		this.#startBlocks(items, camera, 0);
 		gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
 		for (const { piece, distance, amount } of items) {
 			if (!piece.solid) continue;
+			const at = this.#showBiomes(piece, camera);
 			gl.uniform1f(at.amount, amount);
-			this.#showBiomes(piece, at, camera);
 			// The faces lie in groups: outside, small parts, rooms. Each has the six sides and the slanted ones
 			const groups = distance < ROOMS_UNTIL ? 3 : distance < SMALL_UNTIL ? 2 : 1;
 			this.#drawSides(piece, groups * 7, 7, at, camera);
@@ -142,28 +143,42 @@ export class Painter {
 		gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
 	}
 
-	/** Has to come before the pieces of a picture. */
-	#startBiomes(at, { right, up, back }) {
-		const texels = 1 / (BIOME * BIOMES_WIDE);
-		this.#gl.uniformMatrix3x2fv(at.across, false, [right[0], right[2], up[0], up[2], -back[0], -back[2]].map(part => part * texels));
-		this.#shown = undefined;
+	/** Gets both programs ready. That for several biomes only when it is needed. */
+	#startBlocks(items, camera, clear) {
+		const gl = this.#gl, { right, up, back } = camera, texel = 1 / (BIOME * BIOMES_WIDE);
+		const across = [right[0], right[2], up[0], up[2], -back[0], -back[2]].map(part => part * texel);
+		for (const program of items.some(({ piece }) => piece.biomes?.texture) ? [this.#mixed, this.#blocks] : [this.#blocks]) {
+			const at = this.#use(program, camera);
+			gl.uniform1i(at.quads, 0);
+			gl.uniform1i(at.pictures, 1);
+			gl.uniform3fv(at['tints[0]'], this.#tints);
+			gl.uniform1f(at.lens, camera.d / camera.reach);
+			gl.uniform1f(at.clear, clear);
+			if (!at.biomes) continue;
+			gl.uniform1i(at.biomes, BIOMES_UNIT);
+			gl.uniformMatrix3x2fv(at.across, false, across);
+		}
+		this.#inUse = this.#blocks;
+		this.#shown = null;
 	}
 
-	/** Says how grass, leaves and water look in a piece. Most have a single biome, and many of them the same. */
-	#showBiomes({ x, z, biomes }, at, { eye }) {
-		const gl = this.#gl, width = widthOf(BLOCKS);
-		if (biomes === this.#shown) return;
-		this.#shown = biomes;
-		gl.uniform1i(at.isMixed, biomes?.texture ? 1 : 0);
-		if (!biomes?.texture) {
-			gl.uniform3fv(at['biome[0]'], biomes ? Array.from(biomes.colours, part => part / 255) : this.#usual);
-			return;
+	/** Says how grass, leaves and water look in a piece. Returns where the program that draws it has its numbers. */
+	#showBiomes({ x, z, biomes }, { eye }) {
+		const gl = this.#gl, width = widthOf(BLOCKS), program = biomes?.texture ? this.#mixed : this.#blocks, { at } = program;
+		if (program !== this.#inUse) gl.useProgram(program.program);
+		this.#inUse = program;
+		if (biomes?.texture) {
+			const over = (eye, corner) => ((eye - corner * width) / BIOME + 1) / BIOMES_WIDE;
+			gl.uniform2f(at.eyeOver, over(eye[0], x), over(eye[2], z));
+			gl.activeTexture(gl.TEXTURE0 + BIOMES_UNIT);
+			gl.bindTexture(gl.TEXTURE_2D_ARRAY, biomes.texture);
+			gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
+		} else if (biomes !== this.#shown) {
+			const paints = biomes ? Array.from(biomes.colours, part => part / 255) : this.#usual;
+			gl.uniform3fv(at['tints[0]'], [...this.#tints.slice(0, FIRST_PAINT), ...paints]);
+			this.#shown = biomes;
 		}
-		const over = (eye, corner) => ((eye - corner * width) / BIOME + 1) / BIOMES_WIDE;
-		gl.uniform2f(at.eyeOver, over(eye[0], x), over(eye[2], z));
-		gl.activeTexture(gl.TEXTURE0 + BIOMES_UNIT);
-		gl.bindTexture(gl.TEXTURE_2D_ARRAY, biomes.texture);
-		gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
+		return at;
 	}
 
 	#drawProps(items, camera) {
@@ -241,10 +256,11 @@ export class Painter {
 	}
 
 	#drawSea(camera) {
-		const gl = this.#gl, at = this.#use(this.#sea, camera), { sea, middle, radius } = this.#city.about;
+		const gl = this.#gl, at = this.#use(this.#sea, camera), { sea, middle, radius, water = WATER } = this.#city.about;
 		gl.uniform3f(at.at, 0, sea + 61 - camera.eye[1], 0);
 		gl.uniform2f(at.middle, middle[0] - camera.eye[0], middle[1] - camera.eye[2]);
 		gl.uniform1f(at.land, radius - 20);
+		gl.uniform3fv(at.water, water);
 		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 	}
 
@@ -255,12 +271,11 @@ export class Painter {
 		gl.enable(gl.BLEND);
 		gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 		gl.depthMask(false);
-		const at = this.#use(this.#blocks, camera);
-		gl.uniform1f(at.clear, 1);
+		this.#startBlocks(items, camera, 1);
 		for (const { piece, amount } of items) {
 			if (!piece.clear) continue;
+			const at = this.#showBiomes(piece, camera);
 			gl.uniform1f(at.amount, amount);
-			this.#showBiomes(piece, at, camera);
 			this.#drawAll(piece, piece.clear, at, camera);
 		}
 		gl.depthMask(true);

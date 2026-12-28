@@ -4,6 +4,7 @@ import { discard, upload, uploadBiomes, uploadSkin } from './graphics.js';
 import { BLOCKS, COARSEST, LAST_CELLS, nameOf, namesAbove, PICTURES, PROPS, ROUGH, TALLEST, widthOf } from './levels.js';
 import { Pictures } from './pictures.js';
 import { touch, wake } from './redraw.js';
+import { mostOf, watersOf } from './sea.js';
 
 /** Files on their way at the same time, and those among them that are only loaded ahead. */
 const FILES_AT_ONCE = 20, FILES_AHEAD = 6;
@@ -280,6 +281,7 @@ export class Pieces {
 		this.#measured.meshMs += mesh.ms;
 		this.#measured.meshes++;
 		this.#drop(piece);
+		if (piece.level === COARSEST) this.#noteWater(piece, mesh.solid);
 		piece.solid = upload(this.#gl, mesh.solid);
 		piece.clear = upload(this.#gl, mesh.clear);
 		piece.skin = uploadSkin(this.#gl, mesh.skin);
@@ -292,6 +294,11 @@ export class Pieces {
 		piece.state = 'here';
 		this.#noteTop(piece.level, piece.x, piece.z, (piece.lowest + piece.height) * widthOf(piece.level) / 64);
 		if (!piece.isAhead) touch();
+	}
+
+	#noteWater(piece, faces) {
+		piece.waters = watersOf(piece, faces, this.#city.about);
+		this.#city.about.water = mostOf([...this.#pieces.values()].map(({ waters }) => waters).filter(Boolean));
 	}
 
 	#drop(piece) {

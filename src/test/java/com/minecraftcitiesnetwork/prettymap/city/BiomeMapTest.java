@@ -114,6 +114,23 @@ class BiomeMapTest {
         }
     }
 
+    /** The sea bed often has another one. */
+    @Test
+    void waterHasTheBiomeOfItsSurface() {
+        Patch patch = new PatchBuilder(LOOKS).build(new PatchView(0, 0, WorldKind.LAND), (chunkX, chunkZ) -> List.of(
+                new ChunkSection(-4, new String[] {"minecraft:stone"}, null, Biomes.of(all("test:cold"))),
+                new ChunkSection(-3, new String[] {"minecraft:water"}, null, Biomes.of(all("test:cold"))),
+                new ChunkSection(-2, new String[] {"minecraft:water"}, null, Biomes.of(all("test:marsh")))));
+        List<BiomeColours> read = first(patch, 0).biomes();
+        Assertions.assertEquals(LOOKS.biome("test:marsh", 0, 0), read.getFirst());
+    }
+
+    private static @NotNull String @NotNull [] all(@NotNull String name) {
+        String[] names = new String[64];
+        Arrays.fill(names, name);
+        return names;
+    }
+
     @Test
     void cellsSayThatTheyAreWater() {
         for (int level = 1; level <= 2; level++) {

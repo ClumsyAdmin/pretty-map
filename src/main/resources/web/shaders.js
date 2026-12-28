@@ -92,7 +92,7 @@ float watery(vec3 own) {
 `;
 
 /** Real blocks with their pictures. */
-export const BLOCKS = {
+const blocks = tintOf => ({
 	vertex: START + FACE + `
 uniform sampler2D quads;
 centroid out vec2 uv;   // never past the end of its part of a picture
@@ -125,27 +125,14 @@ void main() {
 uniform sampler2DArray pictures;
 uniform float clear;   // 1 while glass and water are drawn
 uniform float lens;
-uniform vec3 tints[8];
-// What the biome paints grass, leaves and water with, which are the tints 1 to 3: the same all over the piece, or mixed
-uniform vec3 biome[3];
-uniform bool isMixed;
-uniform sampler2DArray biomes;
-uniform mat3x2 across;   // turns a direction into a way on that picture
-uniform vec2 eyeOver;   // where on it the eye is
+uniform vec3 tints[8];   // 1 to 3 are what the biome paints grass, leaves and water with
 centroid in vec2 uv;
 in float open;
 flat in uint kind;
 
 const vec3 PANE = vec3(.47, .60, .70), SKY = vec3(.663, .804, .918);
 
-vec3 tintOf(int painted) {
-	if (painted < 1 || painted > 3) return tints[painted];
-	if (!isMixed) return biome[painted - 1];
-	// Few pixels need the place, so the corners need not hand it over
-	vec2 place = across * vec3(gl_FragCoord.xy * lookAt.xy + lookAt.zw, 1) / gl_FragCoord.w + eyeOver;
-	return textureLod(biomes, vec3(place, painted - 1), 0.).rgb;
-}
-
+${tintOf}
 void main() {
 	// Glass and water as well: laid over what stands in for them they would be there twice, and too bright
 	if (grain() >= amount) discard;
@@ -180,7 +167,28 @@ void main() {
 	}
 	result = vec4(fog(shown), colour.a);
 }`,
-};
+});
+
+/** Most pieces have one biome. They have a program of their own, as even asking whether there are more takes time. */
+export const BLOCKS = blocks(`
+vec3 tintOf(int painted) {
+	return tints[painted];
+}
+`);
+
+/** For pieces in which biomes run into each other. */
+export const MIXED_BLOCKS = blocks(`
+uniform sampler2DArray biomes;   // colours of grass, leaves and water
+uniform mat3x2 across;   // turns a direction into a way on them
+uniform vec2 eyeOver;   // where on them the eye is
+
+vec3 tintOf(int painted) {
+	if (painted < 1 || painted > 3) return tints[painted];
+	// Few pixels need the place, so the corners need not hand it over
+	vec2 place = across * vec3(gl_FragCoord.xy * lookAt.xy + lookAt.zw, 1) / gl_FragCoord.w + eyeOver;
+	return textureLod(biomes, vec3(place, painted - 1), 0.).rgb;
+}
+`);
 
 /** Cells of 2 or 4 blocks, each in one colour. The highest ones wear a picture on top. */
 export const CELLS = {
@@ -301,14 +309,15 @@ void main() {
 	place = vec3(s.x * 60000., at.y, -s.y * 60000.);
 	gl_Position = matrix * vec4(place, 1);
 }`,
-	fragment: FRAGMENT_START + `
+	fragment: FRAGMENT_START + LIGHT + `
 uniform vec2 middle;
+uniform vec3 water;
 uniform float land;
 in vec3 place;
 
 void main() {
 	if (distance(place.xz, middle) < land) discard;
 	// All the way, or its far end would be a line across the sky
-	result = vec4(fog(vec3(.182, .322, .580), 1.), 1);
+	result = vec4(fog(water * lightOf(3, 1., 1.), 1.), 1);
 }`,
 };

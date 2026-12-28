@@ -284,14 +284,24 @@ public final class PatchBuilder {
         return all;
     }
 
-    /** Biomes lie above each other too. What counts is the one of the highest ground, as what stands on it is mostly in the same. */
+    /**
+     * Biomes lie above each other too. What counts is the one of the highest ground, as what stands on it is mostly in the
+     * same, and in water that of its surface.
+     */
     private void readBiomes(@NotNull PatchView view, @NotNull Box chunk, @NotNull List<ChunkSection> sections) {
         for (int z = chunk.z(); z < chunk.endZ(); z += BiomeMap.CELL) {
             for (int x = chunk.x(); x < chunk.endX(); x += BiomeMap.CELL) {
                 int ground = 1;
+                int highest = 0;
                 for (int i = 0; i < BiomeMap.CELL * BiomeMap.CELL; i++) {
                     int column = (z - this.box.z() + i / BiomeMap.CELL) * this.box.wide() + x - this.box.x() + i % BiomeMap.CELL;
-                    ground = Math.max(ground, this.outsideFrom[column]);
+                    if (this.outsideFrom[column] > ground) {
+                        ground = this.outsideFrom[column];
+                        highest = column;
+                    }
+                }
+                while (ground < this.height && this.looks.isWater(this.blocks[highest * this.height + ground])) {
+                    ground++;
                 }
                 view.biomes.put(x / BiomeMap.CELL, z / BiomeMap.CELL, this.looks.biome(biomeAt(sections, x, ground - 1, z),
                         view.patchX * Patch.SIZE - MARGIN + x + BiomeMap.CELL / 2,
