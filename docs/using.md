@@ -58,6 +58,8 @@ With `only-flat: true` in `settings.yml` nobody can tilt or turn the map, and it
 
 People can search for players, for the names of markers in all layers of the open world, also in those that are switched off, and for coordinates such as `120 -40`.
 
+The clock beside the coordinates tells the time in the world: a day there lasts 20 minutes, and begins at 06:00.
+
 The map shows the coordinates under the mouse and how high the ground is there, and on a phone those in the middle of the map. A click there copies x and z, as `2814 ~ 4152`, which can be pasted into commands such as `/tp`. With `copy-coordinates-as: '{x} {z}'` in `settings.yml` it is the numbers alone. A right-click on the map offers the coordinates of that place, and a click on a player or a marker shows theirs.
 
 ## Measuring

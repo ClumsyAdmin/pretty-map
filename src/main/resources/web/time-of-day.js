@@ -1,5 +1,6 @@
 // How light the map is: day, night, or as light as it is in the world now. The server says what time it is there once, and
-// again when that jumps. In between a clock runs here, and the picture changes only while it gets dark or light.
+// again when that jumps. In between a clock runs here, and the picture changes only while it gets dark or light. The strip with
+// the coordinates also shows the time.
 import { forGood } from './keep.js';
 import { parts } from './parts.js';
 
@@ -10,7 +11,10 @@ const DUSK = [12_040, 13_670], DAWN = [22_330, 23_960];
 /** So many pictures until it is dark. Nobody sees the difference between two. */
 const STEPS = 40;
 
-const row = document.createElement('div');
+/** The day begins at six in the morning. The clock shows every fifth minute, which is about every four seconds. */
+const MORNING = 6, HOUR = 1000, MINUTES = 5, SHOWN = HOUR * MINUTES / 60;
+
+const clock = document.querySelector('#clock'), row = document.createElement('div');
 const buttons = Object.entries(KINDS).map(([kind, name]) => {
 	const button = document.createElement('button');
 	button.type = 'button';
@@ -27,7 +31,7 @@ row.setAttribute('role', 'group');
 row.setAttribute('aria-label', 'Time of day');
 row.append(...buttons.map(([, button]) => button));
 
-let chosen = forGood.get(KEY), told = null, timer, onChange = () => { };
+let chosen = forGood.get(KEY), told = null, timer, clockTimer, onChange = () => { };
 if (!(chosen in KINDS)) chosen = null;
 
 const kindNow = () => chosen ?? view.about.timeOfDay ?? 'day';
@@ -59,17 +63,29 @@ function renew() {
 	onChange();
 }
 
+/** Only its text changes, so the picture is not drawn for it. */
+function showClock() {
+	clearTimeout(clockTimer);
+	clock.hidden = !told || view.about.kind !== 'land';
+	if (clock.hidden) return;
+	const time = timeNow(), step = Math.floor(time / SHOWN + 1e-6), minutes = step * MINUTES + MORNING * 60;
+	clock.textContent = [minutes / 60 % 24, minutes % 60].map(part => String(Math.floor(part)).padStart(2, '0')).join(':');
+	if (told.runs) clockTimer = setTimeout(showClock, Math.ceil((step + 1) * SHOWN - time) * TICK_MS);
+}
+
 /** What stands in the list of layers. `change` is called whenever it may be darker or lighter than before. */
 export function timeRow(change) {
 	onChange = change;
 	parts.on(':time', {
 		hear(news) {
 			told = { ...news, at: Date.now() };
+			showClock();
 			renew();
 		},
 		forget() {
 			told = null;
 			clearTimeout(timer);
+			showClock();
 		},
 	});
 	renew();
