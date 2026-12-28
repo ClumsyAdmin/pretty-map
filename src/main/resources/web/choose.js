@@ -34,16 +34,16 @@ export class Chooser {
 	}
 
 	/**
-	 * Returns what to draw as { piece, distance }. Finer pieces lie over coarser ones that stand in for the rest.
+	 * Returns what to draw as { piece, distance, isRest }. Finer pieces lie over coarser ones that stand in for the rest.
 	 * @param detail how far real blocks reach, in pieces, and how many times its width everything coarser does
 	 */
 	choose(detail) {
 		return this.#start(detail, false);
 	}
 
-	/** Only sends for the pieces just outside the picture, and for the rough city on all sides. */
+	/** Sends for the pieces just outside the picture, and for the rough city on all sides. Returns those that are here. */
 	lookAhead(detail) {
-		this.#start(detail, true);
+		return this.#start(detail, true);
 	}
 
 	#start(detail, isAhead) {
@@ -66,7 +66,7 @@ export class Chooser {
 		const piece = isWanted ? this.#pieces.get(level, x, z, turn, this.#isAhead) : this.#pieces.find(level, x, z);
 		if (isSplit && this.#visitFiner(level, x, z, (...place) => this.#visit(...place, chosen))) return true;
 		if (piece?.state === 'here') {
-			chosen.push({ piece, distance });
+			chosen.push({ piece, distance, isRest: isSplit });
 			return true;
 		}
 		// After zooming out the finer pieces are still here, and better than rough ones

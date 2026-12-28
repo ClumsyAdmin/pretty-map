@@ -70,13 +70,17 @@ final class PieceReader {
         return this.cells;
     }
 
-    /** The colour that a piece of level 1 or 2 wears at one of 128 x 128 spots, with five bits each and 1 more. */
+    /** The colour that a piece of level 1 wears at one of 128 x 128 spots, with five bits each and 1 more. */
     int skin(int x, int z) {
-        this.at = this.end;
-        char[] colours = numbers(this.content[this.at++] & 255 | (this.content[this.at++] & 255) << 8);
-        int spot = this.at + z * Skin.WIDE + x;
-        int high = colours.length > 256 ? (this.content[spot + Skin.WIDE * Skin.WIDE] & 255) << 8 : 0;
-        return colours[this.content[spot] & 255 | high];
+        return colour(this.content, this.end, x, z);
+    }
+
+    /** The same for a picture that starts somewhere in these bytes. */
+    static int colour(byte @NotNull [] content, int from, int x, int z) {
+        int count = content[from] & 255 | (content[from + 1] & 255) << 8;
+        int spot = from + 2 + 2 * count + z * Picture.WIDE + x;
+        int place = content[spot] & 255 | (count > 256 ? (content[spot + Picture.SIZE] & 255) << 8 : 0);
+        return content[from + 2 + place] & 255 | (content[from + 2 + count + place] & 255) << 8;
     }
 
     int cell(int x, int y, int z) {

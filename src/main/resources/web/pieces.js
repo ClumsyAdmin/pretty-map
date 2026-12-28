@@ -1,7 +1,8 @@
 // Fetches the pieces of the city that the picture needs, and keeps them on the graphics chip.
 import { free } from './free.js';
 import { discard, upload, uploadSkin } from './graphics.js';
-import { BLOCKS, COARSEST, LAST_CELLS, nameOf, namesAbove, PROPS, ROUGH, TALLEST, widthOf } from './levels.js';
+import { BLOCKS, COARSEST, LAST_CELLS, nameOf, namesAbove, PICTURES, PROPS, ROUGH, TALLEST, widthOf } from './levels.js';
+import { Pictures } from './pictures.js';
 import { touch, wake } from './redraw.js';
 
 /** Files on their way at the same time, and those among them that are only loaded ahead. */
@@ -28,6 +29,8 @@ const kindOf = level => level === BLOCKS ? 'near' : level <= LAST_CELLS ? 'cells
 
 const sizeOf = ({ solid, clear, skin }) => ((solid?.count ?? 0) + (clear?.count ?? 0)) * BYTES_PER_FACE + (skin ? BYTES_PER_SKIN : 0);
 
+const freest = () => workers.reduce((a, b) => a.files <= b.files ? a : b);
+
 export class Pieces {
 	#gl;
 	#city;
@@ -47,7 +50,8 @@ export class Pieces {
 	#renewing = new Set();
 	#measured = { bytes: 0, files: 0, fetchMs: 0, unpackMs: 0, meshMs: 0, meshes: 0 };
 	/** Pieces that are on their way. */
-	coming = 0;
+	#coming = 0;
+	#pictures;
 	/** The number of the frame that is being drawn. */
 	frame = 0;
 
@@ -61,6 +65,11 @@ export class Pieces {
 		this.#gl = gl;
 		this.#city = city;
 		this.#onTable = onTable;
+		this.#pictures = new Pictures(gl, city, message => {
+			const worker = freest();
+			worker.files++;
+			worker.postMessage(message);
+		});
 		for (const worker of workers) this.#hire(worker);
 	}
 
@@ -74,6 +83,7 @@ export class Pieces {
 			} else if (data.done) {
 				this.#finishFile(worker, data);
 			} else {
+				if (data.picture) worker.files--;
 				this.#finished.push(data);
 				wake();
 			}
@@ -90,6 +100,11 @@ export class Pieces {
 		this.ask();
 		// What was fetched may have changed again. And something high may have come that nobody knew to be in the picture
 		if (this.#renewing.delete(pathOf(url)) || !this.#files) touch();
+	}
+
+	/** Pieces and pictures that are on their way. */
+	get coming() {
+		return this.#coming + this.#pictures.coming;
 	}
 
 	get count() {
@@ -199,11 +214,13 @@ export class Pieces {
 		const ids = names.map(name => name && `${this.#world} ${name}`);
 		const url = this.#city.address(fileLevel(level), fileX, fileZ), base = this.#city.firstAddress(url);
 		// One that changes again and again always goes to the same worker, which remembers it
-		const worker = base ? workers[(fileX + fileZ & 0xffff) % workers.length] : workers.reduce((a, b) => a.files <= b.files ? a : b);
+		const worker = base ? workers[(fileX + fileZ & 0xffff) % workers.length] : freest();
 		worker.files++;
 		this.#files++;
-		this.coming += ids.filter(Boolean).length;
-		const send = packed => worker.postMessage({ ids, kind: kindOf(level), url, base, packed }, packed ? [packed] : []);
+		this.#coming += ids.filter(Boolean).length;
+		// A file with pictures covers the same place as one of level 2
+		const isWorn = level === LAST_CELLS && this.#city.hasFile(PICTURES, fileX, fileZ);
+		const send = packed => worker.postMessage({ ids, kind: kindOf(level), url, base, packed, isWorn }, packed ? [packed] : []);
 		if (earlyPieces[url]) earlyPieces[url].then(send);
 		else send();
 		delete earlyPieces[url];
@@ -216,12 +233,33 @@ export class Pieces {
 		while (this.#finished.length && left > 0 && performance.now() - from < MS_PER_FRAME) {
 			const mesh = this.#finished.shift();
 			left -= (mesh.solid?.byteLength ?? 0) + (mesh.clear?.byteLength ?? 0) + (mesh.skin?.byteLength ?? 0);
-			this.#take(mesh);
+			if (mesh.picture) this.#finished.push(...this.#pictures.take(mesh));
+			else if (!this.#isUndressed(mesh)) this.#take(mesh);
 		}
 	}
 
+	/** Puts a mesh aside when the picture it wears is not here yet. Rougher ones stand in until then. */
+	#isUndressed(mesh) {
+		if (!mesh.isWorn) return false;
+		const [world, name] = mesh.id.split(' '), piece = this.#pieces.get(name);
+		if (!piece || +world !== this.#world) return false;
+		piece.picture = this.#pictures.of(piece, this.frame);
+		if (!piece.picture || piece.picture.texture) return false;
+		piece.picture.waiting.push(mesh);
+		return true;
+	}
+
+	/** Gives the land from far away its pictures. `chosen` is what should be in the picture. */
+	wear(chosen, dt) {
+		this.#pictures.wear(chosen, dt, this.frame);
+	}
+
+	wearAhead(chosen) {
+		this.#pictures.wearAhead(chosen, this.frame);
+	}
+
 	#take(mesh) {
-		this.coming--;
+		this.#coming--;
 		const [world, name] = mesh.id.split(' '), piece = this.#pieces.get(name);
 		if (!piece || +world !== this.#world) return;
 		if (mesh.error) {
@@ -258,6 +296,7 @@ export class Pieces {
 
 	/** Lets go of what was not seen for a while. */
 	tidy() {
+		this.#pictures.tidy(this.frame, () => [...this.#pieces.values()].filter(({ level }) => level === LAST_CELLS).map(piece => piece.picture));
 		if (this.#bytes <= KEPT || this.frame % FORGET_AT_ONCE) return;
 		const old = [...this.#pieces.values()].filter(piece => piece.state === 'here' && piece.used < this.frame - FORGET_AFTER);
 		for (const piece of old.sort((a, b) => a.used - b.used).slice(0, FORGET_AT_ONCE)) {
@@ -270,6 +309,7 @@ export class Pieces {
 	clear() {
 		for (const piece of this.#pieces.values()) this.#drop(piece);
 		this.#pieces.clear();
+		this.#pictures.clear();
 		this.#tops.clear();
 		this.#grounds.clear();
 		this.#wanted.clear();
@@ -282,7 +322,7 @@ export class Pieces {
 		const isBlocks = id => id.startsWith(`${BLOCKS}/`), [old, others] = [[], []];
 		for (const mesh of this.#finished) (isBlocks(mesh.id.split(' ')[1]) ? old : others).push(mesh);
 		for (const mesh of old) free(...[mesh.solid, mesh.clear].filter(Boolean));
-		this.coming -= old.length;
+		this.#coming -= old.length;
 		this.#finished = others;
 		for (const piece of [...this.#pieces.values()].filter(({ id }) => isBlocks(id))) {
 			this.#drop(piece);
@@ -315,6 +355,10 @@ export class Pieces {
 			const [fileLevel, fileX, fileZ] = file, level = fileLevel || BLOCKS;
 			// props.js asks for those when it draws
 			if (fileLevel === PROPS) continue;
+			if (fileLevel >= PICTURES) {
+				this.#pictures.renew(...file);
+				continue;
+			}
 			this.#noteRoofs(level, fileX, fileZ);
 			for (const piece of this.#inFile(level, fileX, fileZ)) {
 				if (piece && !this.has(level, piece.x, piece.z)) {
@@ -361,6 +405,6 @@ export class Pieces {
 	get measured() {
 		const { bytes, files, fetchMs, unpackMs, meshMs, meshes } = this.#measured;
 		return { bytes, files, fetchMs: Math.round(fetchMs / files), unpackMs: Math.round(unpackMs / files),
-			buildMs: Math.round(meshMs / meshes), pieces: meshes, coming: this.coming, open: this.#files, onChip: this.#bytes };
+			buildMs: Math.round(meshMs / meshes), pieces: meshes, coming: this.coming, open: this.#files, onChip: this.#bytes + this.#pictures.bytes };
 	}
 }

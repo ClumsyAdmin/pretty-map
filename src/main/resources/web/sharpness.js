@@ -23,15 +23,6 @@ const SETTLED = 10_000;
 const SMOOTH = .93, POOR = .75;
 /** Below these shares it goes down several steps at once. */
 const LEAPS = [[.15, 4], [.4, 2], [1, 1]];
-/**
- * From above, what is coarse is about this many pixels of the screen large: screens with more pixels get finer pieces.
- * Hardly any walls are in the picture then, so that costs little. The more the view leans, the less of this it gets.
- */
-const PIXELS = 110, MOST_FROM_ABOVE = 20, ABOVE = 10, LEANING = 30;
-/** A computer that draws less than this gets nothing on top. */
-const STRONG = 5;
-/** With more faces than this in such a picture, as where land fills all of it, there is no more of it on this visit. */
-const TOO_MANY = 2.5e6;
 /** Below this share of the frames that were possible before, the screen or the battery has a new limit. */
 const CAPPED = .7;
 /** Nobody needs more frames per second than this, even if the screen can show them. */
@@ -54,10 +45,6 @@ export class Sharpness {
 	/** The step at the last rest, and the one that was remembered then. */
 	#rested;
 	#fixed = null;
-	/** Phones pay for what they load, and so does whoever asks to save data. */
-	#mayAdd = !matchMedia('(pointer: coarse)').matches && !navigator.connection?.saveData;
-	/** Whether the last picture had more than usual. */
-	#hasMore = false;
 	framesPerSecond = 0;
 
 	constructor() {
@@ -75,21 +62,6 @@ export class Sharpness {
 	/** What to draw now: { blocks, cells, density }. */
 	get detail() {
 		return this.#fixed ?? this.#steps[this.#at];
-	}
-
-	/**
-	 * The same for one picture, with more detail from above.
-	 * @param lean how many degrees from straight down, @param height of the picture in pixels
-	 * @param faces how many the last picture had
-	 */
-	detailFrom(lean, height, faces) {
-		const { detail } = this, { cells } = detail;
-		if (!this.#mayAdd || cells < STRONG) return detail;
-		const share = Math.min(1, Math.max(0, (LEANING - lean) / (LEANING - ABOVE)));
-		const more = share * Math.max(0, Math.min(MOST_FROM_ABOVE, height / PIXELS) - cells);
-		if (this.#hasMore && more && faces > TOO_MANY) this.#mayAdd = false;
-		this.#hasMore = more > 0;
-		return this.#mayAdd ? { ...detail, cells: cells + more } : detail;
 	}
 
 	/** For measuring. */

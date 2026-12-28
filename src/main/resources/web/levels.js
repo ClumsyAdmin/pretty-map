@@ -9,6 +9,8 @@ export const ROUGH = 3;
 export const COARSEST = 6;
 /** Not a level: the files of what stands on the real blocks lie beside those of the levels. */
 export const PROPS = 7;
+/** Neither are these: what level 2 and 3 wear on top. The next ones are for level 4 to 6. */
+export const PICTURES = 8, LAST_PICTURES = 11;
 /** Nothing in the world is higher than this many blocks. */
 export const TALLEST = 384;
 

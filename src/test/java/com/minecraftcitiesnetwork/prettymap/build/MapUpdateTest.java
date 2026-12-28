@@ -478,7 +478,7 @@ class MapUpdateTest {
     }
 
     private static @NotNull List<String> withoutVersions(@NotNull WorldDrawing map) {
-        return IntStream.rangeClosed(0, 7).boxed().flatMap(level -> map.store().filesOf(level).stream())
+        return IntStream.rangeClosed(0, 11).boxed().flatMap(level -> map.store().filesOf(level).stream())
                 .map(file -> file.key() + " " + file.pieces()).toList();
     }
 

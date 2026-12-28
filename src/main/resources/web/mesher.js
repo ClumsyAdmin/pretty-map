@@ -7,9 +7,9 @@ import { meshCells } from './mesh-cells.js';
 import { meshGround } from './mesh-ground.js';
 import { tableOf } from './quad-table.js';
 import { widen } from './runs.js';
-// Others use these. Named here as well, so that browsers ask for them together with the others
+import { readPicture } from './piece.js';
+// Others use this. Named here as well, so that browsers ask for it together with the others
 import './mesh-parts.js';
-import './piece.js';
 
 const HEAD = 16;
 /** What is known about blocks, or a promise of it. */
@@ -22,7 +22,8 @@ expectShapes();
  * Takes { expectShapes }: other shapes will come, and real blocks have to wait for them.
  * Takes { shapes }: reads the shapes for all workers, and answers with the tables for them and the graphics chip.
  * Takes { tables }: those tables, worked out by another worker.
- * And takes { ids, kind, url, base }: the names of the four pieces of a file, null for those nobody needs, where the file
+ * Takes { picture, url, base }: the name of a file with what the map wears from afar, and where it is, as below.
+ * And takes { ids, kind, url, base, isWorn }: the names of the four pieces of a file, null for those nobody needs, where the file
  * is, and where it was when it was loaded before, if it was. `packed` is the file itself when the page has it already.
  */
 onmessage = async ({ data: message }) => {
@@ -36,6 +37,7 @@ onmessage = async ({ data: message }) => {
 		return;
 	}
 	if (message.tables) return learn(message.tables);
+	if (message.picture) return loadPicture(message);
 	const left = new Set(message.ids.filter(Boolean));
 	let size = 0, times = [0, 0], isLost = false;
 	try {
@@ -48,9 +50,9 @@ onmessage = async ({ data: message }) => {
 			const bytes = file.bytes.subarray(from, from += lengths[i]), id = message.ids[i];
 			if (!id || !lengths[i]) continue;
 			const known = message.kind === 'near' && await shapes;
-			const start = performance.now(), mesh = build(message.kind, bytes, known);
+			const start = performance.now(), mesh = build(message, bytes, known);
 			left.delete(id);
-			postMessage({ id, ms: performance.now() - start, ...mesh },
+			postMessage({ id, ms: performance.now() - start, isWorn: message.isWorn && !mesh.skin, ...mesh },
 				[mesh.solid, mesh.clear, mesh.skin].filter(Boolean).map(({ buffer }) => buffer));
 		}
 		// One that changed is remembered: it is likely to change again
@@ -78,7 +80,18 @@ function learn(tables) {
 	shapes = known;
 }
 
-function build(kind, bytes, shapes) {
+async function loadPicture({ picture, url, base }) {
+	try {
+		const { bytes } = await (base ? loadChange(url, base) : load(url)), skin = readPicture(bytes);
+		postMessage({ picture, skin }, [skin.buffer]);
+		if (!base) free(bytes);
+	} catch (error) {
+		console.warn(error);
+		postMessage({ picture });
+	}
+}
+
+function build({ kind, isWorn }, bytes, shapes) {
 	if (kind === 'far') return meshGround(bytes);
-	return kind === 'cells' ? meshCells(bytes) : meshBlocks(bytes, shapes);
+	return kind === 'cells' ? meshCells(bytes, isWorn) : meshBlocks(bytes, shapes);
 }

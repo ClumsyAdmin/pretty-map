@@ -2,7 +2,7 @@
 import { load, loadChange } from './file.js';
 import { BYTES, Heights, namesFor } from './heights.js';
 import { forNow } from './keep.js';
-import { PROPS } from './levels.js';
+import { LAST_PICTURES } from './levels.js';
 import { touch } from './redraw.js';
 import { readAddress } from './worlds.js';
 
@@ -142,7 +142,7 @@ export class City {
 		/** What the server says about the open world: where it lies, and what kind it is. */
 		this.about = { ...this.about, ...world };
 		this.heights = heights;
-		this.#files = Array.from({ length: PROPS + 1 }, () => new Map());
+		this.#files = Array.from({ length: LAST_PICTURES + 1 }, () => new Map());
 		this.version = list.version ?? 0;
 		readList(list, (...file) => this.note(file));
 	}
@@ -165,6 +165,10 @@ export class City {
 	/** Whether there is a piece at this place. Four neighbours share a file, which has one bit for each. */
 	has(level, x, z) {
 		return (this.#files[level].get(placeOf(x >> 1, z >> 1)) % 16 >> (x & 1 | (z & 1) << 1) & 1) === 1;
+	}
+
+	hasFile(level, x, z) {
+		return this.#files[level].get(placeOf(x, z)) % 16 > 0;
 	}
 
 	/** The places of all pieces of a level. */

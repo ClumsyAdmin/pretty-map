@@ -156,13 +156,19 @@ export class Painter {
 			this.#leaveOut(gone, at);
 			gl.uniform1f(at.amount, amount);
 			gl.uniform1f(at.cell, 2 ** piece.level);
-			if (piece.skin) {
-				gl.activeTexture(gl.TEXTURE0 + SKIN_UNIT);
-				gl.bindTexture(gl.TEXTURE_2D, piece.skin.texture);
-				gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
-			}
+			if (piece.skin) this.#dress(piece.skin, at);
+			else if (piece.picture) this.#dress(piece.picture.texture, at, .5, piece.x & 1, piece.z & 1);
 			this.#drawSides(piece, 6, 6, at, camera);
 		}
+	}
+
+	/** Lets a piece wear a picture, or the part of it that is `size` of its width and lies at x, z. */
+	#dress({ texture }, at, size = 1, x = 0, z = 0) {
+		const gl = this.#gl;
+		gl.uniform3f(at.part, size / 64, size * x, size * z);
+		gl.activeTexture(gl.TEXTURE0 + SKIN_UNIT);
+		gl.bindTexture(gl.TEXTURE_2D, texture);
+		gl.activeTexture(gl.TEXTURE0 + FACES_UNIT);
 	}
 
 	/** `gone` says how much of each square of the piece finer ones show instead. */
@@ -173,11 +179,15 @@ export class Painter {
 
 	#drawColumns(items, camera) {
 		const gl = this.#gl, at = this.#use(this.#columns, camera);
+		gl.uniform1i(at.skin, SKIN_UNIT);
 		for (const { piece, amount, gone } of items) {
 			if (piece.level <= LAST_CELLS || !piece.solid) continue;
 			this.#leaveOut(gone, at);
 			gl.uniform1f(at.amount, amount);
 			gl.uniform1f(at.cell, 2 ** piece.level);
+			const picture = piece.picture?.texture;
+			gl.uniform1f(at.worn, picture ? piece.picture.shown : 0);
+			if (picture) this.#dress(picture, at);
 			this.#drawAll(piece, piece.solid, at, camera);
 		}
 	}

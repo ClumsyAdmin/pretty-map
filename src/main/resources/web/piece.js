@@ -36,9 +36,9 @@ export function readCells(bytes) {
 }
 
 /**
- * Returns the colours of the tops of a piece of level 1 or 2, west to east and then north to south, as the graphics chip
+ * Returns the colours of the tops of a piece of cells, west to east and then north to south, as the graphics chip
  * takes them: five bits each of red, green and blue, and a last one that is 0 where there is nothing. `from` is where the
- * cells end. Null when the piece is from before there were any.
+ * cells end. Null when they are not in the piece itself.
  */
 export function readSkin(bytes, from) {
 	if (from >= bytes.length) return null;
@@ -50,6 +50,17 @@ export function readSkin(bytes, from) {
 	const skin = new Uint16Array(spots), at = from + 2 + 2 * count, isLong = count > 256;
 	for (let i = 0; i < spots; i++) skin[i] = colours[bytes[at + i] | (isLong ? bytes[at + spots + i] << 8 : 0)];
 	return skin;
+}
+
+/** Returns the four pictures of a file as one. */
+export function readPicture(file) {
+	const lengths = new DataView(file.buffer, file.byteOffset), wide = 2 * SKIN, all = new Uint16Array(wide * wide);
+	for (let i = 0, from = 16; i < 4; i++) {
+		const length = lengths.getInt32(i * 4, true), part = readSkin(file.subarray(from, from += length), 0);
+		const at = ((i >> 1) * wide + (i & 1)) * SKIN;
+		if (length) for (let z = 0; z < SKIN; z++) all.set(part.subarray(z * SKIN, (z + 1) * SKIN), at + z * wide);
+	}
+	return all;
 }
 
 /**

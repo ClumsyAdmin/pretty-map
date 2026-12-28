@@ -1,5 +1,6 @@
 // Looks at a place on the ground from a distance, and works out what that means for the picture.
 import { BOTTOM, GROUND, ROOFS } from './heights.js';
+import { TALLEST, widthOf } from './levels.js';
 import { touch } from './redraw.js';
 
 /** Where the camera looks between islands, until it has been over one. */
@@ -146,6 +147,12 @@ export class Camera {
 	sees(x, y, z, size, height, edges = this.edges) {
 		return edges.every(e => e[0] * (e[0] > 0 ? x + size : x) + e[1] * (e[1] > 0 ? y + height : y)
 			+ e[2] * (e[2] > 0 ? z + size : z) + e[3] > 0);
+	}
+
+	/** Whether a piece is in the picture, or just outside of it. */
+	isBeside({ level, x, z }) {
+		const width = widthOf(level), { eye } = this;
+		return this.sees(x * width - eye[0], -eye[1], z * width - eye[2], width, TALLEST, this.wideEdges);
 	}
 
 	/** The place on the ground under a point of the picture. Null in the sky. */

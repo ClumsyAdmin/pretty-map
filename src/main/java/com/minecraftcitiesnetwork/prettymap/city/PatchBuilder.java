@@ -162,6 +162,7 @@ public final class PatchBuilder {
             view.cells4 = new Columns(WIDE / 4);
             write(view.cells2, 1, List.of(ALL), view, pieces);
             write(view.cells4, 2, List.of(ALL), view, pieces);
+            pieces.add(new Piece(Picture.FIRST, view.patchX, view.patchZ, null));
             ground.add(new GroundSums(INSIDE.movedBy(-MARGIN)).finish());
             return;
         }
@@ -195,9 +196,10 @@ public final class PatchBuilder {
         }
         Box worn = view.skin.takeChanged();
         if (worn != null) {
-            Box place = worn.movedBy(MARGIN).onMultiplesOf(4);
-            changed2.add(place.dividedBy(2));
-            changed4.add(place.dividedBy(4));
+            changed2.add(worn.movedBy(MARGIN).onMultiplesOf(2).dividedBy(2));
+        }
+        if (isAll || worn != null) {
+            pieces.add(new Piece(Picture.FIRST, view.patchX, view.patchZ, this.writer.write(view.skin.fromAfar())));
         }
         write(view.cells2, 1, isAll ? places : changed2, view, pieces);
         write(view.cells4, 2, isAll ? places : changed4, view, pieces);
@@ -216,7 +218,7 @@ public final class PatchBuilder {
             if (places.stream().anyMatch(box::meets)) {
                 pieces.add(new Piece(level, view.patchX * across + i % across, view.patchZ * across + i / across,
                         this.writer.write(columns, box.x(), box.z(), bottom,
-                                level == 0 ? null : view.skin.of(level, i % across, i / across))));
+                                level == 1 ? view.skin.of(i % across, i / across) : null)));
             }
         }
     }

@@ -52,7 +52,7 @@ public final class PrettyMap implements AutoCloseable {
     private static final long STOP_WITHIN = 20_000;
     /** Pages load the heights anew rather than hear of more changes than this. */
     private static final int MOST_TOPS = 1000;
-    private static final Pattern PIECE = Pattern.compile("([0-7])/(-?\\d{1,7})_(-?\\d{1,7})\\.gz");
+    private static final Pattern PIECE = Pattern.compile("(\\d|1[01])/(-?\\d{1,7})_(-?\\d{1,7})\\.gz");
     private static final Pattern TOPS = Pattern.compile("(-?\\d{1,7})_(-?\\d{1,7})");
     /** The level that a page loads before all others, and the most files of it that index.html names. */
     private static final int COARSEST = 6;

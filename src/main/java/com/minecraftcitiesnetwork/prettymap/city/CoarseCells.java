@@ -94,7 +94,7 @@ final class CoarseCells {
      * @param from   what can be seen in a box that lies on multiples of 8. All of it starts at layer 0
      * @param bottom the lowest layer of the patch with something to see, on a multiple of 4
      * @param high   from this layer on there is nothing to see in the box
-     * @param skin   gets the colour of the top of each column
+     * @param skin   gets the colour and the height of the top of each column
      */
     @NotNull Result build(@NotNull Columns.Cells from, int bottom, int high, @NotNull WorldKind kind,
                           @NotNull GroundSums ground, @NotNull Skin skin) {
@@ -161,7 +161,8 @@ final class CoarseCells {
             }
             int top = column(blocks, column, start, end, layers);
             skin.put(x + this.box.x() - PatchBuilder.MARGIN, z + this.box.z() - PatchBuilder.MARGIN,
-                    top < 0 ? 0 : 1 + fifteen(this.red[top], this.green[top], this.blue[top]));
+                    top < 0 ? 0 : 1 + fifteen(this.red[top], this.green[top], this.blue[top]),
+                    top < 0 ? 0 : bottom + top + 1);
             if (top >= 0) {
                 showSides(blocks, column, top, start);
                 int land = below(blocks, column, start, top);

@@ -192,13 +192,14 @@ void main() {
 }`,
 	fragment: FRAGMENT_START + FADE + GONE + LIGHT + WATERY + `
 uniform sampler2D skin;
+uniform vec3 part;   // which part of the picture belongs to the piece: its size per cell, and where it begins
 in vec2 inPiece;
 in float open;
 flat in uint kind;
 
 void main() {
 	float g = grain();
-	vec4 worn = texture(skin, inPiece / 64.);
+	vec4 worn = texture(skin, inPiece * part.x + part.yz);
 	if (g >= amount || g < goneAt(inPiece)) discard;
 	vec3 own = vec3(kind >> 10 & 31u, kind >> 5 & 31u, kind & 31u) / 31.;
 	if ((kind >> 21 & 1u) == 1u) {
@@ -215,12 +216,13 @@ void main() {
 }`,
 };
 
-/** The land from far away: tops and walls of columns. */
+/** The land from far away: tops and walls of columns. The tops wear a picture, once it is here. */
 export const COLUMNS = {
 	vertex: START + FACE + GONE + `
 uniform float cell;
 flat out uint kind;   // from the lowest bit: colour 16, side 3, higher neighbours of a top 3
 flat out float goneHere;
+out vec2 inPiece;
 
 void main() {
 	uvec2 face = readFace();
@@ -236,23 +238,35 @@ void main() {
 	else if (side == 4) corner = vec3((1. - s.x) * cell, down, 0);
 	else corner = vec3(s.x * cell, down, cell);
 
+	inPiece = top.xz / cell + corner.xz / cell;
 	goneHere = goneAt(vec2(face.x & 63u, face.x >> 6 & 63u));
 	gl_Position = goneHere == 1. ? vec4(0, 0, 2, 1) : matrix * vec4(top + corner + at, 1);
 	kind = face.y & 65535u | uint(side) << 16 | (face.y >> 25 & 7u) << 19;
 }`,
 	fragment: FRAGMENT_START + FADE + LIGHT + WATERY + `
+uniform sampler2D skin;
+uniform vec3 part;
+uniform float worn;   // how much of the picture shows: it fades in
 flat in uint kind;
 flat in float goneHere;
+in vec2 inPiece;
 
 void main() {
 	float g = grain();
+	vec4 picture = texture(skin, inPiece * part.x + part.yz);
 	if (g >= amount || g < goneHere) discard;
 	uint side = kind >> 16 & 7u;
 	vec3 own = vec3(kind >> 11 & 31u, kind >> 5 & 63u, kind & 31u) / vec3(31, 63, 31);
 	float higher = float(kind >> 19);
 	vec3 light = side == 3u ? lightFrom(1., 1. - higher / 16., 1. - higher / 12.)
 		: vec3(side == 0u ? .6 : side == 1u ? .72 : side == 5u ? .82 : .66);
-	result = vec4(fog(own * mix(light, lightOf(3, 1., 1.), watery(own))), 1);
+	light = mix(light, lightOf(3, 1., 1.), watery(own));
+	if (side == 3u && picture.a > .05) {
+		// It has shade of its own
+		own = mix(own, picture.rgb / picture.a, worn);
+		light = mix(light, lightOf(3, 1., 1.), worn);
+	}
+	result = vec4(fog(own * light), 1);
 }`,
 };
 

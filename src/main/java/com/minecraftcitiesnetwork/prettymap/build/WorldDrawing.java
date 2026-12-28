@@ -10,6 +10,7 @@ import com.minecraftcitiesnetwork.prettymap.city.PatchView;
 import com.minecraftcitiesnetwork.prettymap.city.Piece;
 import com.minecraftcitiesnetwork.prettymap.city.Prop;
 import com.minecraftcitiesnetwork.prettymap.city.PropWriter;
+import com.minecraftcitiesnetwork.prettymap.store.FarPictures;
 import com.minecraftcitiesnetwork.prettymap.store.GroundMap;
 import com.minecraftcitiesnetwork.prettymap.store.Journal;
 import com.minecraftcitiesnetwork.prettymap.store.PieceStore;
@@ -70,6 +71,7 @@ final class WorldDrawing {
     private final Path folder;
     private final PieceStore store;
     private final GroundMap ground;
+    private final FarPictures pictures = new FarPictures();
     private final ChunkLedger ledger;
     /** The chunks that were drawn since the ledger was written, maybe with blocks that the server has not saved yet. */
     private final Journal ahead;
@@ -141,12 +143,22 @@ final class WorldDrawing {
             Set<ChunkLedger.Place> around = patchesAround(chunk[0], chunk[1]);
             this.ledger.drawn().removeAll(around);
             around.stream().filter(patch -> this.area.holds(patch.x(), patch.z()))
-                    .forEach(patch -> this.ground.touch(patch.x(), patch.z()));
+                    .forEach(this::touchAfar);
         }
         if (!notes.isEmpty()) {
             this.ledger.save(Set.of());
             this.ahead.clear();
         }
+    }
+
+    /** Whatever shows this patch from afar is drawn again. */
+    private void touchAfar(@NotNull ChunkLedger.Place patch) {
+        this.ground.touch(patch.x(), patch.z());
+        this.pictures.touch(patch.x(), patch.z());
+    }
+
+    private boolean isChangedAfar() {
+        return this.ground.isChanged() || this.pictures.isChanged();
     }
 
     @NotNull String id() {
@@ -189,7 +201,7 @@ final class WorldDrawing {
                 this.broken.remove(patch);
                 this.views.take(patch);
                 // After a kill there may be files from afar that its heights know nothing of
-                this.ground.touch(patch.x(), patch.z());
+                touchAfar(patch);
                 isOther = true;
             }
         }
@@ -342,7 +354,7 @@ final class WorldDrawing {
     /** When there is something to show the next time, in milliseconds. */
     long newsDue() {
         return Math.min(this.unsent.isEmpty() ? Long.MAX_VALUE : showDue(),
-                this.ground.isChanged() ? this.lastGround + SHOW_GROUND_EVERY : Long.MAX_VALUE);
+                isChangedAfar() ? this.lastGround + SHOW_GROUND_EVERY : Long.MAX_VALUE);
     }
 
     private @NotNull List<ChunkLedger.Place> patches() {
@@ -682,6 +694,7 @@ final class WorldDrawing {
             this.models.noteNames();
             note(built);
             Collection<PieceStore.Key> changed = this.store.put(patch.pieces());
+            this.pictures.note(changed);
             changed.addAll(this.store.put(stands));
             this.unsent.addAll(changed);
             this.isChangeUnsent |= isChange && !changed.isEmpty();
@@ -773,9 +786,9 @@ final class WorldDrawing {
      */
     void show(long now, @NotNull Consumer<MapWorker.Change> listener) {
         try {
-            if (this.ground.isChanged() && now >= this.lastGround + SHOW_GROUND_EVERY) {
+            if (isChangedAfar() && now >= this.lastGround + SHOW_GROUND_EVERY) {
                 this.lastGround = now;
-                drawGround();
+                drawFromAfar();
             }
         } catch (IOException ex) {
             this.logger.log(Level.WARNING, "Could not write the map from afar. Trying again later.", ex);
@@ -793,10 +806,11 @@ final class WorldDrawing {
         this.areLooksUnsent = false;
     }
 
-    private void drawGround() throws IOException {
+    private void drawFromAfar() throws IOException {
         GroundMap.Drawn drawn = this.ground.draw(this.store);
         this.unsent.addAll(drawn.files());
         this.unsentTops.addAll(drawn.tops());
+        this.unsent.addAll(this.pictures.draw(this.store));
     }
 
     /** Makes one of the files smaller that were written in a hurry. Returns whether there was one. */
@@ -821,7 +835,7 @@ final class WorldDrawing {
         }
         try {
             // Nobody would know after a restart which of the files from afar are behind
-            drawGround();
+            drawFromAfar();
             this.ground.save();
             this.store.save();
             // Last, so that nothing counts as drawn that is not on disk yet

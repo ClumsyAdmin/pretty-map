@@ -185,10 +185,6 @@ async function take({ shapes, props, files, version, tops }, id) {
 }
 
 let last = 0, scriptMs = 0, hasLookedAhead = false, mayLoadShapes = false;
-/** The first picture comes before any detail that is only nice to have. */
-let isFirstHere = false;
-
-const detailNow = () => isFirstHere ? sharpness.detailFrom(camera.shownPitch ?? camera.p, canvas.height, painter.faces) : sharpness.detail;
 
 function frame(now) {
 	if (app) wake();
@@ -216,10 +212,11 @@ function draw(dt, now) {
 	pieces.frame++;
 	camera.aim(canvas.width, canvas.height);
 	pieces.startPicture();
-	const chosen = chooser.choose(detailNow());
+	const chosen = chooser.choose(sharpness.detail);
 	const items = fader.blend(chosen, dt, pieces.frame);
 	pieces.refresh(items);
 	pieces.ask();
+	pieces.wear(chosen, dt);
 	if (mayLoadShapes && chooser.isNearBlocks && !city.shapes) loadShapes();
 	hasLookedAhead = false;
 	if (pieces.frame % LOOK_AHEAD_EVERY === 0) lookAhead();
@@ -240,12 +237,10 @@ function draw(dt, now) {
 function lookAhead() {
 	if (!pieces.isComplete) return;
 	pieces.startAhead();
-	chooser.lookAhead(detailNow());
+	const around = chooser.lookAhead(sharpness.detail);
 	pieces.ask();
+	pieces.wearAhead(around.filter(({ piece }) => camera.isBeside(piece)));
 	hasLookedAhead = true;
-	if (isFirstHere) return;
-	isFirstHere = true;
-	touch();
 }
 
 function fitCanvas() {

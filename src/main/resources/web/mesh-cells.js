@@ -19,12 +19,13 @@ const DEEP = [5.5, 13.7, 14.8], SHALLOW = [15.5, 22.4, 22.9], NEARLY = 2.5;
 /** How many cells a wall below water goes down, and its colours from deep to shallow water: about those of the ground. */
 const BANK = 10, BANK_COLOURS = [[13, 13, 12], [15, 15, 13], [19, 18, 15], [23, 21, 17], [26, 24, 19]].map(([r, g, b]) => r << 10 | g << 5 | b);
 
-export function meshCells(bytes) {
+/** `isWorn` says that it wears a picture which is not in the piece itself. */
+export function meshCells(bytes, isWorn) {
 	const piece = readCells(bytes), { lowest, height } = piece;
 	const skyline = new Skyline(piece, IS_CELL), shade = new ShadeBox(piece, IS_CELL);
 	const visible = findVisible(piece), skin = readSkin(bytes, piece.end);
 	const lists = [];
-	for (let side = 0; side < 6; side++) lists.push(joinFaces(side, findFaces(side, piece, visible, skyline, shade, !!skin), piece));
+	for (let side = 0; side < 6; side++) lists.push(joinFaces(side, findFaces(side, piece, visible, skyline, shade, !!skin || isWorn), piece));
 	addBanks(lists, visible, lowest);
 	free(piece.cells, piece.filled, shade.full);
 	const { faces, parts } = join(lists);
