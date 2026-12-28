@@ -96,13 +96,18 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
   count for the version of the page, so open pages load anew when a module comes, goes or changes.
 - `layers.js` is the list of what can be switched on and off. `markers.js` puts the layers of markers there, and modules theirs.
 - `card.js` is what the panel says about one thing: `markers.js` and modules show theirs with it. `coordinates.js` tells and copies coordinates, there and in `where.js`.
-- `where.js` tells the coordinates under the mouse, or in the middle of the picture without one.
+- `where.js` tells the coordinates under the mouse, or in the middle of the picture without one, and the height of the ground, which
+  stays empty until it is known. `land.js` finds the place under the mouse. Heights for people come from `steepLandOf` in
+  `marker-ground.js`, as GROUND alone lies deep inside hills; markers use `landOf`, which never climbs a house.
+- `measure.js` measures lines and areas, and `where.js` loads it with the first click on the ruler. `measure-line.js` works out the numbers and
+  `measure-picture.js` draws over the map. While it is open it hears of clicks before all others and calls `preventDefault()`, so
+  whoever listens for clicks on the map has to look at `defaultPrevented` or `parts.claims`.
   A right-click opens its own small box, the only thing besides the panel that opens.
 - `homeOf` in `index.html` says where a world opens, as the settings want it. `Camera.keepInside` keeps everybody over the world, and
   whoever moves the camera towards a place asks `camera.within` first, or it never gets there.
 - `marker-signs.js` shows the names of icons under the mouse only, or always (`icon-names`). Names without an icon always show.
 - `panel.js` opens and closes the one panel of the page, which also holds the field of the search: search, players, worlds, layers, or the marker that was clicked. A new
-  part is a button and an element in `index.html`, or `panel.add` from a module; nothing opens anywhere else. Whoever takes a click on the map calls
+  part is a button and an element in `index.html`, or `panel.add` from a module, or `panel.join` for a button elsewhere on the page; nothing opens anywhere else. Whoever takes a click on the map calls
   `preventDefault()` on its `pointerup`, or the panel closes.
 - `modules/*` are modules of plugin-infrastructure, loaded from `plugins/PrettyMap/modules/`. `Modules` owns their lifecycle:
   jars are read in `onEnable`, and start in the first tick, after commands are registered. PrettyMap knows nothing of them.

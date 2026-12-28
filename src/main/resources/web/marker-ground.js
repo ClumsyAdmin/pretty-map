@@ -5,14 +5,20 @@ import { BLOCK_BITS, BOTTOM, GROUND, ROOFS } from './heights.js';
 const SPOT = 8;
 /** Above the ground, as heights are only known roughly. */
 const LIFT = 1.5;
-/** Land rises at most this much from one spot to the next. What rises more is a house or a tree. */
-const STEEPEST = 4;
+/**
+ * How markers lie on land. It rises at most `steepest` blocks from one spot to the next, and what rises more is a house or a
+ * tree. It lies at most `most` blocks above GROUND, and at most `trust` times as much as the ground nearby goes up and
+ * down. They would show it badly when they climbed a house, but not when they cut through a peak.
+ */
+const FOR_MARKERS = { steepest: 4, most: 16, trust: 2 };
+/** Whoever is told a height wants that of the peak as well: with the numbers above, half of all bare rock came out 18 blocks too low. */
+const FOR_PEOPLE = { steepest: 12, most: Infinity, trust: 1 };
 /** So many spots around are looked at for that. */
 const REACH = 4;
-/** The spots around, the nearest first: how far away they are to the east and to the south, and how much land rises from there. */
+/** The spots around, the nearest first: how far away they are to the east and to the south, and how many spots that is. */
 const AROUND = Array.from({ length: (2 * REACH + 1) ** 2 }, (_, i) => [i % (2 * REACH + 1) - REACH, (i / (2 * REACH + 1) | 0) - REACH])
-	.map(([x, z]) => [x * SPOT, z * SPOT, Math.hypot(x, z) * STEEPEST])
-	.filter(([, , rise]) => rise > 0 && rise <= REACH * STEEPEST)
+	.map(([x, z]) => [x * SPOT, z * SPOT, Math.hypot(x, z)])
+	.filter(([, , away]) => away > 0 && away <= REACH)
 	.sort((a, b) => a[2] - b[2]);
 /** Where the ground goes up and down by no more than this it is flat, and GROUND is right. Whatever is higher was built. */
 const FLAT = 4;
@@ -39,8 +45,10 @@ export function layOnGround({ corners, order, lines }, groundAt) {
  * Tells how high the land is at a block. GROUND alone lies deep inside a hill, as it is about the lowest place around, and
  * ROOFS lie on houses and trees. So where the ground goes up and down, this is the highest that land can be without rising
  * too steeply from anything near.
+ *
+ * @param rules what counts as land, as FOR_MARKERS says
  */
-export function landOf(heights) {
+export function landOf(heights, { steepest, most, trust } = FOR_MARKERS) {
 	const known = new Map();
 	/** How far land may lie above GROUND. */
 	const mostAbove = (x, z, ground) => {
@@ -51,7 +59,7 @@ export function landOf(heights) {
 			lowest = Math.min(lowest, near);
 			highest = Math.max(highest, near);
 		}
-		return Math.min(REACH * STEEPEST, Math.max(0, highest - lowest - FLAT) * 2);
+		return Math.min(most, Math.max(0, highest - lowest - FLAT) * trust);
 	};
 	const find = (x, z) => {
 		const ground = heights.at(x, z, GROUND);
@@ -59,10 +67,10 @@ export function landOf(heights) {
 		if (land <= ground) return ground;
 		// At the edge of the map the lowest place around is nothing at all
 		if (ground > BOTTOM) land = Math.min(land, ground + mostAbove(x, z, ground));
-		for (const [right, down, rise] of AROUND) {
+		for (const [right, down, away] of AROUND) {
 			if (land <= ground) return ground;
 			const near = heights.at(x + right, z + down, ROOFS);
-			if (near > BOTTOM) land = Math.min(land, near + rise);
+			if (near > BOTTOM) land = Math.min(land, near + away * steepest);
 		}
 		return Math.max(land, ground);
 	};
@@ -71,6 +79,15 @@ export function landOf(heights) {
 		if (!known.has(spot)) known.set(spot, find(x, z));
 		return known.get(spot);
 	};
+}
+
+/** The same for telling people how high it is: closer to it on mountains. Lower where the heights are not here yet. */
+export const steepLandOf = heights => landOf({ at: (...place) => heights.atLeast(...place) }, FOR_PEOPLE);
+
+/** Where heights have to be known for the land at a block, and between it and the next. */
+export function blocksBeside(x, z) {
+	const edge = (REACH + 1) * SPOT;
+	return [x - edge, x + edge].flatMap(x => [[x, z - edge], [x, z + edge]]);
 }
 
 /**
@@ -155,7 +172,7 @@ function split([a, b], radius) {
 }
 
 /** The height at a place, from the four known around it, so that there are no steps. */
-function between(groundAt, x, z) {
+export function between(groundAt, x, z) {
 	const place = v => Math.floor(v / SPOT - .5) * SPOT + SPOT / 2;
 	const west = place(x), north = place(z), right = (x - west) / SPOT, down = (z - north) / SPOT;
 	const across = at => groundAt(west, at) * (1 - right) + groundAt(west + SPOT, at) * right;
