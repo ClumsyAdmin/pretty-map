@@ -486,7 +486,7 @@ class MapUpdateTest {
         Path from = this.folder.resolve(map);
         try (Stream<Path> all = Files.walk(from)) {
             return List.copyOf(all.filter(Files::isRegularFile).map(file -> from.relativize(file).toString())
-                    .filter(file -> file.matches("\\d/.*")).collect(Collectors.toCollection(TreeSet::new)));
+                    .filter(file -> file.matches("\\d+/.*")).collect(Collectors.toCollection(TreeSet::new)));
         }
     }
 }

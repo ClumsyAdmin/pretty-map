@@ -36,7 +36,7 @@ class PatchBuilderTest {
     @Test
     void aPatchHasAllItsPiecesAndTheGround() {
         Patch patch = new PatchBuilder(new TwoKinds()).build(new PatchView(-1, 2, WorldKind.LAND), PatchBuilderTest::chunk);
-        Assertions.assertEquals(21, patch.pieces().size());
+        Assertions.assertEquals(22, patch.pieces().size(), "16, 4 and 1, and a picture for afar");
         Assertions.assertEquals(-4, patch.pieces().getFirst().x());
         Assertions.assertEquals(8, patch.pieces().getFirst().z());
         Assertions.assertEquals(HIGH, patch.ground().getFirst().heights()[0]);
