@@ -1,10 +1,9 @@
 // What there is to tell about a line on the ground: how long it is, what it goes around, and how it goes up and down.
-import { BOTTOM } from './heights.js';
-import { between, blocksBeside, steepLandOf } from './marker-ground.js';
+import { blocksBeside } from './marker-ground.js';
 
 /** The page knows one height for so many blocks, so more looks than that find nothing new. And never more looks than MOST. */
 const STEP = 8, MOST = 600;
-/** Along a longer line nobody asks for heights: they would be megabytes. Those known by chance have to do for the picture. */
+/** Along a longer line nobody asks for heights: they would be megabytes. So it is only drawn straight from corner to corner. */
 const LONGEST = 16_000;
 /** Slopes are those over so many blocks. Heights come in steps of 2, and over fewer blocks each step would be a cliff. */
 const STRETCH = 16;
@@ -22,6 +21,19 @@ export function areaOf(points) {
 		return all + x * nextZ - nextX * z;
 	}, 0);
 	return Math.abs(twice) / 2;
+}
+
+/** Whether two sides of a closed line cross. */
+export function isCrossed(points) {
+	const side = ([ax, az], [bx, bz], [x, z]) => Math.sign((bx - ax) * (z - az) - (bz - az) * (x - ax));
+	return points.some((a, i) => {
+		const b = points[(i + 1) % points.length];
+		// Sides beside each other share a corner
+		return points.slice(i + 2, i ? undefined : -1).some((c, k) => {
+			const d = points[(i + k + 3) % points.length];
+			return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+		});
+	});
 }
 
 /** The corners, and places between them: x, z and how far along the line each is. */
@@ -44,15 +56,6 @@ export function placesOn(corners) {
 
 /** All blocks whose heights have to be known for these places. */
 export const blocksOf = places => places.flatMap(([x, z]) => blocksBeside(x, z));
-
-/** Tells how high the land is anywhere, without steps. Where there is none it is the sea. */
-export function groundOf(heights, sea) {
-	const land = steepLandOf(heights), orSea = (x, z) => {
-		const height = land(x, z);
-		return height > BOTTOM ? height : sea;
-	};
-	return (x, z) => between(orSea, x, z);
-}
 
 /** The steepest slope along the line, up or down: how much of a block it rises with each block. */
 export function steepestOf(places, heights) {

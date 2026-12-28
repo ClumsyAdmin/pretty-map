@@ -84,6 +84,15 @@ export function landOf(heights, { steepest, most, trust } = FOR_MARKERS) {
 /** The same for telling people how high it is: closer to it on mountains. Lower where the heights are not here yet. */
 export const steepLandOf = heights => landOf({ at: (...place) => heights.atLeast(...place) }, FOR_PEOPLE);
 
+/** The same without steps. Where there is no land it has the height `none`. */
+export function smoothLandOf(heights, none) {
+	const land = steepLandOf(heights), orNone = (x, z) => {
+		const height = land(x, z);
+		return height > BOTTOM ? height : none;
+	};
+	return (x, z) => between(orNone, x, z);
+}
+
 /** Where heights have to be known for the land at a block, and between it and the next. */
 export function blocksBeside(x, z) {
 	const edge = (REACH + 1) * SPOT;
