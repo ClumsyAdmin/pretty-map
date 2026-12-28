@@ -1,0 +1,68 @@
+// Finds the land under a point of the window, and tells modules where the map was clicked.
+//
+// It must not import view.js, as index.html loads it early. The view is there before anybody can call this.
+import { BOTTOM, GROUND } from './heights.js';
+
+/** No land is higher than this. */
+const HIGHEST = 320;
+/** So many looks along the line from the eye find the land it meets first, and so many more find where. */
+const LOOKS = 200, CLOSER = 10;
+
+/** A hand that moved further, or stayed longer, did not click. In pixels and milliseconds. */
+const STILL = 6, BRIEF = 500;
+
+/** The x and z of the land under a point of the window, also on hills. Buildings do not count. Null in the sky. */
+export function placeAt(clientX, clientY) {
+	const ground = view.ground(clientX, clientY);
+	if (!ground) return null;
+	const eye = view.eye(), to = [ground[0], view.cam.y - BOTTOM, ground[1]];
+	const at = share => eye.map((from, i) => from + (to[i] - from) * share);
+	const shareAt = height => (height - BOTTOM - eye[1]) / (to[1] - eye[1]);
+	const isInside = share => {
+		const [x, y, z] = at(share);
+		return y + BOTTOM < view.heightAt(x, z, GROUND);
+	};
+	let above = Math.max(0, shareAt(HIGHEST)), step = (shareAt(BOTTOM) - above) / LOOKS;
+	for (let i = 0; i < LOOKS; i++, above += step) {
+		if (!isInside(above + step)) continue;
+		for (let j = 0; j < CLOSER; j++) {
+			step /= 2;
+			if (!isInside(above + step)) above += step;
+		}
+		const [x, , z] = at(above + step);
+		return [x, z];
+	}
+	return ground;
+}
+
+const hearers = [];
+let hand = null;
+
+/**
+ * Calls `hear` with { x, y, z } whenever somebody clicks or taps the map, but not a marker or a player. When it returns true
+ * the click was meant for it: nobody else hears of it, and the panel stays open.
+ */
+export function onClick(hear) {
+	if (hearers.push(hear) > 1) return;
+	// Markers and players listen to the canvas, and the panel to the window. In between it is known whose the click is
+	document.addEventListener('pointerdown', press);
+	document.addEventListener('pointerup', release);
+}
+
+function press({ isPrimary, button, ctrlKey, target, clientX, clientY, timeStamp }) {
+	// With ctrl it is a right click on a Mac. A second finger means that none of them taps
+	const mayClick = isPrimary && button === 0 && !ctrlKey && target === view.canvas;
+	hand = mayClick ? { x: clientX, y: clientY, since: timeStamp } : null;
+}
+
+function release(event) {
+	if (!hand || !event.isPrimary) return;
+	const { x, y, since } = hand;
+	hand = null;
+	if (event.defaultPrevented || event.timeStamp - since > BRIEF) return;
+	if (Math.hypot(event.clientX - x, event.clientY - y) > STILL) return;
+	const place = placeAt(x, y);
+	if (!place) return;
+	const [east, south] = place, spot = { x: east, y: view.heightAt(east, south, GROUND), z: south };
+	if (hearers.some(hear => hear(spot) === true)) event.preventDefault();
+}

@@ -1,7 +1,7 @@
 // Where the parts of the page that modules add meet the rest of it. PagePart.java says how their files get here.
 //
-// A part may use panel.js to add a button, layers.js, lead.js to move the camera, travel.js, redraw.js, and `view` once it
-// has imported view.js. What the server tells it with LiveFeed comes through here.
+// A part may use panel.js to add a button, layers.js, land.js to hear of clicks on the map, lead.js to move the camera,
+// travel.js, redraw.js, and `view` once it has imported view.js. What the server tells it with LiveFeed comes through here.
 const hearers = new Map();
 /** What came for parts whose scripts are still on their way, by their names. */
 const waiting = new Map();
