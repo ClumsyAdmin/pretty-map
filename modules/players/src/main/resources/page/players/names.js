@@ -29,6 +29,8 @@ const RANK_EVERY = 1000;
 const STAY = .8;
 /** Steps in a pixel. Smaller movements nobody can see. */
 const STEPS = 32;
+/** Pins and names come and go in this many milliseconds, and a frame counts for at most LONGEST of them. */
+const FADE = 130, LONGEST = 34;
 /** How far beside somebody a click or a finger still counts, in pixels. */
 const NEAR_MOUSE = 1, NEAR_FINGER = 12;
 /** A click that moved further than this was meant for the map. */
@@ -40,7 +42,7 @@ const box = document.createElement('div');
 box.id = 'names';
 box.ariaHidden = 'true';
 view.canvas.after(box);
-let signs = [], camera, rankedAt = -Infinity, waiting = 0, drawnAt = 0;
+let signs = [], camera, rankedAt = -Infinity, waiting = 0, drawnAt = 0, placedAt = 0;
 /** What the little people in the picture look like. */
 let drawn = '';
 /** Who is under the mouse. */
@@ -50,6 +52,11 @@ class Sign {
 	#left = 0;
 	#top = 0;
 	#classes = '';
+	/** How much there is of all of it, and of the name in it, between 0 and 1. */
+	#shown = 0;
+	#name = 0;
+	#isPin = false;
+	isFading = false;
 	/** Which of ASIDE the pin has. */
 	#aside = 0;
 	/** Where it takes clicks: left, top, right and bottom, or null when it is not in the picture. */
@@ -93,37 +100,42 @@ class Sign {
 		this.head = place(figure.isNear ? figure.height * ABOVE : 1.875 * ABOVE);
 	}
 
-	/** Takes the room it needs, or shows nothing. */
-	fit(taken, hasFigures) {
+	/** Takes the room it needs, or shows nothing. @param step how much of a fade this frame is */
+	fit(taken, hasFigures, step) {
 		this.box = null;
-		if (!this.isAhead) return this.#show('');
+		if (!this.isAhead) return this.#show(false, false, step);
 		const { figure } = this, [x, y] = this.head, isChosen = figure.isFollowed || this === pointed;
 		const isFigure = figure.isNear && hasFigures, isPin = !isFigure || figure.isHidden;
 		if (isFigure) {
 			const [left, bottom] = this.feet, half = figure.tall / 4;
 			this.box = [Math.min(left, x) - half, Math.min(y, bottom - half), Math.max(left, x) + half, Math.max(bottom, y + half)];
 		}
-		if (x < -PIN || y < 0 || x > innerWidth + PIN || y > innerHeight + PIN) return this.#show('');
-		let bottom = y, middle = x;
+		// Nobody sees that go
+		if (x < -PIN || y < 0 || x > innerWidth + PIN || y > innerHeight + PIN) return this.#show(false, false, 1);
 		if (isPin) {
 			const aside = this.#findRoom(x, y, taken);
 			if (aside < 0 && !isChosen) {
 				// Nobody can click what is not there
 				this.box = null;
-				return this.#show('');
+				return this.#show(false, false, step);
 			}
 			this.#goAside(Math.max(0, aside));
-			const [dx, dy] = ASIDE[this.#aside];
-			middle += dx;
-			bottom += dy;
+		}
+		const [middle, bottom] = this.#foot(isPin);
+		if (isPin) {
 			this.box = [middle - PIN / 2, bottom - PIN_HEIGHT, middle + PIN / 2, bottom];
 			taken.push(...this.box);
 		}
 		const foot = isPin ? bottom - PIN_HEIGHT : bottom, name = [middle - this.width / 2, foot - NAME, middle + this.width / 2, foot];
 		const isNamed = isChosen || isFigure && figure.isClose && isFree(taken, ...name);
 		if (isNamed) taken.push(...name);
-		this.#show(`${isNamed ? 'named ' : ''}${isPin ? 'pinned ' : ''}${isPin && this.#aside ? 'aside ' : ''}${figure.isFollowed ? 'followed ' : ''}`,
-			middle, bottom);
+		this.#show(isNamed, isPin, step);
+	}
+
+	/** Where the pin or the name stands. */
+	#foot(isPin) {
+		const [x, y] = this.head, [dx, dy] = ASIDE[isPin ? this.#aside : 0];
+		return [x + dx, y + dy];
 	}
 
 	#findRoom(x, y, taken) {
@@ -141,14 +153,27 @@ class Sign {
 		this.element.style.setProperty('--turn', `${Math.atan2(dx, down)}rad`);
 	}
 
-	#show(classes, x, y) {
-		const isHidden = !classes.includes('named') && !classes.includes('pinned');
-		if (classes !== this.#classes || this.element.hidden !== isHidden) {
+	#show(isNamed, isPin, step) {
+		const isWanted = isNamed || isPin, shown = towards(this.#shown, isWanted, step);
+		// What goes keeps its looks until it is gone
+		if (isWanted) {
+			// A name that comes together with its pin does not fade on its own
+			const name = this.#shown ? towards(this.#name, isNamed, step) : +isNamed;
+			if (name !== this.#name) this.name.style.opacity = name;
+			this.#name = name;
+			this.#isPin = isPin;
+		}
+		if (shown !== this.#shown) this.element.style.opacity = shown;
+		this.#shown = shown;
+		this.isFading = shown !== +isWanted || isWanted && this.#name !== +isNamed;
+		if (this.element.hidden !== !shown) this.element.hidden = !shown;
+		if (!shown || !this.isAhead) return;
+		const classes = `${this.#name ? 'named ' : ''}${this.#isPin ? 'pinned ' : ''}${this.#isPin && this.#aside ? 'aside ' : ''}${this.figure.isFollowed ? 'followed ' : ''}`;
+		if (classes !== this.#classes) {
 			this.#classes = classes;
-			this.element.hidden = isHidden;
 			this.element.className = classes;
 		}
-		if (isHidden) return;
+		const [x, y] = this.#foot(this.#isPin);
 		const left = Math.round(x * STEPS) / STEPS, top = Math.round(y * STEPS) / STEPS;
 		if (left === this.#left && top === this.#top) return;
 		this.#left = left;
@@ -161,6 +186,8 @@ class Sign {
 		this.figure.leave();
 	}
 }
+
+const towards = (amount, isWanted, step) => isWanted ? Math.min(1, amount + step) : Math.max(0, amount - step);
 
 /** `taken` holds left, top, right and bottom of each sign, one after the other. */
 function isFree(taken, left, top, right, bottom) {
@@ -180,9 +207,11 @@ function look(now) {
 	return near.sort((a, b) => b.depth - a.depth).map(({ figure }) => figure);
 }
 
-function place(hasFigures) {
-	const taken = [];
-	for (const sign of signs) sign.fit(taken, hasFigures);
+function place(hasFigures, now) {
+	const taken = [], step = Math.min(LONGEST, now - placedAt) / FADE;
+	placedAt = now;
+	for (const sign of signs) sign.fit(taken, hasFigures, step);
+	if (signs.some(({ isFading }) => isFading)) wake();
 }
 
 function rank(now) {
@@ -218,7 +247,7 @@ function glide(now) {
 	if (drawnAt !== now) {
 		const figures = look(now);
 		if (keyOf(figures) !== drawn || figures.some(figure => figure.isInDoubt)) stir();
-		else place(figures.length > 0);
+		else place(figures.length > 0, now);
 	}
 	const isSeen = isShown(LAYER) || follow.id !== null;
 	if (isSeen && signs.some(({ player, figure }) => player.isGliding(now) || figure.isRestless)) wake();
@@ -235,7 +264,7 @@ view.moving = {
 		const figures = look(time);
 		drawFigures(figures, now, depth);
 		drawn = keyOf(figures);
-		place(figures.length > 0);
+		place(figures.length > 0, time);
 		if (!figures.length) return;
 		// Without waiting for `glide`, as that would come a frame later
 		if (figures.some(figure => figure.isMoving)) stir();

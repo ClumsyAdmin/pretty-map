@@ -118,6 +118,8 @@ Paper plugin, Java 25, Minecraft 26.3. Package `com.minecraftcitiesnetwork.prett
 - Ask other plugins only for what is shown: Realty's lists look up the names of all owners.
 - `search.js` finds things, and `markers.js` shows what was found, also when its layer is off. `travel.js` glides the camera
   to a place; whatever moves the camera otherwise has to stop it.
+- `spring.js` moves whatever goes to a goal on its own: the zoom of the wheel, buttons and keys, 2D and 3D, `travel.js` and following. It
+  keeps its speed when the goal changes, so never start it anew for each notch of the wheel. Fingers move the map at once, without it.
 - `marker-shapes.js` makes areas only once their layer is shown, as a layer can hold thousands.
 - `ReadAhead` reads the chunks of the next patches on `ReadThreads`, only for land that is new and only above 100 percent.
   Never read through the server's own region file objects: when a thread that does so is interrupted, Java shuts the file,

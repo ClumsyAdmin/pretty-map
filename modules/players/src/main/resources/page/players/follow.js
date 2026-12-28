@@ -1,14 +1,15 @@
 // Keeps the camera on a player, until somebody moves the map or the player is gone.
 import { lead } from '../lead.js';
 import { touch } from '../redraw.js';
-import { moveTowards, shareOf, travel, zoomTowards } from '../travel.js';
+import { Flight, travel } from '../travel.js';
 import { roster } from './roster.js';
 
 /** Farther away than FAR a player is only a face on a pin, so the camera comes as close as NEAR. */
 const FAR = 180, NEAR = 100;
-/** The camera is this many milliseconds behind, which rounds off the corners players make. */
-const BEHIND = 250;
+/** The camera is twice as many milliseconds behind, which rounds off the corners players make. */
+const PACE = 125;
 
+const flight = new Flight(PACE);
 let distance = null, lastDistance;
 
 export const follow = {
@@ -18,6 +19,8 @@ export const follow = {
 	listeners: [],
 
 	start(id) {
+		// From one player to the next it only takes a turn
+		if (this.id === null) flight.stop();
 		distance = undefined;
 		travel.stop();
 		change(id);
@@ -33,11 +36,11 @@ const leader = {
 	move(camera, dt, now) {
 		const player = roster.find(follow.id);
 		if (!player) return follow.stop();
-		const share = shareOf(dt, BEHIND), [east, y, south] = player.at(now), [x, z] = camera.within(east, south);
+		const [east, y, south] = player.at(now), [x, z] = camera.within(east, south);
 		camera.lookUp = y;
-		comeNear(camera, share);
+		comeNear(camera, dt);
 		if (x === camera.x && z === camera.z) return;
-		moveTowards(camera, x, z, share);
+		flight.moveTo(camera, x, z, dt);
 		touch();
 	},
 
@@ -50,11 +53,11 @@ function change(id) {
 }
 
 /** Only at the start, and only until somebody zooms. */
-function comeNear(camera, share) {
+function comeNear(camera, dt) {
 	if (distance === undefined) distance = camera.d > FAR ? NEAR : null;
 	else if (camera.d !== lastDistance) distance = null;
 	if (distance === null) return;
-	if (zoomTowards(camera, distance, share)) distance = null;
+	if (flight.zoomTo(camera, distance, dt)) distance = null;
 	lastDistance = camera.d;
 	touch();
 }

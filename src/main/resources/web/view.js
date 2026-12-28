@@ -25,6 +25,8 @@ const PLACE = ['x', 'z', 'd', 'p', 'r'];
 const measuring = { density: 2 };
 /** While the picture moves: every so many frames. */
 const LOOK_AHEAD_EVERY = 8;
+/** How long the first frame after a rest counts. The rest itself would make everything begin with a jump. */
+const FIRST_MS = 16;
 
 let hasDrawn = false;
 const rememberPlace = () => {
@@ -68,6 +70,7 @@ const controls = new Controls(canvas, camera, writeAddress, () => {
 	travel.stop();
 });
 travel.onRest = writeAddress;
+travel.onZoom = () => controls.stopZoom();
 lead.listeners.push(() => {
 	controls.stop();
 	controls.keepsMiddle = lead.isTaken;
@@ -184,14 +187,15 @@ async function take({ shapes, props, files, version, tops }, id) {
 	touch();
 }
 
-let last = 0, scriptMs = 0, hasLookedAhead = false, mayLoadShapes = false;
+/** When the last frame was, or null when the page slept since. */
+let last = null, scriptMs = 0, hasLookedAhead = false, mayLoadShapes = false;
 
 const detailNow = () => ({ ...sharpness.detail, isFine: pieces.isFine(camera) });
 
 function frame(now) {
 	if (app) wake();
 	app?.before(now);
-	const dt = Math.min(50, now - last);
+	const dt = last === null ? FIRST_MS : Math.min(50, now - last);
 	last = now;
 	controls.move(dt);
 	lead.move(camera, dt, now);
@@ -329,6 +333,9 @@ if (!app) {
 		enter(world.id, place);
 	});
 }
-run(frame, () => film.free());
+run(frame, () => {
+	film.free();
+	last = null;
+});
 // Browsers draw nothing for a page that nobody sees, so it would not even fall asleep, and keep all of the film
 document.addEventListener('visibilitychange', () => document.hidden && film.free());

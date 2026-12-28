@@ -21,6 +21,8 @@ const radians = degrees => degrees * Math.PI / 180;
 
 export class Camera {
 	#city;
+	/** Whether it looks as steeply as wanted, with no building in the way. Then it follows at once. */
+	#isFree = true;
 
 	/** x and z: the place in the middle. d: the distance in blocks. p: degrees from straight down. r: turn in degrees. */
 	constructor(city) {
@@ -70,14 +72,17 @@ export class Camera {
 		}
 		let pitch = this.p;
 		while (pitch > LEAST_PITCH && this.#isBlocked(pitch)) pitch -= 2;
-		if (isFirst) {
+		if (isFirst || this.#isFree && pitch === this.p) {
 			this.shownPitch = pitch;
 		} else if (Math.abs(pitch - this.shownPitch) > .02) {
 			// Quickly out of a building, slowly back
 			this.shownPitch += (pitch - this.shownPitch) * (1 - Math.exp(-dt / (pitch < this.shownPitch ? 70 : 260)));
 			touch();
+		} else {
+			this.shownPitch = pitch;
 		}
 		if (this.p < LEAST_PITCH) this.shownPitch = this.p;
+		this.#isFree = this.shownPitch === this.p;
 	}
 
 	#floor() {

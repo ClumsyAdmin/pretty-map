@@ -1,46 +1,65 @@
 // Glides the camera to a place, until it is there or somebody moves the map.
 import { touch } from './redraw.js';
+import { Spring } from './spring.js';
 
-/** The camera gets there about this fast, in milliseconds. */
-const PACE = 160;
+/** How fast the camera gets there, see spring.js. */
+const PACE = 95;
 /** What lies further away than this many times the camera's distance is skipped instead of flown over and loaded. */
 const SKIP = 6;
 /** Closer than this part of the distance is less than a pixel. */
-const THERE = .0003;
-const isCalm = matchMedia('(prefers-reduced-motion: reduce)');
+const THERE = .0003, NEAR_ENOUGH = .001;
 
-let goal = null, lastDistance;
+/** Moves the camera a little further with each frame. */
+export class Flight {
+	#x;
+	#z;
+	#distance;
 
-/** How much of the way to go in this frame. */
-export const shareOf = (dt, pace) => isCalm.matches ? 1 : 1 - Math.exp(-dt / pace);
-
-/** Moves the camera a share of the way to a place. Returns whether it is there. */
-export function moveTowards(camera, x, z, share) {
-	const far = Math.hypot(x - camera.x, z - camera.z), most = camera.d * SKIP;
-	if (far < camera.d * THERE) {
-		Object.assign(camera, { x, z });
-		return true;
+	constructor(pace) {
+		[this.#x, this.#z, this.#distance] = [0, 0, 0].map(() => new Spring(pace));
 	}
-	const skipped = Math.max(0, 1 - most / far), part = skipped + (1 - skipped) * share;
-	camera.x += (x - camera.x) * part;
-	camera.z += (z - camera.z) * part;
-	return false;
+
+	/** Goes on towards a place. Returns whether it is there. */
+	moveTo(camera, x, z, dt) {
+		const east = x - camera.x, south = z - camera.z, least = camera.d * THERE;
+		const near = Math.min(1, camera.d * SKIP / Math.hypot(east, south));
+		const left = [this.#x.move(east * near, dt, least), this.#z.move(south * near, dt, least)];
+		camera.x = x - left[0];
+		camera.z = z - left[1];
+		return !left[0] && !left[1];
+	}
+
+	/** Goes on towards a distance. Returns whether it is there. */
+	zoomTo(camera, wanted, dt) {
+		camera.d = nextDistance(this.#distance, camera, wanted, dt);
+		return camera.d === Math.min(wanted, camera.farthest);
+	}
+
+	stop() {
+		for (const spring of [this.#x, this.#z, this.#distance]) spring.stop();
+	}
 }
 
-/** Zooms a share of the way to a distance. Returns whether it is there. */
-export function zoomTowards(camera, wanted, share) {
+/** How far away the camera is after this frame. Each doubling takes as long as any other. */
+export function nextDistance(spring, camera, wanted, dt) {
 	const distance = Math.min(wanted, camera.farthest);
-	const isThere = Math.abs(camera.d / distance - 1) < .002;
-	camera.d = isThere ? distance : camera.d * (distance / camera.d) ** share;
-	return isThere;
+	return distance * Math.exp(-spring.move(Math.log(distance / camera.d), dt, NEAR_ENOUGH));
 }
+
+const flight = new Flight(PACE);
+let goal = null, lastDistance;
 
 export const travel = {
 	/** Called when the camera is there. */
 	onRest: () => {},
+	/** Called when it is about to change how far away the camera is. */
+	onZoom: () => {},
 
 	/** @param distance how far the camera ends up from the place. Without one it stays as far as it is */
 	to(x, z, distance = null) {
+		// On the way already, it only takes a turn
+		if (!goal) flight.stop();
+		if (distance !== null) this.onZoom();
 		goal = { x, z, distance };
 		lastDistance = undefined;
 		touch();
@@ -53,12 +72,11 @@ export const travel = {
 	/** Moves the camera on, once for each frame. */
 	move(camera, dt) {
 		if (!goal) return;
-		const share = shareOf(dt, PACE);
 		// Somebody zooms, and knows better
 		if (lastDistance !== undefined && camera.d !== lastDistance) goal.distance = null;
-		if (goal.distance !== null && zoomTowards(camera, goal.distance, share)) goal.distance = null;
+		if (goal.distance !== null && flight.zoomTo(camera, goal.distance, dt)) goal.distance = null;
 		lastDistance = camera.d;
-		if (moveTowards(camera, ...camera.within(goal.x, goal.z), share) && goal.distance === null) {
+		if (flight.moveTo(camera, ...camera.within(goal.x, goal.z), dt) && goal.distance === null) {
 			goal = null;
 			this.onRest();
 		}
