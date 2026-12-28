@@ -46,7 +46,10 @@ final class WorldDrawing {
 
     private static final int CHUNKS = Patch.SIZE / 16;
     private static final int MARGIN = PatchBuilder.MARGIN / 16;
-    private static final long SAVE_EVERY = 60_000;
+    /** What says which chunks are drawn is written as a whole. After a kill, new land since then is drawn again. */
+    private static final long SAVE_LAND_EVERY = 60_000;
+    /** Changes are in the journals as well. */
+    private static final long SAVE_EVERY = 300_000;
     /** Somebody may be watching a place that changed, so it is shown at once, but not more often than this. */
     private static final long SHOW_CHANGE_EVERY = 200;
     /** From far away a change is so small that it can wait for others. */
@@ -865,7 +868,7 @@ final class WorldDrawing {
     }
 
     boolean isSaveDue(long now) {
-        return this.isUnsaved && now - this.lastSave > SAVE_EVERY;
+        return this.isUnsaved && now - this.lastSave > (this.left > 0 ? SAVE_LAND_EVERY : SAVE_EVERY);
     }
 
     /** Writes down everything that is only in memory. */

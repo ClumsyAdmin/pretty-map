@@ -307,6 +307,29 @@ class MapUpdateTest {
         compareFiles(map, 0);
     }
 
+    /** Journals know of changes, but new land would have to be drawn again after a kill. */
+    @Test
+    void newLandIsWrittenDownSoonerThanChanges() throws IOException {
+        saveWorld();
+        WorldDrawing map = open("map", new Memory());
+        this.props.change();
+        map.look(0);
+        map.notice(0);
+        map.draw(map.next(LATER), this.builder, () -> { }, false);
+        long now = System.currentTimeMillis();
+        map.next(LATER);
+        Assertions.assertFalse(map.isSaveDue(now + 50_000));
+        Assertions.assertTrue(map.isSaveDue(now + 70_000));
+        drawNow(map);
+        map.save(now);
+        this.world.change(0, 0);
+        drawNow(map);
+        Assertions.assertFalse(map.isSaveDue(now + 290_000));
+        Assertions.assertTrue(map.isSaveDue(now + 310_000));
+        map.save(now);
+        Assertions.assertFalse(map.isSaveDue(now + 310_000), "nothing is new");
+    }
+
     @Test
     void nothingIsReadBeyondTheLand() throws IOException {
         saveWorld();
