@@ -1,0 +1,160 @@
+package com.minecraftcitiesnetwork.prettymap.web;
+
+import com.minecraftcitiesnetwork.prettymap.PrettyMap;
+import com.minecraftcitiesnetwork.prettymap.anvil.ChunkPlace;
+import com.minecraftcitiesnetwork.prettymap.anvil.ChunkSection;
+import com.minecraftcitiesnetwork.prettymap.anvil.TestWorld;
+import com.minecraftcitiesnetwork.prettymap.api.Marker;
+import com.minecraftcitiesnetwork.prettymap.build.LiveChunks;
+import com.minecraftcitiesnetwork.prettymap.build.MapArea;
+import com.minecraftcitiesnetwork.prettymap.build.MapWorld;
+import com.minecraftcitiesnetwork.prettymap.city.RandomWorld;
+import com.minecraftcitiesnetwork.prettymap.city.WorldKind;
+import com.minecraftcitiesnetwork.prettymap.marker.MarkerBook;
+import com.minecraftcitiesnetwork.prettymap.marker.MarkerNews;
+import com.minecraftcitiesnetwork.prettymap.settings.PrettyMapSettings;
+import com.minecraftcitiesnetwork.prettymap.settings.WorldSettings;
+import java.awt.image.BufferedImage;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Logger;
+import javax.imageio.ImageIO;
+import net.kyori.adventure.key.Key;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+/** The whole map of a tiny made-up city, without a Minecraft server, for the tests in src/test/browser. They run it as a program. */
+public final class SmallMap {
+
+    /** In chunks, from the middle to each side. */
+    private static final int REACH = 8;
+    private static final int BLOCKS = REACH * 16;
+    private static final int PIXELS = 16;
+    private static final int BRICKS = RandomWorld.KINDS.indexOf("minecraft:bricks");
+    private static final int TOWER = 100;
+    private static final int TOWER_WIDE = 12;
+
+    private SmallMap() {
+    }
+
+    /** What the server would have in its memory. */
+    private record Memory(@NotNull RandomWorld world) implements LiveChunks {
+
+        @Override
+        public @NotNull Collection<ChunkPlace> changed() {
+            synchronized (this.world) {
+                return List.copyOf(this.world.built());
+            }
+        }
+
+        @Override
+        public @Nullable List<ChunkSection> blocks(@NotNull ChunkPlace chunk) {
+            synchronized (this.world) {
+                return this.world.at(chunk.x(), chunk.z());
+            }
+        }
+
+        @Override
+        public boolean holds(@NotNull ChunkPlace chunk) {
+            return true;
+        }
+    }
+
+    private record OnlyMarkers(@NotNull MarkerNews news) implements MapServer.Extras {
+
+        @Override
+        public byte @NotNull [] markers(@NotNull String worldId, @Nullable String layerId) throws IOException {
+            return layerId == null ? this.news.all(worldId) : this.news.layer(worldId, layerId);
+        }
+
+        @Override
+        public byte @Nullable [] icon(@NotNull String name) {
+            return null;
+        }
+
+        @Override
+        public byte @Nullable [] appIcon() {
+            return null;
+        }
+    }
+
+    /** Every kind of block is a cube in a colour of its own, so that no file of the game is needed. */
+    private static void writePack(@NotNull Path pack) throws IOException {
+        Path assets = pack.resolve("assets/minecraft");
+        for (String folder : new String[] {"blockstates", "models/block", "textures/block"}) {
+            Files.createDirectories(assets.resolve(folder));
+        }
+        for (String kind : RandomWorld.KINDS.subList(1, RandomWorld.KINDS.size())) {
+            String name = kind.substring("minecraft:".length());
+            Files.writeString(assets.resolve("blockstates/" + name + ".json"),
+                    "{\"variants\":{\"\":{\"model\":\"minecraft:block/" + name + "\"}}}");
+            StringBuilder faces = new StringBuilder();
+            for (String side : new String[] {"up", "down", "north", "south", "west", "east"}) {
+                faces.append(faces.isEmpty() ? "" : ",").append('"').append(side).append("\":{\"texture\":\"#all\"}");
+            }
+            Files.writeString(assets.resolve("models/block/" + name + ".json"), "{\"textures\":{\"all\":\"minecraft:block/" + name
+                    + "\"},\"elements\":[{\"from\":[0,0,0],\"to\":[16,16,16],\"faces\":{" + faces + "}}]}");
+            BufferedImage picture = new BufferedImage(PIXELS, PIXELS, BufferedImage.TYPE_INT_RGB);
+            int colour = new Random(name.hashCode()).nextInt() | 0x505050;
+            for (int i = 0; i < PIXELS * PIXELS; i++) {
+                picture.setRGB(i % PIXELS, i / PIXELS, colour);
+            }
+            ImageIO.write(picture, "png", assets.resolve("textures/block/" + name + ".png").toFile());
+        }
+    }
+
+    /**
+     * Logs "open" once pages can load the city. Each line that comes in as {@code x z} then builds a tower there. It ends when
+     * nothing can come in any more.
+     *
+     * @param arguments the folder for all files, and the port
+     */
+    public static void main(@NotNull String[] arguments) throws IOException, InterruptedException {
+        Path folder = Path.of(arguments[0]);
+        RandomWorld world = new RandomWorld(new Random(1), new ChunkPlace(-REACH, -REACH), new ChunkPlace(REACH - 1, REACH - 1));
+        if (Files.notExists(folder.resolve("region"))) {
+            TestWorld.write(folder.resolve("region"), 1, world.all(), chunk -> world.at(chunk.x(), chunk.z()));
+        }
+        writePack(folder.resolve("pack"));
+        Logger logger = Logger.getLogger("map");
+        PrettyMapSettings settings = new PrettyMapSettings(true, List.of(new WorldSettings("world", "Town", 0, 0, BLOCKS, 0, null, null)),
+                "Small map", "127.0.0.1", Integer.parseInt(arguments[1]), null, null, null, null, false, false, null, null, null, null,
+                200, List.of(), List.of());
+        MarkerBook book = new MarkerBook();
+        MarkerNews news = new MarkerNews(book, logger);
+        PrettyMap map = new PrettyMap(new AtomicReference<>(settings), folder.resolve("map"),
+                new PrettyMap.Surroundings(List.of(folder.resolve("pack")), name -> Map.of(), Map.of(), () -> false), new OnlyMarkers(news), logger);
+        map.start(List.of());
+        news.open("town", map.add(new MapWorld("town", "Town", folder.resolve("region"), new MapArea(0, 0, BLOCKS, -40), WorldKind.LAND),
+                0, new Memory(world)));
+        book.layer("test:places", "Places").put(Key.key("town"), "hall",
+                Marker.point(0, 20, 0).label("Town Hall").detail("Open every day").build());
+        ScheduledExecutorService clock = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().factory());
+        clock.scheduleWithFixedDelay(news, 0, 200, TimeUnit.MILLISECONDS);
+        while (map.heightsAt("town", 0, 0) == null || map.heightsAt("town", BLOCKS - 1, 0) == null || map.heightsAt("town", 1 - BLOCKS, 0) == null) {
+            TimeUnit.MILLISECONDS.sleep(50);
+        }
+        logger.info("open");
+        BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+        for (String line = in.readLine(); line != null; line = in.readLine()) {
+            int x = Integer.parseInt(line.split(" ")[0]);
+            int z = Integer.parseInt(line.split(" ")[1]);
+            synchronized (world) {
+                world.fill(x, 0, z, x + TOWER_WIDE, TOWER, z + TOWER_WIDE, BRICKS);
+            }
+        }
+        System.exit(0);
+    }
+}

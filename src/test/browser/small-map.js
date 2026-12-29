@@ -1,0 +1,55 @@
+// Runs the map of a tiny city as a program of its own, so that it can also be killed.
+const { spawn } = require('node:child_process'), { createServer } = require('node:net'), { mkdirSync, mkdtempSync } = require('node:fs'), path = require('node:path');
+
+const BUILD = path.resolve(__dirname, '../../../build');
+
+const freePort = () => new Promise((done, fail) => {
+	const server = createServer().on('error', fail).listen(0, '127.0.0.1', () => {
+		const { port } = server.address();
+		server.close(() => done(port));
+	});
+});
+
+/** Keeps its port and its files when it starts again. */
+exports.SmallMap = class {
+	#folder;
+	#port;
+	#program;
+
+	get address() {
+		return `http://127.0.0.1:${this.#port}/`;
+	}
+
+	/** Comes back once pages can load the city. */
+	async start() {
+		if (!this.#folder) {
+			mkdirSync(`${BUILD}/browser-test`, { recursive: true });
+			this.#folder = mkdtempSync(`${BUILD}/browser-test/`);
+			this.#port = await freePort();
+		}
+		const program = this.#program = spawn(process.env.MAP_JAVA, ['-Xmx700m', `-Djava.io.tmpdir=${this.#folder}`, '-cp', process.env.MAP_CLASSES,
+			'com.minecraftcitiesnetwork.prettymap.web.SmallMap', this.#folder, this.#port]);
+		await new Promise((done, fail) => {
+			let said = '';
+			program.stderr.on('data', text => {
+				said += text;
+				if (/^INFO: open$/m.test(said)) done();
+			});
+			program.on('error', fail);
+			program.on('exit', code => fail(new Error(`The map ended with ${code}:\n${said}`)));
+		});
+	}
+
+	/** A tower of 100 blocks, counted from the bottom of the world. */
+	build(x, z) {
+		this.#program.stdin.write(`${x} ${z}\n`);
+	}
+
+	/** Without a chance to write anything down, as when a server crashes. */
+	async kill() {
+		if (!this.#program || this.#program.exitCode !== null || this.#program.signalCode) return;
+		const isGone = new Promise(done => this.#program.once('exit', done));
+		this.#program.kill('SIGKILL');
+		await isGone;
+	}
+};

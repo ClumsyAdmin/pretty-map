@@ -132,6 +132,26 @@ tasks {
         dependsOn(pageTest)
     }
 
+    val browserTools = register<Exec>("browserTools") {
+        workingDir("src/test/browser")
+        inputs.files("src/test/browser/package.json", "src/test/browser/package-lock.json")
+        outputs.dir("src/test/browser/node_modules")
+        commandLine("npm", "ci", "--no-audit", "--no-fund")
+    }
+
+    /** Opens the page of a tiny city in Chrome, which has to be installed. Not part of build, as not everybody has that. */
+    register<Exec>("browserTest") {
+        dependsOn(browserTools, testClasses)
+        val java = project.javaToolchains.launcherFor(project.java.toolchain)
+        val classes = sourceSets.test.get().runtimeClasspath
+        inputs.files(classes)
+        doFirst {
+            environment("MAP_JAVA", java.get().executablePath.asFile.path)
+            environment("MAP_CLASSES", classes.asPath)
+        }
+        commandLine("node", "--test", "--test-reporter=spec", "src/test/browser/page.test.js")
+    }
+
     /** Puts the modules into the test server, and leaves their settings alone. */
     val installModules = register<Sync>("installModules") {
         from(modules)

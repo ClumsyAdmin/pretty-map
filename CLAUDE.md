@@ -5,6 +5,8 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
 - `./gradlew build` builds, tests and checks the style. The jar is `build/libs/prettymap-<version>.jar`.
 - `src/test/page` tests scripts of the page in Node, without a browser: `./gradlew pageTest`, which is part of `build`. Write one there for whatever
   works things out. What draws needs a real browser.
+- `src/test/browser` opens the page of a tiny made-up city (`SmallMap`) in Chrome, without a Minecraft server: `./gradlew browserTest`, on GitHub after
+  every build. Keep it to about ten checks. It never waits for a fixed time and never compares with a stored picture, or it would fail at random.
 - `anvil` reads region files, `city` finds out what can be seen, `shape` reads models and textures, `store` writes the
   files, `build` is the thread that keeps them up to date, `web` serves it all. The
   page is in `src/main/resources/web`.
