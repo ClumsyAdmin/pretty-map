@@ -1,0 +1,38 @@
+name: Trial
+
+on:
+  push:
+    branches: [browser-test]
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        computer: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Four times
+        run: |
+          chmod +x ./gradlew
+          bad=0
+          for i in 1 2 3 4; do ./gradlew browserTest --rerun || bad=$((bad+1)); done
+          echo "failed runs: $bad of 4"
+          exit $bad
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: pictures-${{ matrix.computer }}
+          path: build/reports/browser/
