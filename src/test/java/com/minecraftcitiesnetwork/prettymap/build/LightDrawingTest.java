@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
@@ -120,6 +121,25 @@ class LightDrawingTest {
         finish(light);
         Assertions.assertEquals(9, light(NEAR, 3, 0));
         Assertions.assertEquals(0, light(NEAR, 4, 0));
+    }
+
+    @Test
+    void lampsOutsideTheMapGo() throws IOException {
+        save(1, 9);
+        LightDrawing light = open();
+        finish(light);
+        light.trim();
+        Assertions.assertEquals(9, light(NEAR, 7, 7));
+        new LightDrawing(this.folder.resolve("region"), this.folder, List.of(new ChunkLedger.Place(5, 5)), new Part(),
+                Logger.getLogger("test")).trim();
+        Assertions.assertEquals(0, light(NEAR, 7, 7));
+        Assertions.assertTrue(new LightFiles(this.folder).places().isEmpty());
+        try (Stream<Path> files = Files.walk(this.folder.resolve("light"))) {
+            Assertions.assertEquals(List.of("list.gz"), files.filter(Files::isRegularFile).map(file -> file.getFileName().toString()).toList());
+        }
+        // Back on the map
+        finish(open());
+        Assertions.assertEquals(9, light(NEAR, 7, 7));
     }
 
     @Test

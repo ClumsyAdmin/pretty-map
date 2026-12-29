@@ -46,6 +46,8 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
   the files in `tops/` have 0 there.
 - After a start `GroundMap` reads the land from afar out of the files of level 3 and works out levels 4 to 6 from them, whatever size the map had
   before. So level 3 has to hold all it knows, and is written before the others.
+- `WorldDrawing.trim` deletes what was drawn of land outside the map, once it is smaller or has another middle. The order matters for a kill: first
+  the ledger forgets those patches, then they come off the land from afar, and only then their files go.
 - `docs/map-format.md` describes every file of the map. Change it together with `PieceWriter`, `Dense`, `web/piece.js` and
   `web/runs.js`.
 - The page starts in `web/view.js`, which puts the parts together. List every new part in `index.html`, or it loads late.

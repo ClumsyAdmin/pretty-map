@@ -360,6 +360,74 @@ class MapUpdateTest {
         compareFiles(map, 0);
     }
 
+    /** Leaves nothing behind that a map which was always that small would not have. */
+    @Test
+    void whatIsOutsideASmallerMapGoes() throws IOException {
+        saveWorld();
+        this.area = new MapArea(0, 0, 500, 63);
+        WorldDrawing map = open("map", new Memory());
+        drawAll(map);
+        show(map);
+        map.save(0);
+        for (MapArea next : List.of(new MapArea(0, 0, 250, 63), new MapArea(-300, 200, 300, 63), new MapArea(0, 0, 500, 63),
+                // The coarse grid begins at 0 here, with land right beside it that goes
+                new MapArea(200, 200, 190, 63), new MapArea(100, 100, 120, 300, 63), new MapArea(GroundMap.STEP, 0, 500, 63))) {
+            this.area = next;
+            map = open("map", new Memory());
+            drawAll(map);
+            trimAll(map);
+            show(map);
+            compare(map, next.hashCode());
+            map.save(0);
+        }
+    }
+
+    /** Killed while the land outside goes. Then the map is as small as before, or large again. */
+    @Test
+    void aKillWhileLandOutsideGoesLosesNothing() throws IOException {
+        saveWorld();
+        MapArea large = new MapArea(0, 0, 500, 63);
+        this.area = large;
+        WorldDrawing map = open("map", new Memory());
+        drawAll(map);
+        map.show(this.clock += 100_000, change -> { });
+        map.save(0);
+        for (int round = 0; round < Math.max(8, ROUNDS / 2); round++) {
+            this.area = new MapArea(this.random.nextInt(-300, 300), this.random.nextInt(-300, 300), 250, 63);
+            MapArea small = this.area;
+            map = open("map", new Memory());
+            Map<Path, byte[]> before = everything();
+            map.trim();
+            if (round % 2 == 0) {
+                // Before the first file goes
+                killBetween(before);
+            } else {
+                for (int left = this.random.nextInt(8); left > 0; left--) {
+                    map.trim();
+                }
+            }
+            this.area = round % 4 < 2 ? large : small;
+            map = open("map", new Memory());
+            drawNow(map);
+            trimAll(map);
+            map.show(this.clock += 100_000, change -> { });
+            compareFiles(map, round);
+            this.area = large;
+            map.save(0);
+            map = open("map", new Memory());
+            drawNow(map);
+            map.show(this.clock += 100_000, change -> { });
+            map.save(0);
+        }
+    }
+
+    private static void trimAll(@NotNull WorldDrawing map) {
+        int steps = 0;
+        while (map.trim()) {
+            Assertions.assertTrue(++steps < 10_000, "it never ends");
+        }
+    }
+
     private @NotNull Map<String, byte[]> seenFromAfar() throws IOException {
         Map<String, byte[]> all = new HashMap<>();
         for (String file : files("map")) {

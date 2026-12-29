@@ -28,6 +28,8 @@ The app has the name in `title`. For your own icon, put a square PNG file, best 
 
 A file from before there was a list still works, and its map stays as it is. When you change to the list, put the world you already have first.
 
+Give a world a smaller `radius` or another middle, and after a restart the map deletes what it had drawn of the land outside, a little at a time while there is nothing to draw. This never touches the world itself. If you make the map larger again, it draws that land anew.
+
 ## As a globe
 
 A world can curve into a ball when somebody zooms far out, with everything on it: names, lines, areas and players. While all of the ball is in view it only spins, with north on top. Closer up one can move, tilt and turn it freely, and up close it is as flat as ever. It is off until you set `globe` for a world in `settings.yml`:

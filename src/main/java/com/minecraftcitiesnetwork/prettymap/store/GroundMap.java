@@ -195,6 +195,40 @@ public final class GroundMap {
         }
     }
 
+    /** Takes a patch away, if it lies in the square at all. */
+    public void remove(int patchX, int patchZ) {
+        Box place = placeOf(patchX, patchZ).in(this.all);
+        if (place.columns() == 0) {
+            return;
+        }
+        for (int i = 0; i < place.columns(); i++) {
+            int x = place.x() + i % place.wide();
+            int z = place.z() + i / place.wide();
+            this.levels[0].set(x, z, 0, 0);
+            this.levels[0].setFloating(x, z, 0);
+        }
+        this.changed.add(place);
+    }
+
+    /** The files of land that lies beyond the square, from when it was another one. */
+    public @NotNull List<PieceStore.Key> filesBeyond() {
+        List<PieceStore.Key> beyond = new ArrayList<>();
+        for (int level = FIRST; level <= LAST; level++) {
+            int wide = Piece.CELLS * 2 << level - FIRST;
+            this.store.filesOf(level).stream().map(PieceStore.State::key)
+                    .filter(file -> !new Box(file.x() * wide - this.spotX, file.z() * wide - this.spotZ, wide, wide).meets(this.all))
+                    .forEach(beyond::add);
+        }
+        return beyond;
+    }
+
+    /** Draws the files along the edge of the square again, as they also hold one row of what was beyond it. */
+    public void touchEdge() {
+        int last = this.size - 1;
+        this.changed.addAll(List.of(new Box(0, 0, this.size, 1), new Box(0, last, this.size, 1),
+                new Box(0, 0, 1, this.size), new Box(last, 0, 1, this.size)));
+    }
+
     /** Draws a patch again even if it did not change, as nobody knows what is in the files. */
     public void touch(int patchX, int patchZ) {
         this.changed.add(placeOf(patchX, patchZ));

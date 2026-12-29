@@ -125,6 +125,16 @@ final class LightDrawing {
         lookAgain();
     }
 
+    /** Takes away the light of regions of which nothing is on the map any more. */
+    void trim() throws IOException {
+        for (int[] place : this.files.places()) {
+            if (!this.patches.containsKey(new ChunkPlace(place[0], place[1]))) {
+                this.files.remove(place[0], place[1]);
+            }
+        }
+        this.files.saveList();
+    }
+
     /** Goes on for a moment. Returns whether there was anything to do. */
     boolean goOn(long now) {
         if (this.light == null) {

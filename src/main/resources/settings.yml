@@ -10,6 +10,7 @@ worlds:
     middle-x: 0
     middle-z: 0
     radius: 3000
+    # With a smaller radius or another middle, the map deletes what it had drawn outside. The world itself is never touched.
     # A map is round. With radius-z it has corners: radius says how far it goes west and east, and radius-z north and south.
 #    radius-z: 1500
     # Curves the world into a ball when somebody zooms far out. part puts the land on one side of it, with sea all around.

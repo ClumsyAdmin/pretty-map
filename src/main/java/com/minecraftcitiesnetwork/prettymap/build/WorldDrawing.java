@@ -7,6 +7,7 @@ import com.minecraftcitiesnetwork.prettymap.city.Looks;
 import com.minecraftcitiesnetwork.prettymap.city.Patch;
 import com.minecraftcitiesnetwork.prettymap.city.PatchBuilder;
 import com.minecraftcitiesnetwork.prettymap.city.PatchView;
+import com.minecraftcitiesnetwork.prettymap.city.Picture;
 import com.minecraftcitiesnetwork.prettymap.city.Piece;
 import com.minecraftcitiesnetwork.prettymap.city.Prop;
 import com.minecraftcitiesnetwork.prettymap.city.PropWriter;
@@ -20,9 +21,11 @@ import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -62,6 +65,8 @@ final class WorldDrawing {
     private static final long SHOW_GROUND_EVERY = 3_000;
     private static final long SHOW_LAND_EVERY = 10_000;
     private static final int TRIES = 3;
+    /** So many files of land outside the map go in one turn. */
+    private static final int TRIM = 16;
     private static final long TRY_AGAIN = 1_000;
 
     /**
@@ -109,6 +114,8 @@ final class WorldDrawing {
     private final List<int[]> unsentTops = new ArrayList<>();
     /** All that are on the map. */
     private final List<ChunkLedger.Place> patches;
+    /** What is left of land that was on the map when it was larger or had another middle. Null until somebody has looked. */
+    private Deque<PieceStore.State> outside;
     private LandCut cut = LandCut.NONE;
     private final PropFiles models;
     private Props props = Props.NONE;
@@ -160,6 +167,10 @@ final class WorldDrawing {
         }, logger);
         if (!this.ledger.load()) {
             this.store.clear();
+        }
+        if (this.ledger.drawn().removeIf(patch -> !this.area.holds(patch.x(), patch.z()))) {
+            // Before any of its files go: if the map is larger again after a kill, all of that has to be drawn
+            this.ledger.save(Set.of());
         }
         this.ground = new GroundMap(this.store, this.area.west(), this.area.north(), this.area.steps());
         // From older versions, which did not find the land again in a map of another size
@@ -875,6 +886,76 @@ final class WorldDrawing {
         this.unsent.addAll(drawn.files());
         this.unsentTops.addAll(drawn.tops());
         this.unsent.addAll(this.pictures.draw(this.store));
+    }
+
+    /**
+     * Takes away some of the land that is outside the map by now. Returns whether there may be more. What cannot be deleted
+     * is found again after the next start.
+     */
+    boolean trim() {
+        try {
+            if (this.outside == null) {
+                this.outside = new ArrayDeque<>();
+                List<PieceStore.State> files = findOutside();
+                // Only now, so that no file goes as long as the land from afar may still show it
+                this.outside.addAll(files);
+                return !files.isEmpty();
+            }
+            for (int i = 0; i < TRIM && !this.outside.isEmpty(); i++) {
+                PieceStore.State file = this.outside.poll();
+                if (this.store.remove(file.key(), file.pieces())) {
+                    this.pictures.note(Set.of(file.key()));
+                    this.unsent.add(file.key());
+                    this.isUnsaved = true;
+                }
+                if (this.outside.isEmpty()) {
+                    this.logger.info("Deleted what the map of " + this.world.id() + " had of land that is outside of it now.");
+                }
+            }
+            return !this.outside.isEmpty();
+        } catch (IOException ex) {
+            this.logger.log(Level.WARNING, "Could not delete all land that is outside the map now. Trying again after the next start.", ex);
+            return true;
+        }
+    }
+
+    /** Finds the files with land outside the map, and which of their pieces that are, and takes it off the land from afar. */
+    private @NotNull List<PieceStore.State> findOutside() throws IOException {
+        if (this.light != null) {
+            this.light.trim();
+        }
+        List<PieceStore.State> files = new ArrayList<>();
+        Set<ChunkLedger.Place> gone = new HashSet<>();
+        for (int level : new int[] {0, 1, 2, PropWriter.LEVEL, Picture.FIRST}) {
+            // Pieces of the pictures are as wide as a patch, and those of props as wide as the finest
+            int across = level == Picture.FIRST ? 1 : Patch.SIZE / (Piece.CELLS << (level == PropWriter.LEVEL ? 0 : level));
+            for (PieceStore.State file : this.store.filesOf(level)) {
+                int pieces = 0;
+                for (int i = 0; i < 4; i++) {
+                    ChunkLedger.Place patch = new ChunkLedger.Place(Math.floorDiv(file.key().x() * 2 + (i & 1), across),
+                            Math.floorDiv(file.key().z() * 2 + (i >> 1), across));
+                    if ((file.pieces() >> i & 1) == 1 && !this.area.holds(patch.x(), patch.z())) {
+                        pieces |= 1 << i;
+                        gone.add(patch);
+                    }
+                }
+                if (pieces != 0) {
+                    files.add(new PieceStore.State(file.key(), pieces, file.version()));
+                }
+            }
+        }
+        List<PieceStore.Key> beyond = this.ground.filesBeyond();
+        beyond.forEach(file -> files.add(this.store.stateOf(file)));
+        if (!beyond.isEmpty()) {
+            this.ground.touchEdge();
+        }
+        gone.forEach(patch -> this.ground.remove(patch.x(), patch.z()));
+        if (!files.isEmpty()) {
+            // Before those files go, as after a kill they alone tell what has to be taken off
+            this.isUnsaved = true;
+            drawFromAfar();
+        }
+        return files;
     }
 
     /** Looks for lamps for a moment. Returns whether there was still something to look at. */

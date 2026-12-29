@@ -248,6 +248,21 @@ public final class PieceStore {
         return changed;
     }
 
+    /** Takes some of the four pieces out of a file, one bit each. Returns whether anything is different now. */
+    public boolean remove(@NotNull Key key, int pieces) throws IOException {
+        Entry entry = this.entries.get(key);
+        if (entry == null) {
+            return false;
+        }
+        // Without reading what goes as a whole, which may be broken
+        boolean isRead = (entry.pieces & ~pieces) != 0 && load(key);
+        Part[] parts = split(isRead);
+        for (int i = 0; i < 4; i++) {
+            parts[i] = (pieces >> i & 1) == 1 ? Part.NONE : parts[i];
+        }
+        return put(key, isRead, parts);
+    }
+
     /** Returns whether anything is different now. */
     public boolean put(@NotNull Key key, @Nullable ByteBuffer @NotNull [] parts) throws IOException {
         return put(key, load(key), Arrays.stream(parts).map(Part::of).toArray(Part[]::new));

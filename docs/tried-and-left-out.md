@@ -169,6 +169,12 @@ modules would have to be rewritten as well, and errors would no longer name the 
 with a test certificate has to make Chrome trust it. Otherwise Chrome keeps no files, and one file looks much better than it is.
 What would change this: many servers that stay on plain http and have visitors from far away.
 
+## Keeping changed files in memory until a place is quiet (December 2026)
+
+A prototype wrote about 98 % fewer files and needed 21 to 35 % less of the processor while people build. It was left out: the
+memory it needs grows with the number of places where people build, a limit for that makes it more complicated still, and after
+a kill more would have to be drawn again. Since the map draws at leisure while nobody has it open, there is also less to gain.
+
 ## Smaller savings that were not worth it (December 2026)
 
 Measured on an M4.

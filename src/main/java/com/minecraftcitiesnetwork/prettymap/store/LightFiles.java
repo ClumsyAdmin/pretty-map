@@ -9,11 +9,15 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipException;
 import org.jetbrains.annotations.NotNull;
@@ -41,6 +45,7 @@ public final class LightFiles {
     private static final int LIGHT_BITS = 4;
     private static final int LIGHT = 15;
     private static final int BYTE = 255;
+    private static final Pattern NOTE = Pattern.compile("(-?\\d+)_(-?\\d+)\\.gz");
     /** Before the end of a packed file comes the checksum, and then the length. */
     private static final int END = 8;
     private static final long UNSIGNED = 0xffffffffL;
@@ -340,6 +345,28 @@ public final class LightFiles {
         ByteBuffer out = ByteBuffer.allocate(note.length * Integer.BYTES);
         out.asIntBuffer().put(note);
         Pack.write(noteFile(x, z), Pack.zip(out.array()));
+    }
+
+    /** The places of the finest level of which anything is known, as x and z. */
+    public @NotNull List<int[]> places() throws IOException {
+        List<int[]> places = new ArrayList<>();
+        this.versions.keySet().stream().filter(place -> place.level == 0 || place.level == COVERED)
+                .forEach(place -> places.add(new int[] {place.x, place.z}));
+        try (Stream<Path> notes = Files.list(this.folder.resolve(NOTES))) {
+            notes.map(note -> NOTE.matcher(note.getFileName().toString())).filter(Matcher::matches)
+                    .forEach(note -> places.add(new int[] {Integer.parseInt(note.group(1)), Integer.parseInt(note.group(2))}));
+        } catch (NoSuchFileException ex) {
+            // Nothing was noted yet
+        }
+        return places;
+    }
+
+    /** Takes away all that is known of a place of the finest level. */
+    public void remove(int x, int z) throws IOException {
+        // First, or it would count as done if it came back to the map after a kill
+        Files.deleteIfExists(noteFile(x, z));
+        put(x, z, new char[CELLS]);
+        write(new Place(COVERED, x, z), null);
     }
 
     /** After this nothing counts as done. The files stay until there are others. */
