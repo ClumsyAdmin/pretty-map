@@ -23,8 +23,8 @@ Paper plugin, Java 25, Minecraft 26.2 to 26.4.1, built against 26.3. Package `co
 - `Unseen` lists what changes about blocks without being seen, such as the age of sugar cane. `ChunkSection` leaves it out, or
   the map draws all day while nobody builds. A pack that shows such a thing does not get it on the map.
 - An update must give the same bytes as a full drawing: `PatchUpdateTest` and `MapUpdateTest` compare them after random
-  changes. `-Dprettymap.changes`, `-Dprettymap.rounds` and `-Dprettymap.seed` make them longer or different. GitHub does both, with the number of the run as
-  the seed. Before cutting them shorter, plant a few faults and see whether they are still found.
+  changes. `-Dprettymap.changes`, `-Dprettymap.rounds` and `-Dprettymap.seed` make them longer or different. GitHub makes them longer, always with
+  the same seed, so a failure comes from what was pushed. Try other seeds by hand after changes to drawing. Before cutting them shorter, plant a few faults and see whether they are still found.
 - Browsers keep each version of a file for good, so a version must never be used for other content. That is why a new map does not
   begin at 1: somebody may have deleted the one before.
 - Only `PrettyMapPlugin`, `Modules`, `Worlds`, `command`, `api`, `memory` and `marker.bukkit` may use Bukkit. Everything else runs and

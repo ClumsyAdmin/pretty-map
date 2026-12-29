@@ -36,11 +36,11 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      # Tries more than a build at home, and something else each time. The number of the run is the seed, to do the same at home.
+      # Tries more than a build at home, but the same each time, so that a failure comes from what was pushed.
       - name: Build
         run: |
           chmod +x ./gradlew
-          ./gradlew build -Dprettymap.rounds=24 -Dprettymap.changes=80 -Dprettymap.seed=${{ github.run_number }}
+          ./gradlew build -Dprettymap.rounds=24 -Dprettymap.changes=80
 
       - name: Upload test reports
         if: failure()
